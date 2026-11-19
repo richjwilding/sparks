@@ -173,7 +173,7 @@
     },
     {
       "path": "package.json",
-      "sha256": "ba41977bfd624ae9e32229bfe8428a75380e0f45113d62a3783f8c7890dcbc1b"
+      "sha256": "45a1b0784edf2ac9729bb0128dc7e4bf9ce8b55064347c75c2c2041a462a17ba"
     },
     {
       "path": "scripts/app-container.mjs",
@@ -201,7 +201,7 @@
     },
     {
       "path": "scripts/check-pilot.mjs",
-      "sha256": "cf75405a7e38d52d22228f1f6fafa2d48f06cbddcaf66a9aa40ba133a2fc254a"
+      "sha256": "525fdc8bb8abc553f8d690d7ecddcc05b6a37784530be1e772543a4cff920792"
     },
     {
       "path": "scripts/containment.mjs",
