@@ -29,3 +29,9 @@ Use absolute package paths in protected extension settings. Content versions/dig
 Stop idle services, back up PostgreSQL metadata, referenced immutable objects and persistent agent/runtime state, then replace the app and worker image references as a compatible pair. Keep the previous images, package checkout, settings and manifest for rollback. Preserve credentials, users, grants, schemas, snapshots and publication pointers. Changing source repositories is not a database migration. Verify protected records unchanged and both ingress profiles healthy. A successful health check does not establish an actual user's upstream data permissions.
 
 Subsequent changes are committed directly to the relevant repository. Clean source exports are a release utility, not a bidirectional sync or the normal development process. Never publish the historical mixed repository to obtain its old history.
+
+## Local agent guidance
+
+Root `AGENTS.md` directs coding agents to read an optional ignored `.local/agent-instructions.md`. Operators can use that file to point to their private companion's agent instructions, tracker and deployment runbook. This makes the instructions discoverable while working in core without publishing internal hostnames, paths or operational policy. Keep the file owner-only and use absolute paths to trusted operator-maintained documents. A sibling checkout's `AGENTS.md` is not automatically inherited by core agents.
+
+An agent may need the companion checkout included as an additional workspace folder or an approved writable root to edit it. Instruction discovery does not grant filesystem, network or deployment permissions.

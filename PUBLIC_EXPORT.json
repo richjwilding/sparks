@@ -20,6 +20,10 @@
       "sha256": "14414097b9c375246fd6b89a78be0b861f643eb527f1712757dec9964f796109"
     },
     {
+      "path": "AGENTS.md",
+      "sha256": "a607e6db601ac72535b69e4f55823ead8719d81194ba968531352c5a7b292450"
+    },
+    {
       "path": "CONTRIBUTING.md",
       "sha256": "2e22dec350b5b76a8419ac83d21e595539c99c79ff24a4bd68440e3dbce2bdf1"
     },
@@ -45,7 +49,7 @@
     },
     {
       "path": "distribution/file-scope.json",
-      "sha256": "9ede27c12e5a89812158acad797128a22845c19cb2397105c386eda0d1720ac1"
+      "sha256": "369c748b831dab7468296edd09b9c26c1b6beb75ea2fe3f44706f91596eddb2e"
     },
     {
       "path": "docs/README.md",
@@ -73,7 +77,7 @@
     },
     {
       "path": "docs/development.md",
-      "sha256": "302f9b3061f7ccdad0f08e8b140ea804540427d19d8b6c1968d79bd7080eb54c"
+      "sha256": "25fe7cb5542878961c0bb216a1a907039ddd9055a081792a099aecc69425e076"
     },
     {
       "path": "docs/evidence/direct-dependencies.json",

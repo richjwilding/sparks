@@ -5,6 +5,7 @@
     ".dockerignore",
     ".gitattributes",
     ".gitignore",
+    "AGENTS.md",
     "CONTRIBUTING.md",
     "LICENSE",
     "LICENSE-SCOPE.md",
