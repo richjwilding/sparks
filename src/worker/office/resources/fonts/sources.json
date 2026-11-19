@@ -1,0 +1,74 @@
+[
+  {
+    "file": "PlusJakartaSans-Regular.ttf",
+    "url": "https://raw.githubusercontent.com/tokotype/PlusJakartaSans/18d1cd2f7ea10481919d2f05c1f7064b7307fc26/fonts/ttf/PlusJakartaSans-Regular.ttf",
+    "license": "OFL-1.1",
+    "sha256": "bd6276d4060e3b1ebc45047469e0bb86b08f301ba681cdf1ceb6245ea10478d2"
+  },
+  {
+    "file": "PlusJakartaSans-Bold.ttf",
+    "url": "https://raw.githubusercontent.com/tokotype/PlusJakartaSans/18d1cd2f7ea10481919d2f05c1f7064b7307fc26/fonts/ttf/PlusJakartaSans-Bold.ttf",
+    "license": "OFL-1.1",
+    "sha256": "5f5342ef76862b5b5365d1dff1a667629dfa484e388dd602552f647219c3870f"
+  },
+  {
+    "file": "jakarta-OFL.txt",
+    "url": "https://raw.githubusercontent.com/tokotype/PlusJakartaSans/18d1cd2f7ea10481919d2f05c1f7064b7307fc26/OFL.txt",
+    "license": "OFL-1.1",
+    "sha256": "995c7199cab65954f545996326755daee7b63cc6b42b06c13da1f9502ab08a99"
+  },
+  {
+    "file": "JetBrainsMono-Regular.ttf",
+    "url": "https://raw.githubusercontent.com/JetBrains/JetBrainsMono/19371302b95d218af43299bce79ddbddd0bc364d/fonts/ttf/JetBrainsMono-Regular.ttf",
+    "license": "OFL-1.1",
+    "sha256": "e6fd0d7e91550b3ed2b735d4312474362c4716edc4fc0577a0f61ed782d5aed1"
+  },
+  {
+    "file": "JetBrainsMono-Bold.ttf",
+    "url": "https://raw.githubusercontent.com/JetBrains/JetBrainsMono/19371302b95d218af43299bce79ddbddd0bc364d/fonts/ttf/JetBrainsMono-Bold.ttf",
+    "license": "OFL-1.1",
+    "sha256": "d22c4f3821d725eb01210d278d95dfcfcaadc34699a06658d47c8a5cc5830ada"
+  },
+  {
+    "file": "jetbrains-OFL.txt",
+    "url": "https://raw.githubusercontent.com/JetBrains/JetBrainsMono/19371302b95d218af43299bce79ddbddd0bc364d/OFL.txt",
+    "license": "OFL-1.1",
+    "sha256": "a76abf002c49097d146e86740a3105a5d00450b1592e820a1109a8c5680cd697"
+  },
+  {
+    "file": "PlusJakartaSans-ExtraBold.ttf",
+    "url": "https://raw.githubusercontent.com/tokotype/PlusJakartaSans/18d1cd2f7ea10481919d2f05c1f7064b7307fc26/fonts/ttf/PlusJakartaSans-ExtraBold.ttf",
+    "license": "OFL-1.1",
+    "sha256": "7d60d21b5dec501c77437e80aabd539f1d7a7b0ac7d4ada361d4d42abc7c55ea"
+  },
+  {
+    "file": "PlusJakartaSans-SemiBold.ttf",
+    "url": "https://raw.githubusercontent.com/tokotype/PlusJakartaSans/18d1cd2f7ea10481919d2f05c1f7064b7307fc26/fonts/ttf/PlusJakartaSans-SemiBold.ttf",
+    "license": "OFL-1.1",
+    "sha256": "65dbcedb6596a41c30869729eb31cb57d1f5edfe365684314bba8a1994eaa4cb"
+  },
+  {
+    "file": "PlusJakartaSans-Medium.ttf",
+    "url": "https://raw.githubusercontent.com/tokotype/PlusJakartaSans/18d1cd2f7ea10481919d2f05c1f7064b7307fc26/fonts/ttf/PlusJakartaSans-Medium.ttf",
+    "license": "OFL-1.1",
+    "sha256": "c77bab757d7402ec6d9341d5f7ddaafb2474e17026792697ba4624c7dc89caf7"
+  },
+  {
+    "file": "PlusJakartaSans-Light.ttf",
+    "url": "https://raw.githubusercontent.com/tokotype/PlusJakartaSans/18d1cd2f7ea10481919d2f05c1f7064b7307fc26/fonts/ttf/PlusJakartaSans-Light.ttf",
+    "license": "OFL-1.1",
+    "sha256": "77d041c195f8cb50e9e19b6418b0d8471e193a44053ae637b348a4137cf1136e"
+  },
+  {
+    "file": "JetBrainsMono-Medium.ttf",
+    "url": "https://raw.githubusercontent.com/JetBrains/JetBrainsMono/19371302b95d218af43299bce79ddbddd0bc364d/fonts/ttf/JetBrainsMono-Medium.ttf",
+    "license": "OFL-1.1",
+    "sha256": "d16e6dc99672734698d629705f617c79f6eb6040f5113efe3a145204dc988109"
+  },
+  {
+    "file": "JetBrainsMono-ExtraBold.ttf",
+    "url": "https://raw.githubusercontent.com/JetBrains/JetBrainsMono/19371302b95d218af43299bce79ddbddd0bc364d/fonts/ttf/JetBrainsMono-ExtraBold.ttf",
+    "license": "OFL-1.1",
+    "sha256": "ee43f7507a07ed15c4bf6211d5cc78fa0bacca58e7afbc170f4b1e38a5d0cde4"
+  }
+]

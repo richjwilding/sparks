@@ -1,0 +1,3 @@
+// Pi may dispatch multiple tool calls concurrently. Source, data selection and
+// query scopes must observe one ordered authoring state per turn.
+export function serialTools(invoke){let tail=Promise.resolve();const ordered=new Set(['presentation-research','presentation-recovery','presentation-inspect','presentation-create','presentation-edit','source','update','select','live-query','data-mode','schema','query','datasets','analytics']);const call=(operation,payload)=>{if(!ordered.has(operation)&&!operation.startsWith('presentation-')&&!operation.startsWith('workbook-')&&!operation.startsWith('document-'))return invoke(operation,payload);const work=tail.then(()=>invoke(operation,payload));tail=work.catch(()=>{});return work};call.drain=()=>tail;return call}

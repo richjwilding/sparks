@@ -1,0 +1,20 @@
+{
+  "format": 1,
+  "name": "sparks-app",
+  "image": "localhost/sparks-app:1",
+  "network": "sparks-app-net",
+  "additionalNetworks": ["builder-storage"],
+  "socket": "/var/run/docker.sock",
+  "socketGid": 0,
+  "uid": 1000,
+  "gid": 1000,
+  "profile": "/srv/sparks/private/container-pilot.json",
+  "mounts": [
+    {"source":"/srv/sparks/private","target":"/srv/sparks/private","readOnly":true},
+    {"source":"/srv/sparks/private/container-pilot.json","target":"/srv/sparks/private/container-pilot.json","readOnly":true},
+    {"source":"/srv/sparks/state","target":"/srv/sparks/state","readOnly":false},
+    {"source":"/srv/sparks/pi-host","target":"/srv/sparks/pi-host","readOnly":false},
+    {"source":"/srv/sparks-private","target":"/srv/sparks-private","readOnly":true}
+  ],
+  "ports": [{"host":8430,"container":8430},{"host":8431,"container":8431}]
+}

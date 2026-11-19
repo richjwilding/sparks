@@ -1,0 +1,38 @@
+{
+  "repository": "NousResearch/hermes-agent",
+  "commit": "a5f20c5c04d52dd92a55c01e58dcc004896b52c2",
+  "license": "MIT",
+  "purpose": "Only the three native PPTX creation/edit/template helpers used at runtime; no agent, skills, document converters or upstream test harness.",
+  "files": [
+    {
+      "path": "scripts/pptx_create.py",
+      "sha256": "06f52918293b3440b9cdc372b65dbf3d1da0e50ca0ccaeedfa1f5eef0d975fb8",
+      "bytes": 9044,
+      "gitBlob": "9cf0a8e60964224cff6c8a3b9b95a6cc12087fca"
+    },
+    {
+      "path": "scripts/pptx_edit.py",
+      "sha256": "edba76ade302c9889ffbe78b1ff8512f7b898b7871b60c24a6affa57c5ec403a",
+      "bytes": 17225,
+      "gitBlob": "3f9fda890dcbcf24edcab399f56fd1938efede97"
+    },
+    {
+      "path": "scripts/pptx_from_template.py",
+      "sha256": "69101b5e8d5b34f732539673fc27100b8a9454242bd5715c221c169d0214f063",
+      "bytes": 3442,
+      "gitBlob": "40c716b2d91629e15538e6fb9928fb76a549ce34"
+    },
+    {
+      "path": "LICENSE",
+      "sha256": "8aa3c7717d57a68490c31eef4b57b6887e892f0566ff866078ebd76113d357e2",
+      "bytes": 1070,
+      "gitBlob": "0dddbf167070de3fd2f48f192feb198ac98d1f63"
+    },
+    {
+      "path": "LICENSE-repository",
+      "sha256": "821556e6336796450ab852d375117b48a4887e71d255794fd6318d99982a5ab6",
+      "bytes": 1070,
+      "gitBlob": "75410e73319c72cd3e991a501c5455eb78f38375"
+    }
+  ]
+}

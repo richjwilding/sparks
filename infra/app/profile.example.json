@@ -1,0 +1,28 @@
+{
+  "env": {
+    "STUDIO_ORIGIN": "https://sparks.platform.example",
+    "PREVIEW_ORIGIN": "https://sparks-preview.example",
+    "PORT": "4430",
+    "FRAME_PORT": "4431",
+    "BIND_HOST": "0.0.0.0",
+    "TUNNEL_BIND_HOST": "0.0.0.0",
+    "CONTAINER_ENGINE": "docker",
+    "DOCKER_HOST": "unix:///var/run/docker.sock",
+    "WORKER_IMAGE": "localhost/builder-worker:phase0",
+    "DOCUMENT_WORKER_IMAGE": "localhost/sparks-native-worker:1",
+    "PI_MODEL": "openrouter/anthropic/claude-haiku-5.5",
+    "IDENTITY_MODE": "oidc",
+    "IDENTITY_CONFIG": "/srv/sparks/private/identity.json",
+    "ADMIN_CONFIG": "/srv/sparks/private/admin.json",
+    "STORAGE_BACKEND": "postgres",
+    "STORAGE_CONFIG": "/srv/sparks/private/container-storage.json",
+    "STATE_DIR": "/srv/sparks/state",
+    "RUNTIME_ARCHIVE_DIR": "/srv/sparks/state/runtimes",
+    "PI_CODING_AGENT_DIR": "/srv/sparks/pi-host",
+    "SPARKS_EXTENSIONS_CONFIG": "/srv/sparks/private/extensions.json",
+    "PI_RELAY_ORIGIN": "http://sparks-app:4430",
+    "WORKER_EGRESS_NETWORK": "sparks-app-net"
+  },
+  "openRouterKeyFile": "openrouter.key",
+  "tunnel": {"studio":8430,"preview":8431}
+}

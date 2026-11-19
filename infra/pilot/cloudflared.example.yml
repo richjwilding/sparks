@@ -1,0 +1,9 @@
+# Add tunnel id/credentials using your normal cloudflared setup.
+# Preserve the incoming Host header. These are loopback tunnel ingress ports,
+# not the application's private control/model port.
+ingress:
+  - hostname: sparks.platform.example
+    service: http://127.0.0.1:8430
+  - hostname: '*.sparks-preview.example'
+    service: http://127.0.0.1:8431
+  - service: http_status:404

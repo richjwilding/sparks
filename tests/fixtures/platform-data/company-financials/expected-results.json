@@ -1,0 +1,69 @@
+{
+  "base": {
+    "companyCount": 10,
+    "financialRecordCount": 100,
+    "periods": [
+      "FY2021",
+      "FY2022",
+      "FY2023",
+      "FY2024",
+      "FY2025"
+    ],
+    "revenueUnit": "GBP absolute",
+    "marginUnit": "percent points: 22.8 means 22.8%, not 2280%",
+    "FY2025RevenueTotalGBP": 13379000000,
+    "FY2025TopRevenue": {
+      "entity": "Helios Energy",
+      "value": 3380000000
+    },
+    "FY2025TechnologyRevenueGBP": 3303000000,
+    "auroraRevenueFY2021GBP": 842000000,
+    "auroraRevenueFY2025GBP": 1420000000,
+    "auroraRevenueGrowth2021To2025Percent": 68.64608076009502
+  },
+  "pagination": {
+    "recordCount": 1200,
+    "entityCount": 10,
+    "maxPageSize": 1000,
+    "unfilteredPageCounts": [
+      1000,
+      200
+    ],
+    "FY2025RevenueFilteredRowCount": 40,
+    "FY2025RevenueTotalGBP": 13379000000,
+    "revenueFilteredRowCount": 200,
+    "restrictedRecordCount": 360
+  },
+  "proposedPermissionCases": {
+    "fullTestUserCompanyIds": [
+      "aurora",
+      "borealis",
+      "cobalt",
+      "deltaworks",
+      "echelon",
+      "fjord",
+      "granite",
+      "helios",
+      "ionix",
+      "juniper"
+    ],
+    "restrictedTestUserCompanyIds": [
+      "aurora",
+      "cobalt",
+      "ionix"
+    ],
+    "restrictedRecordCount": 30,
+    "technologyOnlyArtefactCompanyIds": [
+      "aurora",
+      "cobalt",
+      "ionix"
+    ],
+    "note": "Proposed deterministic test scopes, not Google-authenticated accounts or production grants. Enforce on server for query, get, schema/provenance where applicable and every continuation."
+  },
+  "annual": {
+    "recordCount": 300,
+    "companyCount": 10,
+    "FY2025RevenueFilteredRowCount": 10,
+    "FY2025RevenueTotalGBP": 13379000000
+  }
+}

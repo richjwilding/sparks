@@ -1,0 +1,39 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {generateKeyPairSync,sign,randomBytes} from 'node:crypto';
+import {mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {OidcIdentity,validIdentitySession} from '../src/server/oidc-identity.mjs';
+import {UnconnectedSourceGateway} from '../src/server/connectors/unconnected.mjs';
+import {oidcSettings,assertOidcActivation} from '../src/server/oidc-settings.mjs';
+import {Store} from '../src/server/store.mjs';
+import {Sessions} from '../src/server/storage/services.mjs';
+const issuer='https://id.example',origin='https://sparks.example';
+const {privateKey,publicKey}=generateKeyPairSync('rsa',{modulusLength:2048}),keys={keys:[{...publicKey.export({format:'jwk'}),kid:'one',alg:'RS256',use:'sig'}]};
+const jwt=claims=>{const parts=[{alg:'RS256',kid:'one'},{iss:issuer,sub:'opaque-user',aud:'client',iat:Math.floor(Date.now()/1000),exp:Math.floor(Date.now()/1000)+300,...claims}].map(v=>Buffer.from(JSON.stringify(v)).toString('base64url')).join('.');return parts+'.'+sign('RSA-SHA256',Buffer.from(parts),privateKey).toString('base64url')};
+const response=()=>({writeHead(status,headers){this.status=status;this.headers=headers},end(){}});
+function setup(t,{claims={},metadata={},fail=false,badSignature=false}={}){
+ const dir=mkdtempSync(join(tmpdir(),'oidc-adapter-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));const store=new Store(dir),sessions=new Sessions(),config={adapter:'oidc',providerId:'enterprise',label:'Example SSO',issuer,clientId:'client',clientSecret:'synthetic-secret',encryptionKey:randomBytes(32).toString('hex'),members:{'opaque-user':{editor:true,artefacts:[]}}},calls=[];let nonce;
+ const identity=new OidcIdentity(config,store,sessions,origin,{fetcher:async(input,options)=>{const u=new URL(input);calls.push(u.href);if(fail)throw Error('Provider offline');if(u.pathname==='/.well-known/openid-configuration')return Response.json({issuer,authorization_endpoint:issuer+'/authorize',token_endpoint:issuer+'/token',jwks_uri:issuer+'/keys',response_types_supported:['code'],subject_types_supported:['public'],id_token_signing_alg_values_supported:['RS256'],token_endpoint_auth_methods_supported:['client_secret_post'],...metadata});if(u.pathname==='/keys')return Response.json(keys);if(u.pathname==='/token'){const body=new URLSearchParams(options.body);assert.equal(body.get('client_secret'),'synthetic-secret');assert.ok(body.get('code_verifier'));return Response.json({access_token:'opaque-not-a-jwt',token_type:'Bearer',expires_in:300,id_token:badSignature?jwt({nonce,...claims}).slice(0,-8)+'aaaaaaaa':jwt({nonce,...claims})})}throw Error('Unexpected endpoint')}});
+ return {store,sessions,identity,calls,config,async start(returnTo){const res=response();await identity.start(res,returnTo);const target=new URL(res.headers.Location);nonce=target.searchParams.get('nonce');const callback=new URL(origin+'/oauth/callback?code=one&state='+target.searchParams.get('state'));return {req:{headers:{cookie:res.headers['Set-Cookie'].split(';')[0]}},callback,target}}};
+}
+test('OIDC sign-in accepts opaque access tokens without contacting or storing credentials for any data source',async t=>{
+ const {store,sessions,identity,calls,start,config}=setup(t,{claims:{email:'Verified@Example.test',email_verified:true,name:'Verified person'}}),{req,callback,target}=await start('/?artefact=timeline'),res=response();assert.equal(target.searchParams.get('scope'),'openid profile email');assert.equal(target.searchParams.get('code_challenge_method'),'S256');await identity.callback(req,res,callback);assert.equal(res.headers.Location,'/?artefact=timeline');const p=Object.values(store.state.principals??{})[0];assert.match(p.id,/^user-/);assert.equal(p.verifiedEmail,'verified@example.test');assert.ok(calls.every(c=>c.startsWith(issuer+'/')));assert.equal(identity.vault.size,0);const sid=/builder_session=([^;]+)/.exec(res.headers['Set-Cookie'][0])[1],session=await sessions.get(sid);assert.equal(validIdentitySession(config,session),true);assert.equal(validIdentitySession({...config,generation:2},session),false);assert.equal(validIdentitySession({...config,adapter:'cc-brain-legacy'},session),false);assert.equal(validIdentitySession(config,{oidc:true}),false);await identity.disconnect(p.id);assert.equal((await store.principal(p.id)).id,p.id);await assert.rejects(identity.token(p.id),e=>e.status===409);await assert.rejects(identity.callback(req,response(),callback),/already used/);
+});
+test('OIDC rejects unverified email inference, unadmitted subjects, forged/expired/wrong-audience ID tokens and browser state misuse',async t=>{
+ for(const claims of [{nonce:'wrong'},{aud:'wrong'},{iss:'https://wrong.example'},{exp:1},{sub:'unadmitted'}]){const x=setup(t,{claims}),s=await x.start();await assert.rejects(x.identity.callback(s.req,response(),s.callback));assert.equal(Object.keys(x.store.state.principals??{}).length,0)}
+ const forged=setup(t,{badSignature:true}),attempt=await forged.start();await assert.rejects(forged.identity.callback(attempt.req,response(),attempt.callback),/verification failed/);assert.equal(Object.keys(forged.store.state.principals??{}).length,0);
+ const x=setup(t,{claims:{email:'unverified@example.test'}}),s=await x.start();await x.identity.callback(s.req,response(),s.callback);assert.equal(Object.values(x.store.state.principals??{})[0].verifiedEmail,null);
+ const wrong=await x.start();await assert.rejects(x.identity.callback({headers:{cookie:'builder_oauth='+'a'.repeat(64)}},response(),wrong.callback),/could not be completed/);await assert.rejects(x.identity.callback(wrong.req,response(),wrong.callback),/already used/);await assert.rejects(x.start('https://evil.example'),/return path/);
+});
+test('OIDC endpoint policy blocks malicious discovery destinations and discovery failure remains retryable',async t=>{
+ const x=setup(t,{metadata:{token_endpoint:'https://evil.example/token'}});await assert.rejects(x.start(),/approved origin/);assert.ok(!x.calls.some(c=>c.includes('evil.example')));const y=setup(t,{fail:true});await assert.rejects(y.start(),/discovery/);await assert.rejects(y.start(),/discovery/);assert.equal(y.calls.length,2);
+});
+test('independent configuration needs no MCP endpoint or document list and blocks insecure or ambiguous settings',()=>{
+ const c={adapter:'oidc',providerId:'enterprise',label:'Example SSO',issuer,clientId:'client',clientSecret:'secret',encryptionKey:'a'.repeat(64),members:{person:{editor:false}}};assert.equal(oidcSettings(c).issuer,issuer);for(const extra of [{issuer:'http://remote.example'},{idTokenSigningAlg:'none'},{endpointOrigins:['https://evil.example']},{providerId:''},{clientAuthMethod:'unknown'}])assert.throws(()=>oidcSettings({...c,...extra}));assert.doesNotThrow(()=>oidcSettings({...c,clientAuthMethod:'none',clientSecret:undefined}));assert.equal(new UnconnectedSourceGateway().schema().noData,true);
+});
+
+test('activation requires an independent vault and refuses to strand existing users or the last administrator',async t=>{
+ const x=setup(t),vault={vaultKey:'b'.repeat(64)};await assert.rejects(assertOidcActivation(x.store,x.config,{}),/vault key/);await assertOidcActivation(x.store,x.config,vault);const {req,callback}=await x.start();await x.identity.callback(req,response(),callback);await assertOidcActivation(x.store,x.config,vault);await assert.rejects(assertOidcActivation(x.store,{...x.config,providerId:'unmapped'},vault),/verified provider links/);await assert.rejects(assertOidcActivation(x.store,{...x.config,issuer:'https://different.example'},vault),/explicit provider migration/);const p=Object.values(x.store.state.principals)[0];await x.store.recordWrite('operation','','platform-policy-v1',{administrators:[p.id],disabledUsers:[]});await assert.rejects(assertOidcActivation(x.store,{...x.config,members:{}},vault),/last administrator/);
+});

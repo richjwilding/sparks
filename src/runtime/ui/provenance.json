@@ -1,0 +1,40 @@
+{
+  "source": "shadcn/ui new-york registry",
+  "license": "MIT",
+  "retrieved": "2026-10-28",
+  "components": [
+    {
+      "name": "button",
+      "url": "https://ui.shadcn.com/r/styles/new-york/button.json"
+    },
+    {
+      "name": "input",
+      "url": "https://ui.shadcn.com/r/styles/new-york/input.json"
+    },
+    {
+      "name": "checkbox",
+      "url": "https://ui.shadcn.com/r/styles/new-york/checkbox.json"
+    },
+    {
+      "name": "select",
+      "url": "https://ui.shadcn.com/r/styles/new-york/select.json"
+    },
+    {
+      "name": "tabs",
+      "url": "https://ui.shadcn.com/r/styles/new-york/tabs.json"
+    },
+    {
+      "name": "dialog",
+      "url": "https://ui.shadcn.com/r/styles/new-york/dialog.json"
+    },
+    {
+      "name": "label",
+      "url": "https://ui.shadcn.com/r/styles/new-york/label.json"
+    },
+    {
+      "name": "sonner",
+      "url": "https://ui.shadcn.com/r/styles/new-york/sonner.json",
+      "adaptation": "Platform mounts one host; omits next-themes dependency, uses semantic tokens and a narrow-safe fixed viewport."
+    }
+  ]
+}

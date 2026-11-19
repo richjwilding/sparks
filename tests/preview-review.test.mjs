@@ -1,0 +1,2 @@
+import {test} from 'node:test';import assert from 'node:assert/strict';import {browserEnvironment} from '../src/server/preview-review.mjs';
+test('review browser receives launch necessities but no host service credentials',()=>{assert.deepEqual(browserEnvironment({PATH:'/bin',HOME:'/tmp/browser',TMPDIR:'/tmp',OPENROUTER_API_KEY:'sentinel',AWS_SECRET_ACCESS_KEY:'sentinel',BUILDER_TOOL_TOKEN:'sentinel',DOCKER_HOST:'private-engine'}),{PATH:'/bin',HOME:'/tmp/browser',TMPDIR:'/tmp'})});

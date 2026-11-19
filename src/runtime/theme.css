@@ -1,0 +1,14 @@
+@theme inline {
+ --color-background: var(--background); --color-foreground: var(--foreground);
+ --color-primary: var(--primary); --color-primary-foreground: var(--primary-foreground);
+ --color-secondary: var(--secondary); --color-secondary-foreground: var(--secondary-foreground);
+ --color-muted: var(--muted); --color-muted-foreground: var(--muted-foreground);
+ --color-accent: var(--accent); --color-accent-foreground: var(--accent-foreground);
+ --color-destructive: var(--destructive); --color-destructive-foreground: var(--destructive-foreground);
+ --color-popover: var(--popover); --color-popover-foreground: var(--popover-foreground);
+ --color-border: var(--border); --color-input: var(--input); --color-ring: var(--ring);
+ --radius-lg: .65rem; --radius-md: .45rem; --radius-sm: .3rem;
+}
+@custom-variant dark (&:where(.dark,.dark *));
+:root {--background:#fafbf9;--foreground:#233c34;--primary:#355f42;--primary-foreground:#fff;--secondary:#edf1e9;--secondary-foreground:#294431;--muted:#edf1e9;--muted-foreground:#69796a;--accent:#e2eade;--accent-foreground:#294431;--destructive:#b53c30;--destructive-foreground:#fff;--popover:#fff;--popover-foreground:#233c34;--border:#dce3dd;--input:#cbd6c8;--ring:#638b70}
+.dark {--background:#141b18;--foreground:#eef2e9;--primary:#a9c6ac;--primary-foreground:#182b1e;--secondary:#233029;--secondary-foreground:#eef2e9;--muted:#233029;--muted-foreground:#a5b2a8;--accent:#304138;--accent-foreground:#eef2e9;--popover:#1c2721;--popover-foreground:#eef2e9;--border:#3c4c42;--input:#53655a;--ring:#a9c6ac}

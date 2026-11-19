@@ -1,0 +1,19 @@
+{
+  "env": {
+    "STUDIO_ORIGIN": "https://sparks.platform.example",
+    "PREVIEW_ORIGIN": "https://sparks-preview.example",
+    "CONTAINER_ENGINE": "docker",
+    "PI_MODEL": "openrouter/anthropic/claude-haiku-5.5",
+    "IDENTITY_MODE": "oidc",
+    "IDENTITY_CONFIG": "/ABSOLUTE/PILOT/private/identity.json",
+    "STORAGE_BACKEND": "postgres",
+    "STORAGE_CONFIG": "/ABSOLUTE/PILOT/private/storage.json",
+    "STATE_DIR": "/ABSOLUTE/PILOT/state",
+    "PI_CODING_AGENT_DIR": "/ABSOLUTE/PILOT/private/pi-host"
+  },
+  "openRouterKeyFile": "openrouter.key",
+  "tunnel": {
+    "studio": 8430,
+    "preview": 8431
+  }
+}

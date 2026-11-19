@@ -1,0 +1,8 @@
+import {homedir} from 'node:os';
+import {containerEngine} from '../src/server/deployment.mjs';
+const {engine,image,host}=containerEngine();
+import {runProcess} from '../src/server/compiler.mjs';
+import {writeFileSync,mkdirSync} from 'node:fs';
+const list=await runProcess(engine,['ps','--format','{{.Names}}'],undefined);const name=list.stdout.split('\n').find(n=>/^builder-pi-/.test(n)&&!n.endsWith('-relay'));if(!name)throw Error('No active Pi container');
+const script=`import fs from 'node:fs';import net from 'node:net';const probe=(host,port)=>new Promise(resolve=>{const s=net.connect({host,port});s.on('connect',()=>{s.destroy();resolve(false)});s.on('error',()=>resolve(true));setTimeout(()=>{s.destroy();resolve(true)},1500)});const r={nonRoot:process.getuid()!==0,noHostAuth:!fs.existsSync(${JSON.stringify(homedir()+'/.pi/agent/auth.json')}),noProviderKey:!process.env.OPENROUTER_API_KEY,noEngineSocket:!fs.existsSync('/run/podman/podman.sock')&&!fs.existsSync('/var/run/docker.sock'),externalEgressBlocked:await probe('1.1.1.1',443),directHostServiceBlocked:await probe('${host}',${Number(process.env.PORT??4310)})};try{fs.writeFileSync('/opt/builder/probe','x');r.readOnlyRoot=false}catch{r.readOnlyRoot=true}console.log(JSON.stringify(r));if(Object.values(r).some(v=>v!==true))process.exitCode=1;`;
+const r=await runProcess(engine,['exec','-i',name,'node','--input-type=module'],script,{timeout:20000});const checks=JSON.parse(r.stdout);console.log(JSON.stringify(checks,null,2));mkdirSync('.phase0',{recursive:true});writeFileSync('.phase0/pi-containment.json',JSON.stringify({at:new Date().toISOString(),checks,container:name},null,2));if(r.code!==0)process.exitCode=1;

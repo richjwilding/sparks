@@ -1,0 +1,130 @@
+{
+  "footer": "CO-CREATED  \u00d7  SAMPLE PROJECT     Synthetic demonstration data",
+  "slides": [
+    {
+      "layout": "cover",
+      "values": {
+        "title": "Project sprint",
+        "subtitle": "Delivery progress and next steps. An editable demonstration of the Co-Created presentation template.",
+        "kicker": "PROJECT UPDATE"
+      }
+    },
+    {
+      "layout": "chart_callout",
+      "values": {
+        "title": "Weekly completions doubled",
+        "kicker": "DELIVERY PROGRESS",
+        "chart_label": "Completed tasks per week",
+        "callout_label": "WHAT CHANGED",
+        "metric": "12 \u2192 24",
+        "interpretation": "Week 3 completed twice as many tasks as week 1. Review the remaining work before planning the next sprint."
+      },
+      "chart": {
+        "categories": [
+          "Week 1",
+          "Week 2",
+          "Week 3"
+        ],
+        "series": {
+          "Completed tasks": [
+            12,
+            18,
+            24
+          ]
+        }
+      }
+    },
+    {
+      "layout": "comparison",
+      "values": {
+        "title": "Progress and the next decision",
+        "kicker": "SPRINT REVIEW",
+        "left_heading": "Observed in this example",
+        "left_body": "Weekly completions increased from 12 to 18 to 24.\n\nThese figures describe delivery. They do not explain the cause of the improvement.",
+        "right_heading": "Questions for the next sprint",
+        "right_body": "Which tasks remain blocked?\n\nCan the team sustain the week 3 pace?\n\nWhat scope should be agreed before work starts?"
+      }
+    },
+    {
+      "layout": "actions",
+      "values": {
+        "title": "Next sprint priorities",
+        "kicker": "PROPOSED NEXT STEPS",
+        "heading_1": "Review remaining work",
+        "body_1": "Check blockers and dependencies before agreeing any new scope.",
+        "heading_2": "Agree capacity",
+        "body_2": "Use week 3 as a planning reference, then adjust for the work ahead.",
+        "heading_3": "Set the next review",
+        "body_3": "Agree what will be measured and which decisions the next update should support."
+      }
+    },
+    {
+      "layout": "callout",
+      "values": {
+        "title": "A clear finding, with its limits",
+        "kicker": "READOUT",
+        "label": "DELIVERY SIGNAL",
+        "finding": "24 completed tasks in week 3, compared with 12 in week 1",
+        "context": "This synthetic example shows an increase in output. It does not establish a sustainable delivery rate or explain why the change happened."
+      }
+    },
+    {
+      "layout": "options",
+      "values": {
+        "title": "Three ways to begin",
+        "kicker": "ILLUSTRATIVE OPTIONS",
+        "heading_1": "Focused session",
+        "tagline_1": "A short, shared introduction",
+        "description_1": "An initial session for a team that needs a common starting point.",
+        "label_1_1": "Audience",
+        "value_1_1": "Small team",
+        "label_1_2": "Format",
+        "value_1_2": "One session",
+        "label_1_3": "Output",
+        "value_1_3": "Shared brief",
+        "heading_2": "Supported cohort",
+        "tagline_2": "Practice with feedback",
+        "description_2": "A group applies a method to its own work, supported by scheduled reviews.",
+        "label_2_1": "Audience",
+        "value_2_1": "Focused group",
+        "label_2_2": "Format",
+        "value_2_2": "Several sessions",
+        "label_2_3": "Output",
+        "value_2_3": "Tested approach",
+        "heading_3": "Broader programme",
+        "tagline_3": "Build capability across teams",
+        "description_3": "A wider programme combines a common foundation with role-specific practice.",
+        "label_3_1": "Audience",
+        "value_3_1": "Multiple teams",
+        "label_3_2": "Format",
+        "value_3_2": "Phased delivery",
+        "label_3_3": "Output",
+        "value_3_3": "Repeatable method"
+      }
+    },
+    {
+      "layout": "module_detail",
+      "values": {
+        "title": "Reviewing an AI-assisted workflow",
+        "kicker": "EXAMPLE BRIEFING \u00b7 SYNTHETIC",
+        "description": "A reusable briefing structure that separates the method, its expected output and the checks needed before anyone relies on it.",
+        "heading_1": "Approach",
+        "body_1": "Identify the work being supported.\nDescribe the input and the steps.\nMake human review explicit.",
+        "heading_2": "Expected output",
+        "body_2": "A result that a reviewer can inspect.\nClear source references where available.\nRecorded uncertainties and open questions.",
+        "heading_3": "Checks",
+        "body_3": "Confirm important facts.\nCheck access to the underlying information.\nAgree who owns the next action.",
+        "handoff_heading": "What happens next",
+        "handoff_body": "Use the reviewed output to decide whether the workflow is ready for a small trial."
+      }
+    },
+    {
+      "layout": "divider",
+      "values": {
+        "title": "Putting the approach into practice",
+        "kicker": "SECTION 2",
+        "subtitle": "A focused plan for testing the approach, reviewing results and agreeing what happens next."
+      }
+    }
+  ]
+}

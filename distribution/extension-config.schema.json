@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Sparks installed extension configuration v1",
+  "type": "object",
+  "required": ["format"],
+  "additionalProperties": false,
+  "properties": {
+    "format": {"const": 1},
+    "extensions": {"type":"array","items":{"type":"object","required":["id","entrypoint"],"additionalProperties":false,"properties":{"id":{"type":"string","pattern":"^[a-z][a-z0-9-]{0,63}$"},"entrypoint":{"type":"string","minLength":1}}}},
+    "contentPacks": {"type":"array","items":{"type":"object","required":["root","skills","blueprints"],"additionalProperties":false,"properties":{"root":{"type":"string","minLength":1},"skills":{"type":"string","minLength":1},"blueprints":{"type":"string","minLength":1}}}}
+  }
+}

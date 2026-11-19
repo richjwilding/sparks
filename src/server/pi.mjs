@@ -1,0 +1,41 @@
+import {CONTENT_BLUEPRINT_VERSION} from './content-blueprints.mjs';
+import {WORKBOOK_SYSTEM_PROMPT,WORKBOOK_GUIDANCE_VERSION} from './workbook-guidance.mjs';
+import {authoringTurnBudget,authoringThinkingLevel} from './authoring-reasoning.mjs';
+import {containerEngine,piRelayRouting} from './deployment.mjs';
+import {Rpc} from './rpc.mjs';
+import {mkdirSync,writeFileSync} from 'node:fs';
+import {resolve} from 'node:path';
+import {randomUUID} from 'node:crypto';
+import {runProcess} from './compiler.mjs';
+import {selectedModel,modelOutputLimit} from './model-gateway.mjs';
+import {FIXTURE_REVISION} from './data.mjs';
+export const authoringSessionSignature=model=>JSON.stringify(['openrouter-native-effort-v2',model.id,model.api,authoringTurnBudget(model),modelOutputLimit(model),authoringThinkingLevel(model),model.authoringSettings?.reasoningEffort]);
+import {PRESENTATION_SYSTEM_PROMPT,PRESENTATION_GUIDANCE_VERSION} from './presentation-guidance.mjs';
+import {PI_SYSTEM_PROMPT,AGENT_GUIDANCE_VERSION} from './agent-guidance.mjs';
+// OpenRouter documents top-level output_config.effort. Do not rely on
+// Anthropic's beta per-message effort markers crossing a compatibility route.
+export function workerModelDescriptor(model){return {id:model.id,name:model.name,api:model.api,reasoning:model.reasoning,input:model.input,contextWindow:model.contextWindow,maxTokens:modelOutputLimit(model),cost:model.cost,...(model.thinkingLevelMap?{thinkingLevelMap:model.thinkingLevelMap}:{}),compat:{...model.compat,...(model.provider==='openrouter'&&model.api==='anthropic-messages'?{supportsMidConvoEffort:false}:{}),supportsStore:false,supportsDeveloperRole:true,maxTokensField:'max_tokens',supportsReasoningEffort:false}}}
+export class PiPool {
+ constructor(toolUrl){this.toolUrl=toolUrl;this.sessions=new Map();}
+ async create(user,artefact,token,chosenModel,kind='web'){
+  const {engine,image,userArgs}=containerEngine(),routing=piRelayRouting(this.toolUrl);const model=chosenModel??await selectedModel();
+  const signature=authoringSessionSignature(model)+':'+kind+(kind==='presentation'?':'+PRESENTATION_GUIDANCE_VERSION+'-'+CONTENT_BLUEPRINT_VERSION:kind==='workbook'?':'+WORKBOOK_GUIDANCE_VERSION:''),key=`${user}:${artefact}`;const existing=this.sessions.get(key);if(existing&&!existing.rpc.failure&&existing.signature===signature)return existing;if(existing){existing.rpc.close();await this.cleanup(existing);this.sessions.delete(key);}
+  const dir=resolve(process.env.STATE_DIR??'.phase0','pi',user,artefact,FIXTURE_REVISION+'-'+AGENT_GUIDANCE_VERSION+(kind==='presentation'?'-'+PRESENTATION_GUIDANCE_VERSION+'-'+CONTENT_BLUEPRINT_VERSION:kind==='workbook'?'-'+WORKBOOK_GUIDANCE_VERSION:''));mkdirSync(`${dir}/work`,{recursive:true});mkdirSync(`${dir}/config`,{recursive:true});
+  const name=`builder-pi-${randomUUID()}`,network=name+'-net',relay=name+'-relay';
+  const run=async args=>{const r=await runProcess(engine,args,undefined,{timeout:30000});if(r.code!==0)throw Error(`${engine} Pi setup failed: ${r.stderr.slice(-800)}`);return r;};
+  await run(['network','create','--internal',network]);
+  try{
+   await run(['run','-d','--name',relay,'--network',network,'--network-alias','gateway','--read-only','--cap-drop=ALL','--security-opt=no-new-privileges','--memory=192m','--pids-limit=32','--entrypoint=node','-e',`BUILDER_HOST_URL=${routing.origin}`,'-e',`BUILDER_TOOL_TOKEN=${token}`,'-e',`BUILDER_MODEL_TIMEOUT_MS=${authoringTurnBudget(model)}`,image,'src/worker/model-proxy.mjs']);
+   await run(['network','connect',routing.network,relay]);
+   const descriptor=workerModelDescriptor(model);
+   writeFileSync(`${dir}/config/models.json`,JSON.stringify({providers:{'platform-model':{api:model.api,baseUrl:'http://gateway:8080/model',apiKey:'scoped-through-platform',models:[descriptor]}}}));
+   const thinking=authoringThinkingLevel(model);
+   const settings={defaultProvider:'platform-model',defaultModel:model.id,defaultThinkingLevel:thinking,retry:{enabled:false},compaction:{enabled:true}};writeFileSync(`${dir}/config/settings.json`,JSON.stringify(settings));
+   const args=['run','--rm','--name',name,'-i','--network',network,'--read-only','--cap-drop=ALL','--security-opt=no-new-privileges','--memory=768m','--cpus=1','--pids-limit=64','--tmpfs=/tmp:rw,nosuid,size=64m',...userArgs,'--user',`${process.getuid()}:${process.getgid()}`,'-v',`${dir}:/session:rw`,'-e','PI_CODING_AGENT_DIR=/session/config','-e','HOME=/tmp','-e','BUILDER_TOOL_URL=http://gateway:8080/tools','-e',`BUILDER_TOOL_TOKEN=${token}`,'--workdir','/session/work','--entrypoint=pi',image,'--mode','rpc','--offline','--no-extensions','--no-skills','--no-context-files','--no-prompt-templates','--no-themes','--no-mcp','--no-builtin-tools','--tools',kind==='workbook'?'read_source,read_workbook_research,workbook_guidance,discover_data,inspect_datasets,search_sources,select_sources,query_data,inspect_workbook,create_workbook,edit_workbook':kind==='presentation'?'read_content_blueprint,inspect_document_plan,edit_document_plan,review_document_plan,read_skill,read_source,read_presentation_research,read_sdk_guidance,discover_data,inspect_datasets,search_sources,select_sources,query_data,inspect_presentation,create_presentation,create_template_presentation,begin_presentation,append_presentation_elements,set_presentation_notes,finish_presentation,edit_presentation,presentation_recovery':'read_skill,read_source,read_sdk_guidance,discover_data,inspect_datasets,search_sources,select_sources,set_live_query,set_data_mode,query_data,analyse_data,update_artefact','--extension','/opt/builder/src/worker/pi-extension.ts','--session-dir','/session/history','--continue','--model',`platform-model/${model.id}`,'--thinking',thinking,'--system-prompt',kind==='workbook'?WORKBOOK_SYSTEM_PROMPT:kind==='presentation'?PRESENTATION_SYSTEM_PROMPT:PI_SYSTEM_PROMPT];
+   const rpc=new Rpc(engine,args);
+   const session={rpc,signature,key,token,name,network,relay,modelId:model.id,model:`${model.provider}/${model.id}`};this.sessions.set(key,session);return session;
+  }catch(e){await this.cleanup({name,network,relay});throw e;}
+ }
+ async cleanup(s){const {engine}=containerEngine();for(const args of [['rm','-f',s.name,s.relay],['network','rm',s.network]]){try{await runProcess(engine,args,undefined,{timeout:10000})}catch{}}}
+ close(){for(const s of this.sessions.values()){s.rpc.close();void this.cleanup(s)}}
+}

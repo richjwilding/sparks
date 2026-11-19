@@ -1,0 +1,835 @@
+{
+  "profile": "example-knowledge-service",
+  "version": 1,
+  "exampleOnly": true,
+  "requiredBySparks": false,
+  "description": "Independently invented tool names, schemas and records for the registration guide. This is not any provider's API or a compatibility contract. Providers keep their own reviewed native tool contracts.",
+  "transport": "streamable-http",
+  "sourceExamples": [
+    "Documents",
+    "Email",
+    "Slack",
+    "Calendar",
+    "Airtable",
+    "Registered datasets"
+  ],
+  "tools": [
+    {
+      "name": "search_items",
+      "purpose": "Illustrative cross-source search",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "pageSize": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000
+          },
+          "pageToken": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "source": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "title": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "excerpt": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "source",
+                "title"
+              ],
+              "additionalProperties": true
+            }
+          },
+          "nextPageToken": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "coverage": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "ranked",
+                  "enumeration",
+                  "sample"
+                ]
+              },
+              "scope": {
+                "type": "string",
+                "minLength": 1
+              },
+              "complete": {
+                "type": "boolean"
+              },
+              "exhaustive": {
+                "type": "boolean"
+              },
+              "truncated": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "kind",
+              "scope",
+              "complete",
+              "exhaustive",
+              "truncated"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "items",
+          "nextPageToken",
+          "coverage"
+        ],
+        "additionalProperties": true
+      },
+      "example": {
+        "arguments": {
+          "text": "sample workshop",
+          "sources": [
+            "documents",
+            "email"
+          ],
+          "pageSize": 20
+        },
+        "result": {
+          "items": [
+            {
+              "id": "sample-doc-1",
+              "source": "documents",
+              "title": "Invented workshop proposal",
+              "excerpt": "A synthetic proposal."
+            }
+          ],
+          "nextPageToken": null,
+          "coverage": {
+            "kind": "ranked",
+            "scope": "Requested search window",
+            "complete": true,
+            "exhaustive": false,
+            "truncated": false
+          }
+        }
+      }
+    },
+    {
+      "name": "list_items",
+      "purpose": "Illustrative scoped source listing",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "minLength": 1
+          },
+          "scope": {
+            "type": "object"
+          },
+          "pageSize": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000
+          },
+          "pageToken": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "source"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "source": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "title": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "excerpt": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "source",
+                "title"
+              ],
+              "additionalProperties": true
+            }
+          },
+          "nextPageToken": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "coverage": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "ranked",
+                  "enumeration",
+                  "sample"
+                ]
+              },
+              "scope": {
+                "type": "string",
+                "minLength": 1
+              },
+              "complete": {
+                "type": "boolean"
+              },
+              "exhaustive": {
+                "type": "boolean"
+              },
+              "truncated": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "kind",
+              "scope",
+              "complete",
+              "exhaustive",
+              "truncated"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "items",
+          "nextPageToken",
+          "coverage"
+        ],
+        "additionalProperties": true
+      },
+      "example": {
+        "arguments": {
+          "source": "tables",
+          "scope": {
+            "collectionId": "example-projects"
+          },
+          "pageSize": 100
+        },
+        "result": {
+          "items": [
+            {
+              "id": "sample-record-1",
+              "source": "tables",
+              "title": "Invented project",
+              "fields": {
+                "customer": "Example customer"
+              }
+            }
+          ],
+          "nextPageToken": null,
+          "coverage": {
+            "kind": "enumeration",
+            "scope": "Example projects collection",
+            "complete": true,
+            "exhaustive": true,
+            "truncated": false
+          }
+        }
+      }
+    },
+    {
+      "name": "get_item",
+      "purpose": "Illustrative permission-checked content read",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "minLength": 1
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "pageToken": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "source",
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "source": {
+            "type": "string",
+            "minLength": 1
+          },
+          "content": {
+            "type": "string"
+          },
+          "format": {
+            "enum": [
+              "text",
+              "markdown",
+              "json"
+            ]
+          },
+          "revision": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "nextPageToken": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "source",
+          "content",
+          "format",
+          "nextPageToken"
+        ],
+        "additionalProperties": true
+      },
+      "example": {
+        "arguments": {
+          "source": "documents",
+          "id": "sample-doc-1"
+        },
+        "result": {
+          "id": "sample-doc-1",
+          "source": "documents",
+          "content": "An invented project proposal.",
+          "format": "text",
+          "revision": "example-version-1",
+          "nextPageToken": null
+        }
+      }
+    },
+    {
+      "name": "list_datasets",
+      "purpose": "Illustrative permitted dataset discovery",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "pageSize": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000
+          },
+          "pageToken": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "datasets": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "title": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "fields": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "type": {
+                        "enum": [
+                          "string",
+                          "number",
+                          "boolean",
+                          "date",
+                          "datetime",
+                          "json"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "type"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "status": {
+                  "enum": [
+                    "available",
+                    "partial",
+                    "unavailable"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "status"
+              ],
+              "additionalProperties": true
+            }
+          },
+          "nextPageToken": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "datasets",
+          "nextPageToken"
+        ],
+        "additionalProperties": false
+      },
+      "example": {
+        "arguments": {
+          "pageSize": 100
+        },
+        "result": {
+          "datasets": [
+            {
+              "id": "sample-budget",
+              "title": "Example project budget",
+              "status": "available"
+            }
+          ],
+          "nextPageToken": null
+        }
+      }
+    },
+    {
+      "name": "describe_dataset",
+      "purpose": "Illustrative schema and status discovery",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "type": {
+                  "enum": [
+                    "string",
+                    "number",
+                    "boolean",
+                    "date",
+                    "datetime",
+                    "json"
+                  ]
+                }
+              },
+              "required": [
+                "name",
+                "type"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "status": {
+            "enum": [
+              "available",
+              "partial",
+              "unavailable"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "status"
+        ],
+        "additionalProperties": true
+      },
+      "example": {
+        "arguments": {
+          "id": "sample-budget"
+        },
+        "result": {
+          "id": "sample-budget",
+          "title": "Example project budget",
+          "status": "available",
+          "fields": [
+            {
+              "name": "fee",
+              "type": "number"
+            },
+            {
+              "name": "currency",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "query_dataset",
+      "purpose": "Illustrative paged structured data",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "pageSize": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000
+          },
+          "pageToken": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "values": {
+                  "type": "object"
+                }
+              },
+              "required": [
+                "id",
+                "values"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "nextPageToken": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "totalCount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "coverage": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "ranked",
+                  "enumeration",
+                  "sample"
+                ]
+              },
+              "scope": {
+                "type": "string",
+                "minLength": 1
+              },
+              "complete": {
+                "type": "boolean"
+              },
+              "exhaustive": {
+                "type": "boolean"
+              },
+              "truncated": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "kind",
+              "scope",
+              "complete",
+              "exhaustive",
+              "truncated"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "rows",
+          "nextPageToken",
+          "totalCount",
+          "coverage"
+        ],
+        "additionalProperties": false
+      },
+      "example": {
+        "arguments": {
+          "id": "sample-budget",
+          "pageSize": 100
+        },
+        "result": {
+          "rows": [
+            {
+              "id": "sample-row-1",
+              "values": {
+                "fee": 12000,
+                "currency": "USD"
+              }
+            }
+          ],
+          "nextPageToken": null,
+          "totalCount": 1,
+          "coverage": {
+            "kind": "enumeration",
+            "scope": "Example budget rows",
+            "complete": true,
+            "exhaustive": true,
+            "truncated": false
+          }
+        }
+      }
+    },
+    {
+      "name": "list_events",
+      "purpose": "Illustrative Calendar reads",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "minLength": 1
+          },
+          "to": {
+            "type": "string",
+            "minLength": 1
+          },
+          "calendarId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "pageSize": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000
+          },
+          "pageToken": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "events": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "title": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "start": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "end": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "timeZone": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "allDay": {
+                  "type": "boolean"
+                },
+                "attendees": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "start",
+                "end",
+                "timeZone",
+                "allDay"
+              ],
+              "additionalProperties": true
+            }
+          },
+          "nextPageToken": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "events",
+          "nextPageToken"
+        ],
+        "additionalProperties": false
+      },
+      "example": {
+        "arguments": {
+          "from": "2026-01-15T00:00:00Z",
+          "to": "2026-01-16T00:00:00Z",
+          "pageSize": 100
+        },
+        "result": {
+          "events": [
+            {
+              "id": "sample-event-1",
+              "title": "Invented discovery workshop",
+              "start": "2026-01-15T09:00:00Z",
+              "end": "2026-01-15T10:00:00Z",
+              "timeZone": "Europe/London",
+              "allDay": false
+            }
+          ],
+          "nextPageToken": null
+        }
+      }
+    }
+  ]
+}

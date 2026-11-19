@@ -1,0 +1,5459 @@
+{
+  "fixtureId": "company-annual-v2",
+  "synthetic": true,
+  "description": "Ten companies, five years, six annual metrics. Original revenue/margin values retained; other metrics are deterministic synthetic operating assumptions.",
+  "companies": [
+    {
+      "id": "aurora",
+      "name": "Aurora Group",
+      "sector": "Technology"
+    },
+    {
+      "id": "borealis",
+      "name": "Borealis Industries",
+      "sector": "Industrials"
+    },
+    {
+      "id": "cobalt",
+      "name": "Cobalt Systems",
+      "sector": "Technology"
+    },
+    {
+      "id": "deltaworks",
+      "name": "DeltaWorks",
+      "sector": "Software"
+    },
+    {
+      "id": "echelon",
+      "name": "Echelon Labs",
+      "sector": "Healthcare"
+    },
+    {
+      "id": "fjord",
+      "name": "Fjord Capital",
+      "sector": "Financials"
+    },
+    {
+      "id": "granite",
+      "name": "Granite & Co",
+      "sector": "Industrials"
+    },
+    {
+      "id": "helios",
+      "name": "Helios Energy",
+      "sector": "Energy"
+    },
+    {
+      "id": "ionix",
+      "name": "Ionix",
+      "sector": "Technology"
+    },
+    {
+      "id": "juniper",
+      "name": "Juniper Analytics",
+      "sector": "Software"
+    }
+  ],
+  "records": [
+    {
+      "id": "aurora_FY2021_revenue",
+      "companyId": "aurora",
+      "entity": "Aurora Group",
+      "sector": "Technology",
+      "metric": "revenue",
+      "period": "FY2021",
+      "fiscalYear": "FY2021",
+      "value": 842000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Aurora Group operating model 2021",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "aurora_FY2021_operatingMargin",
+      "companyId": "aurora",
+      "entity": "Aurora Group",
+      "sector": "Technology",
+      "metric": "operatingMargin",
+      "period": "FY2021",
+      "fiscalYear": "FY2021",
+      "value": 18.2,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Aurora Group operating model 2021",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "aurora_FY2021_operatingProfit",
+      "companyId": "aurora",
+      "entity": "Aurora Group",
+      "sector": "Technology",
+      "metric": "operatingProfit",
+      "period": "FY2021",
+      "fiscalYear": "FY2021",
+      "value": 153244000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Aurora Group operating model 2021",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "aurora_FY2021_freeCashFlow",
+      "companyId": "aurora",
+      "entity": "Aurora Group",
+      "sector": "Technology",
+      "metric": "freeCashFlow",
+      "period": "FY2021",
+      "fiscalYear": "FY2021",
+      "value": 69450800,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Aurora Group operating model 2021",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "aurora_FY2021_headcount",
+      "companyId": "aurora",
+      "entity": "Aurora Group",
+      "sector": "Technology",
+      "metric": "headcount",
+      "period": "FY2021",
+      "fiscalYear": "FY2021",
+      "value": 3152,
+      "unit": "employees",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Aurora Group operating model 2021",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "aurora_FY2021_netDebt",
+      "companyId": "aurora",
+      "entity": "Aurora Group",
+      "sector": "Technology",
+      "metric": "netDebt",
+      "period": "FY2021",
+      "fiscalYear": "FY2021",
+      "value": 210500000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Aurora Group operating model 2021",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "aurora_FY2022_revenue",
+      "companyId": "aurora",
+      "entity": "Aurora Group",
+      "sector": "Technology",
+      "metric": "revenue",
+      "period": "FY2022",
+      "fiscalYear": "FY2022",
+      "value": 971000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Aurora Group operating model 2022",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "aurora_FY2022_operatingMargin",
+      "companyId": "aurora",
+      "entity": "Aurora Group",
+      "sector": "Technology",
+      "metric": "operatingMargin",
+      "period": "FY2022",
+      "fiscalYear": "FY2022",
+      "value": 19.4,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Aurora Group operating model 2022",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "aurora_FY2022_operatingProfit",
+      "companyId": "aurora",
+      "entity": "Aurora Group",
+      "sector": "Technology",
+      "metric": "operatingProfit",
+      "period": "FY2022",
+      "fiscalYear": "FY2022",
+      "value": 188374000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Aurora Group operating model 2022",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "aurora_FY2022_freeCashFlow",
+      "companyId": "aurora",
+      "entity": "Aurora Group",
+      "sector": "Technology",
+      "metric": "freeCashFlow",
+      "period": "FY2022",
+      "fiscalYear": "FY2022",
+      "value": 88247524,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Aurora Group operating model 2022",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "aurora_FY2022_headcount",
+      "companyId": "aurora",
+      "entity": "Aurora Group",
+      "sector": "Technology",
+      "metric": "headcount",
+      "period": "FY2022",
+      "fiscalYear": "FY2022",
+      "value": 3635,
+      "unit": "employees",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Aurora Group operating model 2022",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "aurora_FY2022_netDebt",
+      "companyId": "aurora",
+      "entity": "Aurora Group",
+      "sector": "Technology",
+      "metric": "netDebt",
+      "period": "FY2022",
+      "fiscalYear": "FY2022",
+      "value": 236681250,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Aurora Group operating model 2022",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "aurora_FY2023_revenue",
+      "companyId": "aurora",
+      "entity": "Aurora Group",
+      "sector": "Technology",
+      "metric": "revenue",
+      "period": "FY2023",
+      "fiscalYear": "FY2023",
+      "value": 1104000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Aurora Group operating model 2023",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "aurora_FY2023_operatingMargin",
+      "companyId": "aurora",
+      "entity": "Aurora Group",
+      "sector": "Technology",
+      "metric": "operatingMargin",
+      "period": "FY2023",
+      "fiscalYear": "FY2023",
+      "value": 20.1,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Aurora Group operating model 2023",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "aurora_FY2023_operatingProfit",
+      "companyId": "aurora",
+      "entity": "Aurora Group",
+      "sector": "Technology",
+      "metric": "operatingProfit",
+      "period": "FY2023",
+      "fiscalYear": "FY2023",
+      "value": 221904000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Aurora Group operating model 2023",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "aurora_FY2023_freeCashFlow",
+      "companyId": "aurora",
+      "entity": "Aurora Group",
+      "sector": "Technology",
+      "metric": "freeCashFlow",
+      "period": "FY2023",
+      "fiscalYear": "FY2023",
+      "value": 108074551,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Aurora Group operating model 2023",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "aurora_FY2023_headcount",
+      "companyId": "aurora",
+      "entity": "Aurora Group",
+      "sector": "Technology",
+      "metric": "headcount",
+      "period": "FY2023",
+      "fiscalYear": "FY2023",
+      "value": 4133,
+      "unit": "employees",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Aurora Group operating model 2023",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "aurora_FY2023_netDebt",
+      "companyId": "aurora",
+      "entity": "Aurora Group",
+      "sector": "Technology",
+      "metric": "netDebt",
+      "period": "FY2023",
+      "fiscalYear": "FY2023",
+      "value": 262200000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Aurora Group operating model 2023",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "aurora_FY2024_revenue",
+      "companyId": "aurora",
+      "entity": "Aurora Group",
+      "sector": "Technology",
+      "metric": "revenue",
+      "period": "FY2024",
+      "fiscalYear": "FY2024",
+      "value": 1260000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Aurora Group operating model 2024",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "aurora_FY2024_operatingMargin",
+      "companyId": "aurora",
+      "entity": "Aurora Group",
+      "sector": "Technology",
+      "metric": "operatingMargin",
+      "period": "FY2024",
+      "fiscalYear": "FY2024",
+      "value": 21.3,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Aurora Group operating model 2024",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "aurora_FY2024_operatingProfit",
+      "companyId": "aurora",
+      "entity": "Aurora Group",
+      "sector": "Technology",
+      "metric": "operatingProfit",
+      "period": "FY2024",
+      "fiscalYear": "FY2024",
+      "value": 268380000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Aurora Group operating model 2024",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "aurora_FY2024_freeCashFlow",
+      "companyId": "aurora",
+      "entity": "Aurora Group",
+      "sector": "Technology",
+      "metric": "freeCashFlow",
+      "period": "FY2024",
+      "fiscalYear": "FY2024",
+      "value": 133220348,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Aurora Group operating model 2024",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "aurora_FY2024_headcount",
+      "companyId": "aurora",
+      "entity": "Aurora Group",
+      "sector": "Technology",
+      "metric": "headcount",
+      "period": "FY2024",
+      "fiscalYear": "FY2024",
+      "value": 4717,
+      "unit": "employees",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Aurora Group operating model 2024",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "aurora_FY2024_netDebt",
+      "companyId": "aurora",
+      "entity": "Aurora Group",
+      "sector": "Technology",
+      "metric": "netDebt",
+      "period": "FY2024",
+      "fiscalYear": "FY2024",
+      "value": 291375000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Aurora Group operating model 2024",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "aurora_FY2025_revenue",
+      "companyId": "aurora",
+      "entity": "Aurora Group",
+      "sector": "Technology",
+      "metric": "revenue",
+      "period": "FY2025",
+      "fiscalYear": "FY2025",
+      "value": 1420000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Aurora Group operating model 2025",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "aurora_FY2025_operatingMargin",
+      "companyId": "aurora",
+      "entity": "Aurora Group",
+      "sector": "Technology",
+      "metric": "operatingMargin",
+      "period": "FY2025",
+      "fiscalYear": "FY2025",
+      "value": 22.8,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Aurora Group operating model 2025",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "aurora_FY2025_operatingProfit",
+      "companyId": "aurora",
+      "entity": "Aurora Group",
+      "sector": "Technology",
+      "metric": "operatingProfit",
+      "period": "FY2025",
+      "fiscalYear": "FY2025",
+      "value": 323760000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Aurora Group operating model 2025",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "aurora_FY2025_freeCashFlow",
+      "companyId": "aurora",
+      "entity": "Aurora Group",
+      "sector": "Technology",
+      "metric": "freeCashFlow",
+      "period": "FY2025",
+      "fiscalYear": "FY2025",
+      "value": 167690730,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Aurora Group operating model 2025",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "aurora_FY2025_headcount",
+      "companyId": "aurora",
+      "entity": "Aurora Group",
+      "sector": "Technology",
+      "metric": "headcount",
+      "period": "FY2025",
+      "fiscalYear": "FY2025",
+      "value": 5316,
+      "unit": "employees",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Aurora Group operating model 2025",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "aurora_FY2025_netDebt",
+      "companyId": "aurora",
+      "entity": "Aurora Group",
+      "sector": "Technology",
+      "metric": "netDebt",
+      "period": "FY2025",
+      "fiscalYear": "FY2025",
+      "value": 319500000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Aurora Group operating model 2025",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "borealis_FY2021_revenue",
+      "companyId": "borealis",
+      "entity": "Borealis Industries",
+      "sector": "Industrials",
+      "metric": "revenue",
+      "period": "FY2021",
+      "fiscalYear": "FY2021",
+      "value": 1530000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Borealis Industries operating model 2021",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "borealis_FY2021_operatingMargin",
+      "companyId": "borealis",
+      "entity": "Borealis Industries",
+      "sector": "Industrials",
+      "metric": "operatingMargin",
+      "period": "FY2021",
+      "fiscalYear": "FY2021",
+      "value": 12.4,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Borealis Industries operating model 2021",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "borealis_FY2021_operatingProfit",
+      "companyId": "borealis",
+      "entity": "Borealis Industries",
+      "sector": "Industrials",
+      "metric": "operatingProfit",
+      "period": "FY2021",
+      "fiscalYear": "FY2021",
+      "value": 189720000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Borealis Industries operating model 2021",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "borealis_FY2021_freeCashFlow",
+      "companyId": "borealis",
+      "entity": "Borealis Industries",
+      "sector": "Industrials",
+      "metric": "freeCashFlow",
+      "period": "FY2021",
+      "fiscalYear": "FY2021",
+      "value": 94554000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Borealis Industries operating model 2021",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "borealis_FY2021_headcount",
+      "companyId": "borealis",
+      "entity": "Borealis Industries",
+      "sector": "Industrials",
+      "metric": "headcount",
+      "period": "FY2021",
+      "fiscalYear": "FY2021",
+      "value": 6959,
+      "unit": "employees",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Borealis Industries operating model 2021",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "borealis_FY2021_netDebt",
+      "companyId": "borealis",
+      "entity": "Borealis Industries",
+      "sector": "Industrials",
+      "metric": "netDebt",
+      "period": "FY2021",
+      "fiscalYear": "FY2021",
+      "value": 841500000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Borealis Industries operating model 2021",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "borealis_FY2022_revenue",
+      "companyId": "borealis",
+      "entity": "Borealis Industries",
+      "sector": "Industrials",
+      "metric": "revenue",
+      "period": "FY2022",
+      "fiscalYear": "FY2022",
+      "value": 1492000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Borealis Industries operating model 2022",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "borealis_FY2022_operatingMargin",
+      "companyId": "borealis",
+      "entity": "Borealis Industries",
+      "sector": "Industrials",
+      "metric": "operatingMargin",
+      "period": "FY2022",
+      "fiscalYear": "FY2022",
+      "value": 11.2,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Borealis Industries operating model 2022",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "borealis_FY2022_operatingProfit",
+      "companyId": "borealis",
+      "entity": "Borealis Industries",
+      "sector": "Industrials",
+      "metric": "operatingProfit",
+      "period": "FY2022",
+      "fiscalYear": "FY2022",
+      "value": 167104000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Borealis Industries operating model 2022",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "borealis_FY2022_freeCashFlow",
+      "companyId": "borealis",
+      "entity": "Borealis Industries",
+      "sector": "Industrials",
+      "metric": "freeCashFlow",
+      "period": "FY2022",
+      "fiscalYear": "FY2022",
+      "value": 79672800,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Borealis Industries operating model 2022",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "borealis_FY2022_headcount",
+      "companyId": "borealis",
+      "entity": "Borealis Industries",
+      "sector": "Industrials",
+      "metric": "headcount",
+      "period": "FY2022",
+      "fiscalYear": "FY2022",
+      "value": 6786,
+      "unit": "employees",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Borealis Industries operating model 2022",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "borealis_FY2022_netDebt",
+      "companyId": "borealis",
+      "entity": "Borealis Industries",
+      "sector": "Industrials",
+      "metric": "netDebt",
+      "period": "FY2022",
+      "fiscalYear": "FY2022",
+      "value": 800085000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Borealis Industries operating model 2022",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "borealis_FY2023_revenue",
+      "companyId": "borealis",
+      "entity": "Borealis Industries",
+      "sector": "Industrials",
+      "metric": "revenue",
+      "period": "FY2023",
+      "fiscalYear": "FY2023",
+      "value": 1518000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Borealis Industries operating model 2023",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "borealis_FY2023_operatingMargin",
+      "companyId": "borealis",
+      "entity": "Borealis Industries",
+      "sector": "Industrials",
+      "metric": "operatingMargin",
+      "period": "FY2023",
+      "fiscalYear": "FY2023",
+      "value": 10.8,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Borealis Industries operating model 2023",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "borealis_FY2023_operatingProfit",
+      "companyId": "borealis",
+      "entity": "Borealis Industries",
+      "sector": "Industrials",
+      "metric": "operatingProfit",
+      "period": "FY2023",
+      "fiscalYear": "FY2023",
+      "value": 163944000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Borealis Industries operating model 2023",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "borealis_FY2023_freeCashFlow",
+      "companyId": "borealis",
+      "entity": "Borealis Industries",
+      "sector": "Industrials",
+      "metric": "freeCashFlow",
+      "period": "FY2023",
+      "fiscalYear": "FY2023",
+      "value": 73371899,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Borealis Industries operating model 2023",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "borealis_FY2023_headcount",
+      "companyId": "borealis",
+      "entity": "Borealis Industries",
+      "sector": "Industrials",
+      "metric": "headcount",
+      "period": "FY2023",
+      "fiscalYear": "FY2023",
+      "value": 6905,
+      "unit": "employees",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Borealis Industries operating model 2023",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "borealis_FY2023_netDebt",
+      "companyId": "borealis",
+      "entity": "Borealis Industries",
+      "sector": "Industrials",
+      "metric": "netDebt",
+      "period": "FY2023",
+      "fiscalYear": "FY2023",
+      "value": 793155000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Borealis Industries operating model 2023",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "borealis_FY2024_revenue",
+      "companyId": "borealis",
+      "entity": "Borealis Industries",
+      "sector": "Industrials",
+      "metric": "revenue",
+      "period": "FY2024",
+      "fiscalYear": "FY2024",
+      "value": 1470000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Borealis Industries operating model 2024",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "borealis_FY2024_operatingMargin",
+      "companyId": "borealis",
+      "entity": "Borealis Industries",
+      "sector": "Industrials",
+      "metric": "operatingMargin",
+      "period": "FY2024",
+      "fiscalYear": "FY2024",
+      "value": 9.6,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Borealis Industries operating model 2024",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "borealis_FY2024_operatingProfit",
+      "companyId": "borealis",
+      "entity": "Borealis Industries",
+      "sector": "Industrials",
+      "metric": "operatingProfit",
+      "period": "FY2024",
+      "fiscalYear": "FY2024",
+      "value": 141120000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Borealis Industries operating model 2024",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "borealis_FY2024_freeCashFlow",
+      "companyId": "borealis",
+      "entity": "Borealis Industries",
+      "sector": "Industrials",
+      "metric": "freeCashFlow",
+      "period": "FY2024",
+      "fiscalYear": "FY2024",
+      "value": 62034000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Borealis Industries operating model 2024",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "borealis_FY2024_headcount",
+      "companyId": "borealis",
+      "entity": "Borealis Industries",
+      "sector": "Industrials",
+      "metric": "headcount",
+      "period": "FY2024",
+      "fiscalYear": "FY2024",
+      "value": 6686,
+      "unit": "employees",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Borealis Industries operating model 2024",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "borealis_FY2024_netDebt",
+      "companyId": "borealis",
+      "entity": "Borealis Industries",
+      "sector": "Industrials",
+      "metric": "netDebt",
+      "period": "FY2024",
+      "fiscalYear": "FY2024",
+      "value": 747862500,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Borealis Industries operating model 2024",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "borealis_FY2025_revenue",
+      "companyId": "borealis",
+      "entity": "Borealis Industries",
+      "sector": "Industrials",
+      "metric": "revenue",
+      "period": "FY2025",
+      "fiscalYear": "FY2025",
+      "value": 1505000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Borealis Industries operating model 2025",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "borealis_FY2025_operatingMargin",
+      "companyId": "borealis",
+      "entity": "Borealis Industries",
+      "sector": "Industrials",
+      "metric": "operatingMargin",
+      "period": "FY2025",
+      "fiscalYear": "FY2025",
+      "value": 9.1,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Borealis Industries operating model 2025",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "borealis_FY2025_operatingProfit",
+      "companyId": "borealis",
+      "entity": "Borealis Industries",
+      "sector": "Industrials",
+      "metric": "operatingProfit",
+      "period": "FY2025",
+      "fiscalYear": "FY2025",
+      "value": 136955000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Borealis Industries operating model 2025",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "borealis_FY2025_freeCashFlow",
+      "companyId": "borealis",
+      "entity": "Borealis Industries",
+      "sector": "Industrials",
+      "metric": "freeCashFlow",
+      "period": "FY2025",
+      "fiscalYear": "FY2025",
+      "value": 53585167,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Borealis Industries operating model 2025",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "borealis_FY2025_headcount",
+      "companyId": "borealis",
+      "entity": "Borealis Industries",
+      "sector": "Industrials",
+      "metric": "headcount",
+      "period": "FY2025",
+      "fiscalYear": "FY2025",
+      "value": 6846,
+      "unit": "employees",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Borealis Industries operating model 2025",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "borealis_FY2025_netDebt",
+      "companyId": "borealis",
+      "entity": "Borealis Industries",
+      "sector": "Industrials",
+      "metric": "netDebt",
+      "period": "FY2025",
+      "fiscalYear": "FY2025",
+      "value": 744975000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Borealis Industries operating model 2025",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "cobalt_FY2021_revenue",
+      "companyId": "cobalt",
+      "entity": "Cobalt Systems",
+      "sector": "Technology",
+      "metric": "revenue",
+      "period": "FY2021",
+      "fiscalYear": "FY2021",
+      "value": 610000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Cobalt Systems operating model 2021",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "cobalt_FY2021_operatingMargin",
+      "companyId": "cobalt",
+      "entity": "Cobalt Systems",
+      "sector": "Technology",
+      "metric": "operatingMargin",
+      "period": "FY2021",
+      "fiscalYear": "FY2021",
+      "value": 14.1,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Cobalt Systems operating model 2021",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "cobalt_FY2021_operatingProfit",
+      "companyId": "cobalt",
+      "entity": "Cobalt Systems",
+      "sector": "Technology",
+      "metric": "operatingProfit",
+      "period": "FY2021",
+      "fiscalYear": "FY2021",
+      "value": 86010000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Cobalt Systems operating model 2021",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "cobalt_FY2021_freeCashFlow",
+      "companyId": "cobalt",
+      "entity": "Cobalt Systems",
+      "sector": "Technology",
+      "metric": "freeCashFlow",
+      "period": "FY2021",
+      "fiscalYear": "FY2021",
+      "value": 32607000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Cobalt Systems operating model 2021",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "cobalt_FY2021_headcount",
+      "companyId": "cobalt",
+      "entity": "Cobalt Systems",
+      "sector": "Technology",
+      "metric": "headcount",
+      "period": "FY2021",
+      "fiscalYear": "FY2021",
+      "value": 2290,
+      "unit": "employees",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Cobalt Systems operating model 2021",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "cobalt_FY2021_netDebt",
+      "companyId": "cobalt",
+      "entity": "Cobalt Systems",
+      "sector": "Technology",
+      "metric": "netDebt",
+      "period": "FY2021",
+      "fiscalYear": "FY2021",
+      "value": 91500000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Cobalt Systems operating model 2021",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "cobalt_FY2022_revenue",
+      "companyId": "cobalt",
+      "entity": "Cobalt Systems",
+      "sector": "Technology",
+      "metric": "revenue",
+      "period": "FY2022",
+      "fiscalYear": "FY2022",
+      "value": 705000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Cobalt Systems operating model 2022",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "cobalt_FY2022_operatingMargin",
+      "companyId": "cobalt",
+      "entity": "Cobalt Systems",
+      "sector": "Technology",
+      "metric": "operatingMargin",
+      "period": "FY2022",
+      "fiscalYear": "FY2022",
+      "value": 15.6,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Cobalt Systems operating model 2022",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "cobalt_FY2022_operatingProfit",
+      "companyId": "cobalt",
+      "entity": "Cobalt Systems",
+      "sector": "Technology",
+      "metric": "operatingProfit",
+      "period": "FY2022",
+      "fiscalYear": "FY2022",
+      "value": 109980000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Cobalt Systems operating model 2022",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "cobalt_FY2022_freeCashFlow",
+      "companyId": "cobalt",
+      "entity": "Cobalt Systems",
+      "sector": "Technology",
+      "metric": "freeCashFlow",
+      "period": "FY2022",
+      "fiscalYear": "FY2022",
+      "value": 45087639,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Cobalt Systems operating model 2022",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "cobalt_FY2022_headcount",
+      "companyId": "cobalt",
+      "entity": "Cobalt Systems",
+      "sector": "Technology",
+      "metric": "headcount",
+      "period": "FY2022",
+      "fiscalYear": "FY2022",
+      "value": 2647,
+      "unit": "employees",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Cobalt Systems operating model 2022",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "cobalt_FY2022_netDebt",
+      "companyId": "cobalt",
+      "entity": "Cobalt Systems",
+      "sector": "Technology",
+      "metric": "netDebt",
+      "period": "FY2022",
+      "fiscalYear": "FY2022",
+      "value": 103106250,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Cobalt Systems operating model 2022",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "cobalt_FY2023_revenue",
+      "companyId": "cobalt",
+      "entity": "Cobalt Systems",
+      "sector": "Technology",
+      "metric": "revenue",
+      "period": "FY2023",
+      "fiscalYear": "FY2023",
+      "value": 880000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Cobalt Systems operating model 2023",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "cobalt_FY2023_operatingMargin",
+      "companyId": "cobalt",
+      "entity": "Cobalt Systems",
+      "sector": "Technology",
+      "metric": "operatingMargin",
+      "period": "FY2023",
+      "fiscalYear": "FY2023",
+      "value": 17.2,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Cobalt Systems operating model 2023",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "cobalt_FY2023_operatingProfit",
+      "companyId": "cobalt",
+      "entity": "Cobalt Systems",
+      "sector": "Technology",
+      "metric": "operatingProfit",
+      "period": "FY2023",
+      "fiscalYear": "FY2023",
+      "value": 151360000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Cobalt Systems operating model 2023",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "cobalt_FY2023_freeCashFlow",
+      "companyId": "cobalt",
+      "entity": "Cobalt Systems",
+      "sector": "Technology",
+      "metric": "freeCashFlow",
+      "period": "FY2023",
+      "fiscalYear": "FY2023",
+      "value": 55554837,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Cobalt Systems operating model 2023",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "cobalt_FY2023_headcount",
+      "companyId": "cobalt",
+      "entity": "Cobalt Systems",
+      "sector": "Technology",
+      "metric": "headcount",
+      "period": "FY2023",
+      "fiscalYear": "FY2023",
+      "value": 3303,
+      "unit": "employees",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Cobalt Systems operating model 2023",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "cobalt_FY2023_netDebt",
+      "companyId": "cobalt",
+      "entity": "Cobalt Systems",
+      "sector": "Technology",
+      "metric": "netDebt",
+      "period": "FY2023",
+      "fiscalYear": "FY2023",
+      "value": 125400000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Cobalt Systems operating model 2023",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "cobalt_FY2024_revenue",
+      "companyId": "cobalt",
+      "entity": "Cobalt Systems",
+      "sector": "Technology",
+      "metric": "revenue",
+      "period": "FY2024",
+      "fiscalYear": "FY2024",
+      "value": 1012000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Cobalt Systems operating model 2024",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "cobalt_FY2024_operatingMargin",
+      "companyId": "cobalt",
+      "entity": "Cobalt Systems",
+      "sector": "Technology",
+      "metric": "operatingMargin",
+      "period": "FY2024",
+      "fiscalYear": "FY2024",
+      "value": 18.9,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Cobalt Systems operating model 2024",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "cobalt_FY2024_operatingProfit",
+      "companyId": "cobalt",
+      "entity": "Cobalt Systems",
+      "sector": "Technology",
+      "metric": "operatingProfit",
+      "period": "FY2024",
+      "fiscalYear": "FY2024",
+      "value": 191268000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Cobalt Systems operating model 2024",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "cobalt_FY2024_freeCashFlow",
+      "companyId": "cobalt",
+      "entity": "Cobalt Systems",
+      "sector": "Technology",
+      "metric": "freeCashFlow",
+      "period": "FY2024",
+      "fiscalYear": "FY2024",
+      "value": 88853600,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Cobalt Systems operating model 2024",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "cobalt_FY2024_headcount",
+      "companyId": "cobalt",
+      "entity": "Cobalt Systems",
+      "sector": "Technology",
+      "metric": "headcount",
+      "period": "FY2024",
+      "fiscalYear": "FY2024",
+      "value": 3799,
+      "unit": "employees",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Cobalt Systems operating model 2024",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "cobalt_FY2024_netDebt",
+      "companyId": "cobalt",
+      "entity": "Cobalt Systems",
+      "sector": "Technology",
+      "metric": "netDebt",
+      "period": "FY2024",
+      "fiscalYear": "FY2024",
+      "value": 140415000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Cobalt Systems operating model 2024",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "cobalt_FY2025_revenue",
+      "companyId": "cobalt",
+      "entity": "Cobalt Systems",
+      "sector": "Technology",
+      "metric": "revenue",
+      "period": "FY2025",
+      "fiscalYear": "FY2025",
+      "value": 1198000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Cobalt Systems operating model 2025",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "cobalt_FY2025_operatingMargin",
+      "companyId": "cobalt",
+      "entity": "Cobalt Systems",
+      "sector": "Technology",
+      "metric": "operatingMargin",
+      "period": "FY2025",
+      "fiscalYear": "FY2025",
+      "value": 20.4,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Cobalt Systems operating model 2025",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "cobalt_FY2025_operatingProfit",
+      "companyId": "cobalt",
+      "entity": "Cobalt Systems",
+      "sector": "Technology",
+      "metric": "operatingProfit",
+      "period": "FY2025",
+      "fiscalYear": "FY2025",
+      "value": 244392000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Cobalt Systems operating model 2025",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "cobalt_FY2025_freeCashFlow",
+      "companyId": "cobalt",
+      "entity": "Cobalt Systems",
+      "sector": "Technology",
+      "metric": "freeCashFlow",
+      "period": "FY2025",
+      "fiscalYear": "FY2025",
+      "value": 112500250,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Cobalt Systems operating model 2025",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "cobalt_FY2025_headcount",
+      "companyId": "cobalt",
+      "entity": "Cobalt Systems",
+      "sector": "Technology",
+      "metric": "headcount",
+      "period": "FY2025",
+      "fiscalYear": "FY2025",
+      "value": 4497,
+      "unit": "employees",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Cobalt Systems operating model 2025",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "cobalt_FY2025_netDebt",
+      "companyId": "cobalt",
+      "entity": "Cobalt Systems",
+      "sector": "Technology",
+      "metric": "netDebt",
+      "period": "FY2025",
+      "fiscalYear": "FY2025",
+      "value": 161730000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Cobalt Systems operating model 2025",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "deltaworks_FY2021_revenue",
+      "companyId": "deltaworks",
+      "entity": "DeltaWorks",
+      "sector": "Software",
+      "metric": "revenue",
+      "period": "FY2021",
+      "fiscalYear": "FY2021",
+      "value": 388000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic DeltaWorks operating model 2021",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "deltaworks_FY2021_operatingMargin",
+      "companyId": "deltaworks",
+      "entity": "DeltaWorks",
+      "sector": "Software",
+      "metric": "operatingMargin",
+      "period": "FY2021",
+      "fiscalYear": "FY2021",
+      "value": 22.6,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic DeltaWorks operating model 2021",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "deltaworks_FY2021_operatingProfit",
+      "companyId": "deltaworks",
+      "entity": "DeltaWorks",
+      "sector": "Software",
+      "metric": "operatingProfit",
+      "period": "FY2021",
+      "fiscalYear": "FY2021",
+      "value": 87688000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic DeltaWorks operating model 2021",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "deltaworks_FY2021_freeCashFlow",
+      "companyId": "deltaworks",
+      "entity": "DeltaWorks",
+      "sector": "Software",
+      "metric": "freeCashFlow",
+      "period": "FY2021",
+      "fiscalYear": "FY2021",
+      "value": 49991600,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic DeltaWorks operating model 2021",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "deltaworks_FY2021_headcount",
+      "companyId": "deltaworks",
+      "entity": "DeltaWorks",
+      "sector": "Software",
+      "metric": "headcount",
+      "period": "FY2021",
+      "fiscalYear": "FY2021",
+      "value": 1878,
+      "unit": "employees",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic DeltaWorks operating model 2021",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "deltaworks_FY2021_netDebt",
+      "companyId": "deltaworks",
+      "entity": "DeltaWorks",
+      "sector": "Software",
+      "metric": "netDebt",
+      "period": "FY2021",
+      "fiscalYear": "FY2021",
+      "value": 38800000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic DeltaWorks operating model 2021",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "deltaworks_FY2022_revenue",
+      "companyId": "deltaworks",
+      "entity": "DeltaWorks",
+      "sector": "Software",
+      "metric": "revenue",
+      "period": "FY2022",
+      "fiscalYear": "FY2022",
+      "value": 401000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic DeltaWorks operating model 2022",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "deltaworks_FY2022_operatingMargin",
+      "companyId": "deltaworks",
+      "entity": "DeltaWorks",
+      "sector": "Software",
+      "metric": "operatingMargin",
+      "period": "FY2022",
+      "fiscalYear": "FY2022",
+      "value": 21.9,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic DeltaWorks operating model 2022",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "deltaworks_FY2022_operatingProfit",
+      "companyId": "deltaworks",
+      "entity": "DeltaWorks",
+      "sector": "Software",
+      "metric": "operatingProfit",
+      "period": "FY2022",
+      "fiscalYear": "FY2022",
+      "value": 87819000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic DeltaWorks operating model 2022",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "deltaworks_FY2022_freeCashFlow",
+      "companyId": "deltaworks",
+      "entity": "DeltaWorks",
+      "sector": "Software",
+      "metric": "freeCashFlow",
+      "period": "FY2022",
+      "fiscalYear": "FY2022",
+      "value": 49701676,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic DeltaWorks operating model 2022",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "deltaworks_FY2022_headcount",
+      "companyId": "deltaworks",
+      "entity": "DeltaWorks",
+      "sector": "Software",
+      "metric": "headcount",
+      "period": "FY2022",
+      "fiscalYear": "FY2022",
+      "value": 1941,
+      "unit": "employees",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic DeltaWorks operating model 2022",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "deltaworks_FY2022_netDebt",
+      "companyId": "deltaworks",
+      "entity": "DeltaWorks",
+      "sector": "Software",
+      "metric": "netDebt",
+      "period": "FY2022",
+      "fiscalYear": "FY2022",
+      "value": 39097500,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic DeltaWorks operating model 2022",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "deltaworks_FY2023_revenue",
+      "companyId": "deltaworks",
+      "entity": "DeltaWorks",
+      "sector": "Software",
+      "metric": "revenue",
+      "period": "FY2023",
+      "fiscalYear": "FY2023",
+      "value": 425000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic DeltaWorks operating model 2023",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "deltaworks_FY2023_operatingMargin",
+      "companyId": "deltaworks",
+      "entity": "DeltaWorks",
+      "sector": "Software",
+      "metric": "operatingMargin",
+      "period": "FY2023",
+      "fiscalYear": "FY2023",
+      "value": 20.5,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic DeltaWorks operating model 2023",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "deltaworks_FY2023_operatingProfit",
+      "companyId": "deltaworks",
+      "entity": "DeltaWorks",
+      "sector": "Software",
+      "metric": "operatingProfit",
+      "period": "FY2023",
+      "fiscalYear": "FY2023",
+      "value": 87125000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic DeltaWorks operating model 2023",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "deltaworks_FY2023_freeCashFlow",
+      "companyId": "deltaworks",
+      "entity": "DeltaWorks",
+      "sector": "Software",
+      "metric": "freeCashFlow",
+      "period": "FY2023",
+      "fiscalYear": "FY2023",
+      "value": 47055767,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic DeltaWorks operating model 2023",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "deltaworks_FY2023_headcount",
+      "companyId": "deltaworks",
+      "entity": "DeltaWorks",
+      "sector": "Software",
+      "metric": "headcount",
+      "period": "FY2023",
+      "fiscalYear": "FY2023",
+      "value": 2057,
+      "unit": "employees",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic DeltaWorks operating model 2023",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "deltaworks_FY2023_netDebt",
+      "companyId": "deltaworks",
+      "entity": "DeltaWorks",
+      "sector": "Software",
+      "metric": "netDebt",
+      "period": "FY2023",
+      "fiscalYear": "FY2023",
+      "value": 40375000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic DeltaWorks operating model 2023",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "deltaworks_FY2024_revenue",
+      "companyId": "deltaworks",
+      "entity": "DeltaWorks",
+      "sector": "Software",
+      "metric": "revenue",
+      "period": "FY2024",
+      "fiscalYear": "FY2024",
+      "value": 410000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic DeltaWorks operating model 2024",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "deltaworks_FY2024_operatingMargin",
+      "companyId": "deltaworks",
+      "entity": "DeltaWorks",
+      "sector": "Software",
+      "metric": "operatingMargin",
+      "period": "FY2024",
+      "fiscalYear": "FY2024",
+      "value": 18.4,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic DeltaWorks operating model 2024",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "deltaworks_FY2024_operatingProfit",
+      "companyId": "deltaworks",
+      "entity": "DeltaWorks",
+      "sector": "Software",
+      "metric": "operatingProfit",
+      "period": "FY2024",
+      "fiscalYear": "FY2024",
+      "value": 75440000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic DeltaWorks operating model 2024",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "deltaworks_FY2024_freeCashFlow",
+      "companyId": "deltaworks",
+      "entity": "DeltaWorks",
+      "sector": "Software",
+      "metric": "freeCashFlow",
+      "period": "FY2024",
+      "fiscalYear": "FY2024",
+      "value": 42558000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic DeltaWorks operating model 2024",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "deltaworks_FY2024_headcount",
+      "companyId": "deltaworks",
+      "entity": "DeltaWorks",
+      "sector": "Software",
+      "metric": "headcount",
+      "period": "FY2024",
+      "fiscalYear": "FY2024",
+      "value": 1985,
+      "unit": "employees",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic DeltaWorks operating model 2024",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "deltaworks_FY2024_netDebt",
+      "companyId": "deltaworks",
+      "entity": "DeltaWorks",
+      "sector": "Software",
+      "metric": "netDebt",
+      "period": "FY2024",
+      "fiscalYear": "FY2024",
+      "value": 37925000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic DeltaWorks operating model 2024",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "deltaworks_FY2025_revenue",
+      "companyId": "deltaworks",
+      "entity": "DeltaWorks",
+      "sector": "Software",
+      "metric": "revenue",
+      "period": "FY2025",
+      "fiscalYear": "FY2025",
+      "value": 396000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic DeltaWorks operating model 2025",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "deltaworks_FY2025_operatingMargin",
+      "companyId": "deltaworks",
+      "entity": "DeltaWorks",
+      "sector": "Software",
+      "metric": "operatingMargin",
+      "period": "FY2025",
+      "fiscalYear": "FY2025",
+      "value": 16.2,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic DeltaWorks operating model 2025",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "deltaworks_FY2025_operatingProfit",
+      "companyId": "deltaworks",
+      "entity": "DeltaWorks",
+      "sector": "Software",
+      "metric": "operatingProfit",
+      "period": "FY2025",
+      "fiscalYear": "FY2025",
+      "value": 64152000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic DeltaWorks operating model 2025",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "deltaworks_FY2025_freeCashFlow",
+      "companyId": "deltaworks",
+      "entity": "DeltaWorks",
+      "sector": "Software",
+      "metric": "freeCashFlow",
+      "period": "FY2025",
+      "fiscalYear": "FY2025",
+      "value": 35006400,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic DeltaWorks operating model 2025",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "deltaworks_FY2025_headcount",
+      "companyId": "deltaworks",
+      "entity": "DeltaWorks",
+      "sector": "Software",
+      "metric": "headcount",
+      "period": "FY2025",
+      "fiscalYear": "FY2025",
+      "value": 1917,
+      "unit": "employees",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic DeltaWorks operating model 2025",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "deltaworks_FY2025_netDebt",
+      "companyId": "deltaworks",
+      "entity": "DeltaWorks",
+      "sector": "Software",
+      "metric": "netDebt",
+      "period": "FY2025",
+      "fiscalYear": "FY2025",
+      "value": 35640000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic DeltaWorks operating model 2025",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "echelon_FY2021_revenue",
+      "companyId": "echelon",
+      "entity": "Echelon Labs",
+      "sector": "Healthcare",
+      "metric": "revenue",
+      "period": "FY2021",
+      "fiscalYear": "FY2021",
+      "value": 720000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Echelon Labs operating model 2021",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "echelon_FY2021_operatingMargin",
+      "companyId": "echelon",
+      "entity": "Echelon Labs",
+      "sector": "Healthcare",
+      "metric": "operatingMargin",
+      "period": "FY2021",
+      "fiscalYear": "FY2021",
+      "value": 16.8,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Echelon Labs operating model 2021",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "echelon_FY2021_operatingProfit",
+      "companyId": "echelon",
+      "entity": "Echelon Labs",
+      "sector": "Healthcare",
+      "metric": "operatingProfit",
+      "period": "FY2021",
+      "fiscalYear": "FY2021",
+      "value": 120960000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Echelon Labs operating model 2021",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "echelon_FY2021_freeCashFlow",
+      "companyId": "echelon",
+      "entity": "Echelon Labs",
+      "sector": "Healthcare",
+      "metric": "freeCashFlow",
+      "period": "FY2021",
+      "fiscalYear": "FY2021",
+      "value": 54972000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Echelon Labs operating model 2021",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "echelon_FY2021_headcount",
+      "companyId": "echelon",
+      "entity": "Echelon Labs",
+      "sector": "Healthcare",
+      "metric": "headcount",
+      "period": "FY2021",
+      "fiscalYear": "FY2021",
+      "value": 3876,
+      "unit": "employees",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Echelon Labs operating model 2021",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "echelon_FY2021_netDebt",
+      "companyId": "echelon",
+      "entity": "Echelon Labs",
+      "sector": "Healthcare",
+      "metric": "netDebt",
+      "period": "FY2021",
+      "fiscalYear": "FY2021",
+      "value": 230400000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Echelon Labs operating model 2021",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "echelon_FY2022_revenue",
+      "companyId": "echelon",
+      "entity": "Echelon Labs",
+      "sector": "Healthcare",
+      "metric": "revenue",
+      "period": "FY2022",
+      "fiscalYear": "FY2022",
+      "value": 810000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Echelon Labs operating model 2022",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "echelon_FY2022_operatingMargin",
+      "companyId": "echelon",
+      "entity": "Echelon Labs",
+      "sector": "Healthcare",
+      "metric": "operatingMargin",
+      "period": "FY2022",
+      "fiscalYear": "FY2022",
+      "value": 17.5,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Echelon Labs operating model 2022",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "echelon_FY2022_operatingProfit",
+      "companyId": "echelon",
+      "entity": "Echelon Labs",
+      "sector": "Healthcare",
+      "metric": "operatingProfit",
+      "period": "FY2022",
+      "fiscalYear": "FY2022",
+      "value": 141750000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Echelon Labs operating model 2022",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "echelon_FY2022_freeCashFlow",
+      "companyId": "echelon",
+      "entity": "Echelon Labs",
+      "sector": "Healthcare",
+      "metric": "freeCashFlow",
+      "period": "FY2022",
+      "fiscalYear": "FY2022",
+      "value": 65812500,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Echelon Labs operating model 2022",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "echelon_FY2022_headcount",
+      "companyId": "echelon",
+      "entity": "Echelon Labs",
+      "sector": "Healthcare",
+      "metric": "headcount",
+      "period": "FY2022",
+      "fiscalYear": "FY2022",
+      "value": 4360,
+      "unit": "employees",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Echelon Labs operating model 2022",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "echelon_FY2022_netDebt",
+      "companyId": "echelon",
+      "entity": "Echelon Labs",
+      "sector": "Healthcare",
+      "metric": "netDebt",
+      "period": "FY2022",
+      "fiscalYear": "FY2022",
+      "value": 252720000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Echelon Labs operating model 2022",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "echelon_FY2023_revenue",
+      "companyId": "echelon",
+      "entity": "Echelon Labs",
+      "sector": "Healthcare",
+      "metric": "revenue",
+      "period": "FY2023",
+      "fiscalYear": "FY2023",
+      "value": 905000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Echelon Labs operating model 2023",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "echelon_FY2023_operatingMargin",
+      "companyId": "echelon",
+      "entity": "Echelon Labs",
+      "sector": "Healthcare",
+      "metric": "operatingMargin",
+      "period": "FY2023",
+      "fiscalYear": "FY2023",
+      "value": 18.1,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Echelon Labs operating model 2023",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "echelon_FY2023_operatingProfit",
+      "companyId": "echelon",
+      "entity": "Echelon Labs",
+      "sector": "Healthcare",
+      "metric": "operatingProfit",
+      "period": "FY2023",
+      "fiscalYear": "FY2023",
+      "value": 163805000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Echelon Labs operating model 2023",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "echelon_FY2023_freeCashFlow",
+      "companyId": "echelon",
+      "entity": "Echelon Labs",
+      "sector": "Healthcare",
+      "metric": "freeCashFlow",
+      "period": "FY2023",
+      "fiscalYear": "FY2023",
+      "value": 78240043,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Echelon Labs operating model 2023",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "echelon_FY2023_headcount",
+      "companyId": "echelon",
+      "entity": "Echelon Labs",
+      "sector": "Healthcare",
+      "metric": "headcount",
+      "period": "FY2023",
+      "fiscalYear": "FY2023",
+      "value": 4871,
+      "unit": "employees",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Echelon Labs operating model 2023",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "echelon_FY2023_netDebt",
+      "companyId": "echelon",
+      "entity": "Echelon Labs",
+      "sector": "Healthcare",
+      "metric": "netDebt",
+      "period": "FY2023",
+      "fiscalYear": "FY2023",
+      "value": 275120000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Echelon Labs operating model 2023",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "echelon_FY2024_revenue",
+      "companyId": "echelon",
+      "entity": "Echelon Labs",
+      "sector": "Healthcare",
+      "metric": "revenue",
+      "period": "FY2024",
+      "fiscalYear": "FY2024",
+      "value": 1040000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Echelon Labs operating model 2024",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "echelon_FY2024_operatingMargin",
+      "companyId": "echelon",
+      "entity": "Echelon Labs",
+      "sector": "Healthcare",
+      "metric": "operatingMargin",
+      "period": "FY2024",
+      "fiscalYear": "FY2024",
+      "value": 19,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Echelon Labs operating model 2024",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "echelon_FY2024_operatingProfit",
+      "companyId": "echelon",
+      "entity": "Echelon Labs",
+      "sector": "Healthcare",
+      "metric": "operatingProfit",
+      "period": "FY2024",
+      "fiscalYear": "FY2024",
+      "value": 197600000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Echelon Labs operating model 2024",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "echelon_FY2024_freeCashFlow",
+      "companyId": "echelon",
+      "entity": "Echelon Labs",
+      "sector": "Healthcare",
+      "metric": "freeCashFlow",
+      "period": "FY2024",
+      "fiscalYear": "FY2024",
+      "value": 92152044,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Echelon Labs operating model 2024",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "echelon_FY2024_headcount",
+      "companyId": "echelon",
+      "entity": "Echelon Labs",
+      "sector": "Healthcare",
+      "metric": "headcount",
+      "period": "FY2024",
+      "fiscalYear": "FY2024",
+      "value": 5598,
+      "unit": "employees",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Echelon Labs operating model 2024",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "echelon_FY2024_netDebt",
+      "companyId": "echelon",
+      "entity": "Echelon Labs",
+      "sector": "Healthcare",
+      "metric": "netDebt",
+      "period": "FY2024",
+      "fiscalYear": "FY2024",
+      "value": 307840000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Echelon Labs operating model 2024",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "echelon_FY2025_revenue",
+      "companyId": "echelon",
+      "entity": "Echelon Labs",
+      "sector": "Healthcare",
+      "metric": "revenue",
+      "period": "FY2025",
+      "fiscalYear": "FY2025",
+      "value": 1130000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Echelon Labs operating model 2025",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "echelon_FY2025_operatingMargin",
+      "companyId": "echelon",
+      "entity": "Echelon Labs",
+      "sector": "Healthcare",
+      "metric": "operatingMargin",
+      "period": "FY2025",
+      "fiscalYear": "FY2025",
+      "value": 19.6,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Echelon Labs operating model 2025",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "echelon_FY2025_operatingProfit",
+      "companyId": "echelon",
+      "entity": "Echelon Labs",
+      "sector": "Healthcare",
+      "metric": "operatingProfit",
+      "period": "FY2025",
+      "fiscalYear": "FY2025",
+      "value": 221480000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Echelon Labs operating model 2025",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "echelon_FY2025_freeCashFlow",
+      "companyId": "echelon",
+      "entity": "Echelon Labs",
+      "sector": "Healthcare",
+      "metric": "freeCashFlow",
+      "period": "FY2025",
+      "fiscalYear": "FY2025",
+      "value": 114073500,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Echelon Labs operating model 2025",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "echelon_FY2025_headcount",
+      "companyId": "echelon",
+      "entity": "Echelon Labs",
+      "sector": "Healthcare",
+      "metric": "headcount",
+      "period": "FY2025",
+      "fiscalYear": "FY2025",
+      "value": 6083,
+      "unit": "employees",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Echelon Labs operating model 2025",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "echelon_FY2025_netDebt",
+      "companyId": "echelon",
+      "entity": "Echelon Labs",
+      "sector": "Healthcare",
+      "metric": "netDebt",
+      "period": "FY2025",
+      "fiscalYear": "FY2025",
+      "value": 325440000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Echelon Labs operating model 2025",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "fjord_FY2021_revenue",
+      "companyId": "fjord",
+      "entity": "Fjord Capital",
+      "sector": "Financials",
+      "metric": "revenue",
+      "period": "FY2021",
+      "fiscalYear": "FY2021",
+      "value": 990000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Fjord Capital operating model 2021",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "fjord_FY2021_operatingMargin",
+      "companyId": "fjord",
+      "entity": "Fjord Capital",
+      "sector": "Financials",
+      "metric": "operatingMargin",
+      "period": "FY2021",
+      "fiscalYear": "FY2021",
+      "value": 28.3,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Fjord Capital operating model 2021",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "fjord_FY2021_operatingProfit",
+      "companyId": "fjord",
+      "entity": "Fjord Capital",
+      "sector": "Financials",
+      "metric": "operatingProfit",
+      "period": "FY2021",
+      "fiscalYear": "FY2021",
+      "value": 280170000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Fjord Capital operating model 2021",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "fjord_FY2021_freeCashFlow",
+      "companyId": "fjord",
+      "entity": "Fjord Capital",
+      "sector": "Financials",
+      "metric": "freeCashFlow",
+      "period": "FY2021",
+      "fiscalYear": "FY2021",
+      "value": 167469000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Fjord Capital operating model 2021",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "fjord_FY2021_headcount",
+      "companyId": "fjord",
+      "entity": "Fjord Capital",
+      "sector": "Financials",
+      "metric": "headcount",
+      "period": "FY2021",
+      "fiscalYear": "FY2021",
+      "value": 2135,
+      "unit": "employees",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Fjord Capital operating model 2021",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "fjord_FY2021_netDebt",
+      "companyId": "fjord",
+      "entity": "Fjord Capital",
+      "sector": "Financials",
+      "metric": "netDebt",
+      "period": "FY2021",
+      "fiscalYear": "FY2021",
+      "value": 1386000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Fjord Capital operating model 2021",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "fjord_FY2022_revenue",
+      "companyId": "fjord",
+      "entity": "Fjord Capital",
+      "sector": "Financials",
+      "metric": "revenue",
+      "period": "FY2022",
+      "fiscalYear": "FY2022",
+      "value": 1020000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Fjord Capital operating model 2022",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "fjord_FY2022_operatingMargin",
+      "companyId": "fjord",
+      "entity": "Fjord Capital",
+      "sector": "Financials",
+      "metric": "operatingMargin",
+      "period": "FY2022",
+      "fiscalYear": "FY2022",
+      "value": 27.4,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Fjord Capital operating model 2022",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "fjord_FY2022_operatingProfit",
+      "companyId": "fjord",
+      "entity": "Fjord Capital",
+      "sector": "Financials",
+      "metric": "operatingProfit",
+      "period": "FY2022",
+      "fiscalYear": "FY2022",
+      "value": 279480000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Fjord Capital operating model 2022",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "fjord_FY2022_freeCashFlow",
+      "companyId": "fjord",
+      "entity": "Fjord Capital",
+      "sector": "Financials",
+      "metric": "freeCashFlow",
+      "period": "FY2022",
+      "fiscalYear": "FY2022",
+      "value": 166117818,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Fjord Capital operating model 2022",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "fjord_FY2022_headcount",
+      "companyId": "fjord",
+      "entity": "Fjord Capital",
+      "sector": "Financials",
+      "metric": "headcount",
+      "period": "FY2022",
+      "fiscalYear": "FY2022",
+      "value": 2200,
+      "unit": "employees",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Fjord Capital operating model 2022",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "fjord_FY2022_netDebt",
+      "companyId": "fjord",
+      "entity": "Fjord Capital",
+      "sector": "Financials",
+      "metric": "netDebt",
+      "period": "FY2022",
+      "fiscalYear": "FY2022",
+      "value": 1392300000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Fjord Capital operating model 2022",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "fjord_FY2023_revenue",
+      "companyId": "fjord",
+      "entity": "Fjord Capital",
+      "sector": "Financials",
+      "metric": "revenue",
+      "period": "FY2023",
+      "fiscalYear": "FY2023",
+      "value": 1085000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Fjord Capital operating model 2023",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "fjord_FY2023_operatingMargin",
+      "companyId": "fjord",
+      "entity": "Fjord Capital",
+      "sector": "Financials",
+      "metric": "operatingMargin",
+      "period": "FY2023",
+      "fiscalYear": "FY2023",
+      "value": 26.8,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Fjord Capital operating model 2023",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "fjord_FY2023_operatingProfit",
+      "companyId": "fjord",
+      "entity": "Fjord Capital",
+      "sector": "Financials",
+      "metric": "operatingProfit",
+      "period": "FY2023",
+      "fiscalYear": "FY2023",
+      "value": 290780000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Fjord Capital operating model 2023",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "fjord_FY2023_freeCashFlow",
+      "companyId": "fjord",
+      "entity": "Fjord Capital",
+      "sector": "Financials",
+      "metric": "freeCashFlow",
+      "period": "FY2023",
+      "fiscalYear": "FY2023",
+      "value": 167432520,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Fjord Capital operating model 2023",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "fjord_FY2023_headcount",
+      "companyId": "fjord",
+      "entity": "Fjord Capital",
+      "sector": "Financials",
+      "metric": "headcount",
+      "period": "FY2023",
+      "fiscalYear": "FY2023",
+      "value": 2340,
+      "unit": "employees",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Fjord Capital operating model 2023",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "fjord_FY2023_netDebt",
+      "companyId": "fjord",
+      "entity": "Fjord Capital",
+      "sector": "Financials",
+      "metric": "netDebt",
+      "period": "FY2023",
+      "fiscalYear": "FY2023",
+      "value": 1443050000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Fjord Capital operating model 2023",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "fjord_FY2024_revenue",
+      "companyId": "fjord",
+      "entity": "Fjord Capital",
+      "sector": "Financials",
+      "metric": "revenue",
+      "period": "FY2024",
+      "fiscalYear": "FY2024",
+      "value": 1150000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Fjord Capital operating model 2024",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "fjord_FY2024_operatingMargin",
+      "companyId": "fjord",
+      "entity": "Fjord Capital",
+      "sector": "Financials",
+      "metric": "operatingMargin",
+      "period": "FY2024",
+      "fiscalYear": "FY2024",
+      "value": 26.1,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Fjord Capital operating model 2024",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "fjord_FY2024_operatingProfit",
+      "companyId": "fjord",
+      "entity": "Fjord Capital",
+      "sector": "Financials",
+      "metric": "operatingProfit",
+      "period": "FY2024",
+      "fiscalYear": "FY2024",
+      "value": 300150000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Fjord Capital operating model 2024",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "fjord_FY2024_freeCashFlow",
+      "companyId": "fjord",
+      "entity": "Fjord Capital",
+      "sector": "Financials",
+      "metric": "freeCashFlow",
+      "period": "FY2024",
+      "fiscalYear": "FY2024",
+      "value": 172398779,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Fjord Capital operating model 2024",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "fjord_FY2024_headcount",
+      "companyId": "fjord",
+      "entity": "Fjord Capital",
+      "sector": "Financials",
+      "metric": "headcount",
+      "period": "FY2024",
+      "fiscalYear": "FY2024",
+      "value": 2480,
+      "unit": "employees",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Fjord Capital operating model 2024",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "fjord_FY2024_netDebt",
+      "companyId": "fjord",
+      "entity": "Fjord Capital",
+      "sector": "Financials",
+      "metric": "netDebt",
+      "period": "FY2024",
+      "fiscalYear": "FY2024",
+      "value": 1489250000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Fjord Capital operating model 2024",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "fjord_FY2025_revenue",
+      "companyId": "fjord",
+      "entity": "Fjord Capital",
+      "sector": "Financials",
+      "metric": "revenue",
+      "period": "FY2025",
+      "fiscalYear": "FY2025",
+      "value": 1225000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Fjord Capital operating model 2025",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "fjord_FY2025_operatingMargin",
+      "companyId": "fjord",
+      "entity": "Fjord Capital",
+      "sector": "Financials",
+      "metric": "operatingMargin",
+      "period": "FY2025",
+      "fiscalYear": "FY2025",
+      "value": 25.5,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Fjord Capital operating model 2025",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "fjord_FY2025_operatingProfit",
+      "companyId": "fjord",
+      "entity": "Fjord Capital",
+      "sector": "Financials",
+      "metric": "operatingProfit",
+      "period": "FY2025",
+      "fiscalYear": "FY2025",
+      "value": 312375000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Fjord Capital operating model 2025",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "fjord_FY2025_freeCashFlow",
+      "companyId": "fjord",
+      "entity": "Fjord Capital",
+      "sector": "Financials",
+      "metric": "freeCashFlow",
+      "period": "FY2025",
+      "fiscalYear": "FY2025",
+      "value": 177651630,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Fjord Capital operating model 2025",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "fjord_FY2025_headcount",
+      "companyId": "fjord",
+      "entity": "Fjord Capital",
+      "sector": "Financials",
+      "metric": "headcount",
+      "period": "FY2025",
+      "fiscalYear": "FY2025",
+      "value": 2642,
+      "unit": "employees",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Fjord Capital operating model 2025",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "fjord_FY2025_netDebt",
+      "companyId": "fjord",
+      "entity": "Fjord Capital",
+      "sector": "Financials",
+      "metric": "netDebt",
+      "period": "FY2025",
+      "fiscalYear": "FY2025",
+      "value": 1543500000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Fjord Capital operating model 2025",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "granite_FY2021_revenue",
+      "companyId": "granite",
+      "entity": "Granite & Co",
+      "sector": "Industrials",
+      "metric": "revenue",
+      "period": "FY2021",
+      "fiscalYear": "FY2021",
+      "value": 2050000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Granite & Co operating model 2021",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "granite_FY2021_operatingMargin",
+      "companyId": "granite",
+      "entity": "Granite & Co",
+      "sector": "Industrials",
+      "metric": "operatingMargin",
+      "period": "FY2021",
+      "fiscalYear": "FY2021",
+      "value": 8.9,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Granite & Co operating model 2021",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "granite_FY2021_operatingProfit",
+      "companyId": "granite",
+      "entity": "Granite & Co",
+      "sector": "Industrials",
+      "metric": "operatingProfit",
+      "period": "FY2021",
+      "fiscalYear": "FY2021",
+      "value": 182450000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Granite & Co operating model 2021",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "granite_FY2021_freeCashFlow",
+      "companyId": "granite",
+      "entity": "Granite & Co",
+      "sector": "Industrials",
+      "metric": "freeCashFlow",
+      "period": "FY2021",
+      "fiscalYear": "FY2021",
+      "value": 76465000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Granite & Co operating model 2021",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "granite_FY2021_headcount",
+      "companyId": "granite",
+      "entity": "Granite & Co",
+      "sector": "Industrials",
+      "metric": "headcount",
+      "period": "FY2021",
+      "fiscalYear": "FY2021",
+      "value": 9932,
+      "unit": "employees",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Granite & Co operating model 2021",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "granite_FY2021_netDebt",
+      "companyId": "granite",
+      "entity": "Granite & Co",
+      "sector": "Industrials",
+      "metric": "netDebt",
+      "period": "FY2021",
+      "fiscalYear": "FY2021",
+      "value": 1230000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Granite & Co operating model 2021",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "granite_FY2022_revenue",
+      "companyId": "granite",
+      "entity": "Granite & Co",
+      "sector": "Industrials",
+      "metric": "revenue",
+      "period": "FY2022",
+      "fiscalYear": "FY2022",
+      "value": 1980000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Granite & Co operating model 2022",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "granite_FY2022_operatingMargin",
+      "companyId": "granite",
+      "entity": "Granite & Co",
+      "sector": "Industrials",
+      "metric": "operatingMargin",
+      "period": "FY2022",
+      "fiscalYear": "FY2022",
+      "value": 8.2,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Granite & Co operating model 2022",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "granite_FY2022_operatingProfit",
+      "companyId": "granite",
+      "entity": "Granite & Co",
+      "sector": "Industrials",
+      "metric": "operatingProfit",
+      "period": "FY2022",
+      "fiscalYear": "FY2022",
+      "value": 162360000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Granite & Co operating model 2022",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "granite_FY2022_freeCashFlow",
+      "companyId": "granite",
+      "entity": "Granite & Co",
+      "sector": "Industrials",
+      "metric": "freeCashFlow",
+      "period": "FY2022",
+      "fiscalYear": "FY2022",
+      "value": 64152000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Granite & Co operating model 2022",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "granite_FY2022_headcount",
+      "companyId": "granite",
+      "entity": "Granite & Co",
+      "sector": "Industrials",
+      "metric": "headcount",
+      "period": "FY2022",
+      "fiscalYear": "FY2022",
+      "value": 9592,
+      "unit": "employees",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Granite & Co operating model 2022",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "granite_FY2022_netDebt",
+      "companyId": "granite",
+      "entity": "Granite & Co",
+      "sector": "Industrials",
+      "metric": "netDebt",
+      "period": "FY2022",
+      "fiscalYear": "FY2022",
+      "value": 1158300000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Granite & Co operating model 2022",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "granite_FY2023_revenue",
+      "companyId": "granite",
+      "entity": "Granite & Co",
+      "sector": "Industrials",
+      "metric": "revenue",
+      "period": "FY2023",
+      "fiscalYear": "FY2023",
+      "value": 1890000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Granite & Co operating model 2023",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "granite_FY2023_operatingMargin",
+      "companyId": "granite",
+      "entity": "Granite & Co",
+      "sector": "Industrials",
+      "metric": "operatingMargin",
+      "period": "FY2023",
+      "fiscalYear": "FY2023",
+      "value": 7.5,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Granite & Co operating model 2023",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "granite_FY2023_operatingProfit",
+      "companyId": "granite",
+      "entity": "Granite & Co",
+      "sector": "Industrials",
+      "metric": "operatingProfit",
+      "period": "FY2023",
+      "fiscalYear": "FY2023",
+      "value": 141750000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Granite & Co operating model 2023",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "granite_FY2023_freeCashFlow",
+      "companyId": "granite",
+      "entity": "Granite & Co",
+      "sector": "Industrials",
+      "metric": "freeCashFlow",
+      "period": "FY2023",
+      "fiscalYear": "FY2023",
+      "value": 51975000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Granite & Co operating model 2023",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "granite_FY2023_headcount",
+      "companyId": "granite",
+      "entity": "Granite & Co",
+      "sector": "Industrials",
+      "metric": "headcount",
+      "period": "FY2023",
+      "fiscalYear": "FY2023",
+      "value": 9156,
+      "unit": "employees",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Granite & Co operating model 2023",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "granite_FY2023_netDebt",
+      "companyId": "granite",
+      "entity": "Granite & Co",
+      "sector": "Industrials",
+      "metric": "netDebt",
+      "period": "FY2023",
+      "fiscalYear": "FY2023",
+      "value": 1077300000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Granite & Co operating model 2023",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "granite_FY2024_revenue",
+      "companyId": "granite",
+      "entity": "Granite & Co",
+      "sector": "Industrials",
+      "metric": "revenue",
+      "period": "FY2024",
+      "fiscalYear": "FY2024",
+      "value": 1815000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Granite & Co operating model 2024",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "granite_FY2024_operatingMargin",
+      "companyId": "granite",
+      "entity": "Granite & Co",
+      "sector": "Industrials",
+      "metric": "operatingMargin",
+      "period": "FY2024",
+      "fiscalYear": "FY2024",
+      "value": 6.8,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Granite & Co operating model 2024",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "granite_FY2024_operatingProfit",
+      "companyId": "granite",
+      "entity": "Granite & Co",
+      "sector": "Industrials",
+      "metric": "operatingProfit",
+      "period": "FY2024",
+      "fiscalYear": "FY2024",
+      "value": 123420000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Granite & Co operating model 2024",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "granite_FY2024_freeCashFlow",
+      "companyId": "granite",
+      "entity": "Granite & Co",
+      "sector": "Industrials",
+      "metric": "freeCashFlow",
+      "period": "FY2024",
+      "fiscalYear": "FY2024",
+      "value": 41019000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Granite & Co operating model 2024",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "granite_FY2024_headcount",
+      "companyId": "granite",
+      "entity": "Granite & Co",
+      "sector": "Industrials",
+      "metric": "headcount",
+      "period": "FY2024",
+      "fiscalYear": "FY2024",
+      "value": 8793,
+      "unit": "employees",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Granite & Co operating model 2024",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "granite_FY2024_netDebt",
+      "companyId": "granite",
+      "entity": "Granite & Co",
+      "sector": "Industrials",
+      "metric": "netDebt",
+      "period": "FY2024",
+      "fiscalYear": "FY2024",
+      "value": 1007325000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Granite & Co operating model 2024",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "granite_FY2025_revenue",
+      "companyId": "granite",
+      "entity": "Granite & Co",
+      "sector": "Industrials",
+      "metric": "revenue",
+      "period": "FY2025",
+      "fiscalYear": "FY2025",
+      "value": 1740000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Granite & Co operating model 2025",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "granite_FY2025_operatingMargin",
+      "companyId": "granite",
+      "entity": "Granite & Co",
+      "sector": "Industrials",
+      "metric": "operatingMargin",
+      "period": "FY2025",
+      "fiscalYear": "FY2025",
+      "value": 6.1,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Granite & Co operating model 2025",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "granite_FY2025_operatingProfit",
+      "companyId": "granite",
+      "entity": "Granite & Co",
+      "sector": "Industrials",
+      "metric": "operatingProfit",
+      "period": "FY2025",
+      "fiscalYear": "FY2025",
+      "value": 106140000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Granite & Co operating model 2025",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "granite_FY2025_freeCashFlow",
+      "companyId": "granite",
+      "entity": "Granite & Co",
+      "sector": "Industrials",
+      "metric": "freeCashFlow",
+      "period": "FY2025",
+      "fiscalYear": "FY2025",
+      "value": 30798000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Granite & Co operating model 2025",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "granite_FY2025_headcount",
+      "companyId": "granite",
+      "entity": "Granite & Co",
+      "sector": "Industrials",
+      "metric": "headcount",
+      "period": "FY2025",
+      "fiscalYear": "FY2025",
+      "value": 8430,
+      "unit": "employees",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Granite & Co operating model 2025",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "granite_FY2025_netDebt",
+      "companyId": "granite",
+      "entity": "Granite & Co",
+      "sector": "Industrials",
+      "metric": "netDebt",
+      "period": "FY2025",
+      "fiscalYear": "FY2025",
+      "value": 939600000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Granite & Co operating model 2025",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "helios_FY2021_revenue",
+      "companyId": "helios",
+      "entity": "Helios Energy",
+      "sector": "Energy",
+      "metric": "revenue",
+      "period": "FY2021",
+      "fiscalYear": "FY2021",
+      "value": 3200000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Helios Energy operating model 2021",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "helios_FY2021_operatingMargin",
+      "companyId": "helios",
+      "entity": "Helios Energy",
+      "sector": "Energy",
+      "metric": "operatingMargin",
+      "period": "FY2021",
+      "fiscalYear": "FY2021",
+      "value": 11.5,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Helios Energy operating model 2021",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "helios_FY2021_operatingProfit",
+      "companyId": "helios",
+      "entity": "Helios Energy",
+      "sector": "Energy",
+      "metric": "operatingProfit",
+      "period": "FY2021",
+      "fiscalYear": "FY2021",
+      "value": 368000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Helios Energy operating model 2021",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "helios_FY2021_freeCashFlow",
+      "companyId": "helios",
+      "entity": "Helios Energy",
+      "sector": "Energy",
+      "metric": "freeCashFlow",
+      "period": "FY2021",
+      "fiscalYear": "FY2021",
+      "value": 119100000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Helios Energy operating model 2021",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "helios_FY2021_headcount",
+      "companyId": "helios",
+      "entity": "Helios Energy",
+      "sector": "Energy",
+      "metric": "headcount",
+      "period": "FY2021",
+      "fiscalYear": "FY2021",
+      "value": 3130,
+      "unit": "employees",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Helios Energy operating model 2021",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "helios_FY2021_netDebt",
+      "companyId": "helios",
+      "entity": "Helios Energy",
+      "sector": "Energy",
+      "metric": "netDebt",
+      "period": "FY2021",
+      "fiscalYear": "FY2021",
+      "value": 1344000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Helios Energy operating model 2021",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "helios_FY2022_revenue",
+      "companyId": "helios",
+      "entity": "Helios Energy",
+      "sector": "Energy",
+      "metric": "revenue",
+      "period": "FY2022",
+      "fiscalYear": "FY2022",
+      "value": 3650000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Helios Energy operating model 2022",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "helios_FY2022_operatingMargin",
+      "companyId": "helios",
+      "entity": "Helios Energy",
+      "sector": "Energy",
+      "metric": "operatingMargin",
+      "period": "FY2022",
+      "fiscalYear": "FY2022",
+      "value": 14.2,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Helios Energy operating model 2022",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "helios_FY2022_operatingProfit",
+      "companyId": "helios",
+      "entity": "Helios Energy",
+      "sector": "Energy",
+      "metric": "operatingProfit",
+      "period": "FY2022",
+      "fiscalYear": "FY2022",
+      "value": 518300000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Helios Energy operating model 2022",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "helios_FY2022_freeCashFlow",
+      "companyId": "helios",
+      "entity": "Helios Energy",
+      "sector": "Energy",
+      "metric": "freeCashFlow",
+      "period": "FY2022",
+      "fiscalYear": "FY2022",
+      "value": 204833438,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Helios Energy operating model 2022",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "helios_FY2022_headcount",
+      "companyId": "helios",
+      "entity": "Helios Energy",
+      "sector": "Energy",
+      "metric": "headcount",
+      "period": "FY2022",
+      "fiscalYear": "FY2022",
+      "value": 3571,
+      "unit": "employees",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Helios Energy operating model 2022",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "helios_FY2022_netDebt",
+      "companyId": "helios",
+      "entity": "Helios Energy",
+      "sector": "Energy",
+      "metric": "netDebt",
+      "period": "FY2022",
+      "fiscalYear": "FY2022",
+      "value": 1494675000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Helios Energy operating model 2022",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "helios_FY2023_revenue",
+      "companyId": "helios",
+      "entity": "Helios Energy",
+      "sector": "Energy",
+      "metric": "revenue",
+      "period": "FY2023",
+      "fiscalYear": "FY2023",
+      "value": 4100000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Helios Energy operating model 2023",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "helios_FY2023_operatingMargin",
+      "companyId": "helios",
+      "entity": "Helios Energy",
+      "sector": "Energy",
+      "metric": "operatingMargin",
+      "period": "FY2023",
+      "fiscalYear": "FY2023",
+      "value": 15.8,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Helios Energy operating model 2023",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "helios_FY2023_operatingProfit",
+      "companyId": "helios",
+      "entity": "Helios Energy",
+      "sector": "Energy",
+      "metric": "operatingProfit",
+      "period": "FY2023",
+      "fiscalYear": "FY2023",
+      "value": 647800000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Helios Energy operating model 2023",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "helios_FY2023_freeCashFlow",
+      "companyId": "helios",
+      "entity": "Helios Energy",
+      "sector": "Energy",
+      "metric": "freeCashFlow",
+      "period": "FY2023",
+      "fiscalYear": "FY2023",
+      "value": 285247671,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Helios Energy operating model 2023",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "helios_FY2023_headcount",
+      "companyId": "helios",
+      "entity": "Helios Energy",
+      "sector": "Energy",
+      "metric": "headcount",
+      "period": "FY2023",
+      "fiscalYear": "FY2023",
+      "value": 4011,
+      "unit": "employees",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Helios Energy operating model 2023",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "helios_FY2023_netDebt",
+      "companyId": "helios",
+      "entity": "Helios Energy",
+      "sector": "Energy",
+      "metric": "netDebt",
+      "period": "FY2023",
+      "fiscalYear": "FY2023",
+      "value": 1635900000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Helios Energy operating model 2023",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "helios_FY2024_revenue",
+      "companyId": "helios",
+      "entity": "Helios Energy",
+      "sector": "Energy",
+      "metric": "revenue",
+      "period": "FY2024",
+      "fiscalYear": "FY2024",
+      "value": 3620000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Helios Energy operating model 2024",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "helios_FY2024_operatingMargin",
+      "companyId": "helios",
+      "entity": "Helios Energy",
+      "sector": "Energy",
+      "metric": "operatingMargin",
+      "period": "FY2024",
+      "fiscalYear": "FY2024",
+      "value": 12.1,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Helios Energy operating model 2024",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "helios_FY2024_operatingProfit",
+      "companyId": "helios",
+      "entity": "Helios Energy",
+      "sector": "Energy",
+      "metric": "operatingProfit",
+      "period": "FY2024",
+      "fiscalYear": "FY2024",
+      "value": 438020000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Helios Energy operating model 2024",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "helios_FY2024_freeCashFlow",
+      "companyId": "helios",
+      "entity": "Helios Energy",
+      "sector": "Energy",
+      "metric": "freeCashFlow",
+      "period": "FY2024",
+      "fiscalYear": "FY2024",
+      "value": 216114000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Helios Energy operating model 2024",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "helios_FY2024_headcount",
+      "companyId": "helios",
+      "entity": "Helios Energy",
+      "sector": "Energy",
+      "metric": "headcount",
+      "period": "FY2024",
+      "fiscalYear": "FY2024",
+      "value": 3541,
+      "unit": "employees",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Helios Energy operating model 2024",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "helios_FY2024_netDebt",
+      "companyId": "helios",
+      "entity": "Helios Energy",
+      "sector": "Energy",
+      "metric": "netDebt",
+      "period": "FY2024",
+      "fiscalYear": "FY2024",
+      "value": 1406370000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Helios Energy operating model 2024",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "helios_FY2025_revenue",
+      "companyId": "helios",
+      "entity": "Helios Energy",
+      "sector": "Energy",
+      "metric": "revenue",
+      "period": "FY2025",
+      "fiscalYear": "FY2025",
+      "value": 3380000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Helios Energy operating model 2025",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "helios_FY2025_operatingMargin",
+      "companyId": "helios",
+      "entity": "Helios Energy",
+      "sector": "Energy",
+      "metric": "operatingMargin",
+      "period": "FY2025",
+      "fiscalYear": "FY2025",
+      "value": 9.4,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Helios Energy operating model 2025",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "helios_FY2025_operatingProfit",
+      "companyId": "helios",
+      "entity": "Helios Energy",
+      "sector": "Energy",
+      "metric": "operatingProfit",
+      "period": "FY2025",
+      "fiscalYear": "FY2025",
+      "value": 317720000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Helios Energy operating model 2025",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "helios_FY2025_freeCashFlow",
+      "companyId": "helios",
+      "entity": "Helios Energy",
+      "sector": "Energy",
+      "metric": "freeCashFlow",
+      "period": "FY2025",
+      "fiscalYear": "FY2025",
+      "value": 137904000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Helios Energy operating model 2025",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "helios_FY2025_headcount",
+      "companyId": "helios",
+      "entity": "Helios Energy",
+      "sector": "Energy",
+      "metric": "headcount",
+      "period": "FY2025",
+      "fiscalYear": "FY2025",
+      "value": 3307,
+      "unit": "employees",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Helios Energy operating model 2025",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "helios_FY2025_netDebt",
+      "companyId": "helios",
+      "entity": "Helios Energy",
+      "sector": "Energy",
+      "metric": "netDebt",
+      "period": "FY2025",
+      "fiscalYear": "FY2025",
+      "value": 1277640000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Helios Energy operating model 2025",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "ionix_FY2021_revenue",
+      "companyId": "ionix",
+      "entity": "Ionix",
+      "sector": "Technology",
+      "metric": "revenue",
+      "period": "FY2021",
+      "fiscalYear": "FY2021",
+      "value": 240000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Ionix operating model 2021",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "ionix_FY2021_operatingMargin",
+      "companyId": "ionix",
+      "entity": "Ionix",
+      "sector": "Technology",
+      "metric": "operatingMargin",
+      "period": "FY2021",
+      "fiscalYear": "FY2021",
+      "value": 6.2,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Ionix operating model 2021",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "ionix_FY2021_operatingProfit",
+      "companyId": "ionix",
+      "entity": "Ionix",
+      "sector": "Technology",
+      "metric": "operatingProfit",
+      "period": "FY2021",
+      "fiscalYear": "FY2021",
+      "value": 14880000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Ionix operating model 2021",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "ionix_FY2021_freeCashFlow",
+      "companyId": "ionix",
+      "entity": "Ionix",
+      "sector": "Technology",
+      "metric": "freeCashFlow",
+      "period": "FY2021",
+      "fiscalYear": "FY2021",
+      "value": -4684000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Ionix operating model 2021",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "ionix_FY2021_headcount",
+      "companyId": "ionix",
+      "entity": "Ionix",
+      "sector": "Technology",
+      "metric": "headcount",
+      "period": "FY2021",
+      "fiscalYear": "FY2021",
+      "value": 886,
+      "unit": "employees",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Ionix operating model 2021",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "ionix_FY2021_netDebt",
+      "companyId": "ionix",
+      "entity": "Ionix",
+      "sector": "Technology",
+      "metric": "netDebt",
+      "period": "FY2021",
+      "fiscalYear": "FY2021",
+      "value": -28800000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Ionix operating model 2021",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "ionix_FY2022_revenue",
+      "companyId": "ionix",
+      "entity": "Ionix",
+      "sector": "Technology",
+      "metric": "revenue",
+      "period": "FY2022",
+      "fiscalYear": "FY2022",
+      "value": 310000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Ionix operating model 2022",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "ionix_FY2022_operatingMargin",
+      "companyId": "ionix",
+      "entity": "Ionix",
+      "sector": "Technology",
+      "metric": "operatingMargin",
+      "period": "FY2022",
+      "fiscalYear": "FY2022",
+      "value": 8.4,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Ionix operating model 2022",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "ionix_FY2022_operatingProfit",
+      "companyId": "ionix",
+      "entity": "Ionix",
+      "sector": "Technology",
+      "metric": "operatingProfit",
+      "period": "FY2022",
+      "fiscalYear": "FY2022",
+      "value": 26040000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Ionix operating model 2022",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "ionix_FY2022_freeCashFlow",
+      "companyId": "ionix",
+      "entity": "Ionix",
+      "sector": "Technology",
+      "metric": "freeCashFlow",
+      "period": "FY2022",
+      "fiscalYear": "FY2022",
+      "value": -1276167,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Ionix operating model 2022",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "ionix_FY2022_headcount",
+      "companyId": "ionix",
+      "entity": "Ionix",
+      "sector": "Technology",
+      "metric": "headcount",
+      "period": "FY2022",
+      "fiscalYear": "FY2022",
+      "value": 1145,
+      "unit": "employees",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Ionix operating model 2022",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "ionix_FY2022_netDebt",
+      "companyId": "ionix",
+      "entity": "Ionix",
+      "sector": "Technology",
+      "metric": "netDebt",
+      "period": "FY2022",
+      "fiscalYear": "FY2022",
+      "value": -36270000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Ionix operating model 2022",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "ionix_FY2023_revenue",
+      "companyId": "ionix",
+      "entity": "Ionix",
+      "sector": "Technology",
+      "metric": "revenue",
+      "period": "FY2023",
+      "fiscalYear": "FY2023",
+      "value": 402000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Ionix operating model 2023",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "ionix_FY2023_operatingMargin",
+      "companyId": "ionix",
+      "entity": "Ionix",
+      "sector": "Technology",
+      "metric": "operatingMargin",
+      "period": "FY2023",
+      "fiscalYear": "FY2023",
+      "value": 10.7,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Ionix operating model 2023",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "ionix_FY2023_operatingProfit",
+      "companyId": "ionix",
+      "entity": "Ionix",
+      "sector": "Technology",
+      "metric": "operatingProfit",
+      "period": "FY2023",
+      "fiscalYear": "FY2023",
+      "value": 43014000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Ionix operating model 2023",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "ionix_FY2023_freeCashFlow",
+      "companyId": "ionix",
+      "entity": "Ionix",
+      "sector": "Technology",
+      "metric": "freeCashFlow",
+      "period": "FY2023",
+      "fiscalYear": "FY2023",
+      "value": 4550381,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Ionix operating model 2023",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "ionix_FY2023_headcount",
+      "companyId": "ionix",
+      "entity": "Ionix",
+      "sector": "Technology",
+      "metric": "headcount",
+      "period": "FY2023",
+      "fiscalYear": "FY2023",
+      "value": 1485,
+      "unit": "employees",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Ionix operating model 2023",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "ionix_FY2023_netDebt",
+      "companyId": "ionix",
+      "entity": "Ionix",
+      "sector": "Technology",
+      "metric": "netDebt",
+      "period": "FY2023",
+      "fiscalYear": "FY2023",
+      "value": -45828000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Ionix operating model 2023",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "ionix_FY2024_revenue",
+      "companyId": "ionix",
+      "entity": "Ionix",
+      "sector": "Technology",
+      "metric": "revenue",
+      "period": "FY2024",
+      "fiscalYear": "FY2024",
+      "value": 530000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Ionix operating model 2024",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "ionix_FY2024_operatingMargin",
+      "companyId": "ionix",
+      "entity": "Ionix",
+      "sector": "Technology",
+      "metric": "operatingMargin",
+      "period": "FY2024",
+      "fiscalYear": "FY2024",
+      "value": 12.5,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Ionix operating model 2024",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "ionix_FY2024_operatingProfit",
+      "companyId": "ionix",
+      "entity": "Ionix",
+      "sector": "Technology",
+      "metric": "operatingProfit",
+      "period": "FY2024",
+      "fiscalYear": "FY2024",
+      "value": 66250000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Ionix operating model 2024",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "ionix_FY2024_freeCashFlow",
+      "companyId": "ionix",
+      "entity": "Ionix",
+      "sector": "Technology",
+      "metric": "freeCashFlow",
+      "period": "FY2024",
+      "fiscalYear": "FY2024",
+      "value": 11186692,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Ionix operating model 2024",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "ionix_FY2024_headcount",
+      "companyId": "ionix",
+      "entity": "Ionix",
+      "sector": "Technology",
+      "metric": "headcount",
+      "period": "FY2024",
+      "fiscalYear": "FY2024",
+      "value": 1958,
+      "unit": "employees",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Ionix operating model 2024",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "ionix_FY2024_netDebt",
+      "companyId": "ionix",
+      "entity": "Ionix",
+      "sector": "Technology",
+      "metric": "netDebt",
+      "period": "FY2024",
+      "fiscalYear": "FY2024",
+      "value": -58830000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Ionix operating model 2024",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "ionix_FY2025_revenue",
+      "companyId": "ionix",
+      "entity": "Ionix",
+      "sector": "Technology",
+      "metric": "revenue",
+      "period": "FY2025",
+      "fiscalYear": "FY2025",
+      "value": 685000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Ionix operating model 2025",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "ionix_FY2025_operatingMargin",
+      "companyId": "ionix",
+      "entity": "Ionix",
+      "sector": "Technology",
+      "metric": "operatingMargin",
+      "period": "FY2025",
+      "fiscalYear": "FY2025",
+      "value": 14.3,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Ionix operating model 2025",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "ionix_FY2025_operatingProfit",
+      "companyId": "ionix",
+      "entity": "Ionix",
+      "sector": "Technology",
+      "metric": "operatingProfit",
+      "period": "FY2025",
+      "fiscalYear": "FY2025",
+      "value": 97955000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Ionix operating model 2025",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "ionix_FY2025_freeCashFlow",
+      "companyId": "ionix",
+      "entity": "Ionix",
+      "sector": "Technology",
+      "metric": "freeCashFlow",
+      "period": "FY2025",
+      "fiscalYear": "FY2025",
+      "value": 25400575,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Ionix operating model 2025",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "ionix_FY2025_headcount",
+      "companyId": "ionix",
+      "entity": "Ionix",
+      "sector": "Technology",
+      "metric": "headcount",
+      "period": "FY2025",
+      "fiscalYear": "FY2025",
+      "value": 2530,
+      "unit": "employees",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Ionix operating model 2025",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "ionix_FY2025_netDebt",
+      "companyId": "ionix",
+      "entity": "Ionix",
+      "sector": "Technology",
+      "metric": "netDebt",
+      "period": "FY2025",
+      "fiscalYear": "FY2025",
+      "value": -73980000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Ionix operating model 2025",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "juniper_FY2021_revenue",
+      "companyId": "juniper",
+      "entity": "Juniper Analytics",
+      "sector": "Software",
+      "metric": "revenue",
+      "period": "FY2021",
+      "fiscalYear": "FY2021",
+      "value": 460000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Juniper Analytics operating model 2021",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "juniper_FY2021_operatingMargin",
+      "companyId": "juniper",
+      "entity": "Juniper Analytics",
+      "sector": "Software",
+      "metric": "operatingMargin",
+      "period": "FY2021",
+      "fiscalYear": "FY2021",
+      "value": 24.1,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Juniper Analytics operating model 2021",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "juniper_FY2021_operatingProfit",
+      "companyId": "juniper",
+      "entity": "Juniper Analytics",
+      "sector": "Software",
+      "metric": "operatingProfit",
+      "period": "FY2021",
+      "fiscalYear": "FY2021",
+      "value": 110860000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Juniper Analytics operating model 2021",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "juniper_FY2021_freeCashFlow",
+      "companyId": "juniper",
+      "entity": "Juniper Analytics",
+      "sector": "Software",
+      "metric": "freeCashFlow",
+      "period": "FY2021",
+      "fiscalYear": "FY2021",
+      "value": 58302000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Juniper Analytics operating model 2021",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "juniper_FY2021_headcount",
+      "companyId": "juniper",
+      "entity": "Juniper Analytics",
+      "sector": "Software",
+      "metric": "headcount",
+      "period": "FY2021",
+      "fiscalYear": "FY2021",
+      "value": 2206,
+      "unit": "employees",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Juniper Analytics operating model 2021",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "juniper_FY2021_netDebt",
+      "companyId": "juniper",
+      "entity": "Juniper Analytics",
+      "sector": "Software",
+      "metric": "netDebt",
+      "period": "FY2021",
+      "fiscalYear": "FY2021",
+      "value": -36800000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Juniper Analytics operating model 2021",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "juniper_FY2022_revenue",
+      "companyId": "juniper",
+      "entity": "Juniper Analytics",
+      "sector": "Software",
+      "metric": "revenue",
+      "period": "FY2022",
+      "fiscalYear": "FY2022",
+      "value": 520000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Juniper Analytics operating model 2022",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "juniper_FY2022_operatingMargin",
+      "companyId": "juniper",
+      "entity": "Juniper Analytics",
+      "sector": "Software",
+      "metric": "operatingMargin",
+      "period": "FY2022",
+      "fiscalYear": "FY2022",
+      "value": 24.8,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Juniper Analytics operating model 2022",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "juniper_FY2022_operatingProfit",
+      "companyId": "juniper",
+      "entity": "Juniper Analytics",
+      "sector": "Software",
+      "metric": "operatingProfit",
+      "period": "FY2022",
+      "fiscalYear": "FY2022",
+      "value": 128960000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Juniper Analytics operating model 2022",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "juniper_FY2022_freeCashFlow",
+      "companyId": "juniper",
+      "entity": "Juniper Analytics",
+      "sector": "Software",
+      "metric": "freeCashFlow",
+      "period": "FY2022",
+      "fiscalYear": "FY2022",
+      "value": 68454609,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Juniper Analytics operating model 2022",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "juniper_FY2022_headcount",
+      "companyId": "juniper",
+      "entity": "Juniper Analytics",
+      "sector": "Software",
+      "metric": "headcount",
+      "period": "FY2022",
+      "fiscalYear": "FY2022",
+      "value": 2494,
+      "unit": "employees",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Juniper Analytics operating model 2022",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "juniper_FY2022_netDebt",
+      "companyId": "juniper",
+      "entity": "Juniper Analytics",
+      "sector": "Software",
+      "metric": "netDebt",
+      "period": "FY2022",
+      "fiscalYear": "FY2022",
+      "value": -40560000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Juniper Analytics operating model 2022",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "juniper_FY2023_revenue",
+      "companyId": "juniper",
+      "entity": "Juniper Analytics",
+      "sector": "Software",
+      "metric": "revenue",
+      "period": "FY2023",
+      "fiscalYear": "FY2023",
+      "value": 585000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Juniper Analytics operating model 2023",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "juniper_FY2023_operatingMargin",
+      "companyId": "juniper",
+      "entity": "Juniper Analytics",
+      "sector": "Software",
+      "metric": "operatingMargin",
+      "period": "FY2023",
+      "fiscalYear": "FY2023",
+      "value": 25.4,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Juniper Analytics operating model 2023",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "juniper_FY2023_operatingProfit",
+      "companyId": "juniper",
+      "entity": "Juniper Analytics",
+      "sector": "Software",
+      "metric": "operatingProfit",
+      "period": "FY2023",
+      "fiscalYear": "FY2023",
+      "value": 148590000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Juniper Analytics operating model 2023",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "juniper_FY2023_freeCashFlow",
+      "companyId": "juniper",
+      "entity": "Juniper Analytics",
+      "sector": "Software",
+      "metric": "freeCashFlow",
+      "period": "FY2023",
+      "fiscalYear": "FY2023",
+      "value": 79881750,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Juniper Analytics operating model 2023",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "juniper_FY2023_headcount",
+      "companyId": "juniper",
+      "entity": "Juniper Analytics",
+      "sector": "Software",
+      "metric": "headcount",
+      "period": "FY2023",
+      "fiscalYear": "FY2023",
+      "value": 2806,
+      "unit": "employees",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Juniper Analytics operating model 2023",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "juniper_FY2023_netDebt",
+      "companyId": "juniper",
+      "entity": "Juniper Analytics",
+      "sector": "Software",
+      "metric": "netDebt",
+      "period": "FY2023",
+      "fiscalYear": "FY2023",
+      "value": -44460000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Juniper Analytics operating model 2023",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "juniper_FY2024_revenue",
+      "companyId": "juniper",
+      "entity": "Juniper Analytics",
+      "sector": "Software",
+      "metric": "revenue",
+      "period": "FY2024",
+      "fiscalYear": "FY2024",
+      "value": 640000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Juniper Analytics operating model 2024",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "juniper_FY2024_operatingMargin",
+      "companyId": "juniper",
+      "entity": "Juniper Analytics",
+      "sector": "Software",
+      "metric": "operatingMargin",
+      "period": "FY2024",
+      "fiscalYear": "FY2024",
+      "value": 25.9,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Juniper Analytics operating model 2024",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "juniper_FY2024_operatingProfit",
+      "companyId": "juniper",
+      "entity": "Juniper Analytics",
+      "sector": "Software",
+      "metric": "operatingProfit",
+      "period": "FY2024",
+      "fiscalYear": "FY2024",
+      "value": 165760000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Juniper Analytics operating model 2024",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "juniper_FY2024_freeCashFlow",
+      "companyId": "juniper",
+      "entity": "Juniper Analytics",
+      "sector": "Software",
+      "metric": "freeCashFlow",
+      "period": "FY2024",
+      "fiscalYear": "FY2024",
+      "value": 92209778,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Juniper Analytics operating model 2024",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "juniper_FY2024_headcount",
+      "companyId": "juniper",
+      "entity": "Juniper Analytics",
+      "sector": "Software",
+      "metric": "headcount",
+      "period": "FY2024",
+      "fiscalYear": "FY2024",
+      "value": 3069,
+      "unit": "employees",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Juniper Analytics operating model 2024",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "juniper_FY2024_netDebt",
+      "companyId": "juniper",
+      "entity": "Juniper Analytics",
+      "sector": "Software",
+      "metric": "netDebt",
+      "period": "FY2024",
+      "fiscalYear": "FY2024",
+      "value": -47360000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Juniper Analytics operating model 2024",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "juniper_FY2025_revenue",
+      "companyId": "juniper",
+      "entity": "Juniper Analytics",
+      "sector": "Software",
+      "metric": "revenue",
+      "period": "FY2025",
+      "fiscalYear": "FY2025",
+      "value": 700000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Juniper Analytics operating model 2025",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "juniper_FY2025_operatingMargin",
+      "companyId": "juniper",
+      "entity": "Juniper Analytics",
+      "sector": "Software",
+      "metric": "operatingMargin",
+      "period": "FY2025",
+      "fiscalYear": "FY2025",
+      "value": 26.2,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Juniper Analytics operating model 2025",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "juniper_FY2025_operatingProfit",
+      "companyId": "juniper",
+      "entity": "Juniper Analytics",
+      "sector": "Software",
+      "metric": "operatingProfit",
+      "period": "FY2025",
+      "fiscalYear": "FY2025",
+      "value": 183400000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Juniper Analytics operating model 2025",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "juniper_FY2025_freeCashFlow",
+      "companyId": "juniper",
+      "entity": "Juniper Analytics",
+      "sector": "Software",
+      "metric": "freeCashFlow",
+      "period": "FY2025",
+      "fiscalYear": "FY2025",
+      "value": 102348750,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Juniper Analytics operating model 2025",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "juniper_FY2025_headcount",
+      "companyId": "juniper",
+      "entity": "Juniper Analytics",
+      "sector": "Software",
+      "metric": "headcount",
+      "period": "FY2025",
+      "fiscalYear": "FY2025",
+      "value": 3357,
+      "unit": "employees",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Juniper Analytics operating model 2025",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    },
+    {
+      "id": "juniper_FY2025_netDebt",
+      "companyId": "juniper",
+      "entity": "Juniper Analytics",
+      "sector": "Software",
+      "metric": "netDebt",
+      "period": "FY2025",
+      "fiscalYear": "FY2025",
+      "value": -50400000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Synthetic Juniper Analytics operating model 2025",
+        "note": "Generated test data, not a real report or investment information.",
+        "fixtureRevision": "company-model-v2"
+      }
+    }
+  ]
+}

@@ -1,0 +1,32 @@
+# Core-only context is staged by scripts/build-app.mjs, never the mixed checkout.
+FROM docker.io/library/docker@sha256:34507eb5069d8be82c95dd3b6987d4250fd5fee49b82e2509b7d7a7030740d6d AS cli
+FROM docker.io/library/node@sha256:9f6d5975c7dca860947d3915877f85607946403fc55349f39b4bc3688448bb6e AS dependencies
+WORKDIR /opt/sparks
+COPY --from=cli /usr/local/bin/docker /usr/local/bin/docker
+RUN npm install --global --ignore-scripts @earendil-works/pi-coding-agent@1.4.0
+COPY package.json package-lock.json ./
+RUN npm ci --ignore-scripts && npm rebuild esbuild
+ENV NODE_ENV=production HOME=/tmp PLAYWRIGHT_BROWSERS_PATH=/opt/chromium
+# Explicit visual review is available; ordinary builds never launch Chromium.
+RUN npx playwright install --with-deps --only-shell chromium && chmod -R a+rX /opt/chromium
+
+FROM dependencies AS build
+COPY src ./src
+COPY skills ./skills
+COPY scripts ./scripts
+COPY infra ./infra
+COPY distribution ./distribution
+COPY LICENSE NOTICE LICENSE-SCOPE.md image-inputs.json ./
+RUN npm run build
+
+FROM dependencies AS runtime
+COPY --from=build /opt/sparks/src ./src
+COPY --from=build /opt/sparks/skills ./skills
+COPY --from=build /opt/sparks/scripts ./scripts
+COPY --from=build /opt/sparks/infra ./infra
+COPY --from=build /opt/sparks/distribution ./distribution
+COPY --from=build /opt/sparks/dist ./dist
+COPY --from=build /opt/sparks/LICENSE /opt/sparks/NOTICE /opt/sparks/LICENSE-SCOPE.md /opt/sparks/image-inputs.json ./
+USER 1000:1000
+HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 CMD ["node", "scripts/app-health.mjs"]
+ENTRYPOINT ["node", "scripts/start-pilot.mjs"]

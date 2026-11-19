@@ -1,0 +1,43 @@
+{
+  "skills": [
+    {
+      "name": "document-design",
+      "description": "Design native presentations, Word documents and workbooks with Co-Created defaults when native tools are available. Guidance only; preserves user styles and native content.",
+      "version": "co-created-native-design-batched-canvas-v2",
+      "resources": {
+        "SKILL.md": {
+          "path": "document-design/SKILL.md",
+          "sha256": "e28f2c24c912c773630675ba5f6b0d581166de50574588491411758a1c0b7258"
+        },
+        "brand.json": {
+          "path": "document-design/brand.json",
+          "sha256": "73922054655ea903e9f558056af80feabc990474420a8c5fae0889c2c7c40ad6"
+        },
+        "references/presentation.md": {
+          "path": "document-design/references/presentation.md",
+          "sha256": "0d7ef565a6fcf486ea3825e3d85d6a983da46fb451bfdb7d15eed683bf42ce8a"
+        },
+        "references/word.md": {
+          "path": "document-design/references/word.md",
+          "sha256": "58ddebf952d57973d00beab5ecd88f080bb92f4db20d692e5498d7bf885e832f"
+        },
+        "references/workbook.md": {
+          "path": "document-design/references/workbook.md",
+          "sha256": "82b52796889386974523a43b23f2eebd726a8ec607ee3d2fb905e61d9c437fe3"
+        },
+        "references/presentation-template.md": {
+          "path": "document-design/references/presentation-template.md",
+          "sha256": "e8825c8b41a58eb2559102b062f7c06d22ded6ddd8e304627f637fef6a258299"
+        },
+        "references/presentation-canvas.md": {
+          "path": "document-design/references/presentation-canvas.md",
+          "sha256": "7d8dde0baef5475fc6def185955eb0e58e92f713ac4713373a9616f6dc82b321"
+        },
+        "references/presentation-objects.md": {
+          "path": "document-design/references/presentation-objects.md",
+          "sha256": "571b8819c90f2e1281a16e3ab2691f966649f16e147a243d5e3615a5534e08bd"
+        }
+      }
+    }
+  ]
+}

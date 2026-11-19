@@ -1,0 +1,11 @@
+FROM docker.io/library/node:22.22.2-bookworm-slim
+WORKDIR /opt/builder
+COPY package.json package-lock.json ./
+RUN npm ci --ignore-scripts && npm rebuild esbuild
+RUN npm install --global --ignore-scripts @earendil-works/pi-coding-agent@1.4.0
+COPY src/worker ./src/worker
+COPY src/runtime ./src/runtime
+COPY src/charts ./src/charts
+COPY src/server/connectors/providers/xero-stdio.mjs src/server/connectors/providers/pin-tenant.mjs src/server/connectors/providers/xero-spend.mjs src/server/connectors/providers/xero-paging.mjs src/server/connectors/providers/xero-posted.mjs src/server/connectors/providers/xero-organisation.mjs ./src/server/connectors/providers/
+USER node
+ENTRYPOINT ["node", "src/worker/compile.mjs", "--stdio"]

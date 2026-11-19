@@ -1,0 +1,21 @@
+Sparks
+Copyright 2026 Sparks contributors.
+
+Original public-base source is licensed under Apache-2.0, subject to the scope
+in LICENSE-SCOPE.md. Optional private packages are not included in that grant.
+
+This product includes third-party software, fonts and adapted guidance.
+See docs/open-source.md and docs/open-source-npm.md for sources and preserved
+notices. Each component retains its own licence. Do not remove the shadcn MIT
+notice, font OFL notices, frontend-design Apache licence or renderer notices.
+
+Native PPTX creation/editing uses three pinned MIT-licensed Hermes helper modules;
+see vendor/hermes-pptx for their source record and preserved MIT notices.
+ECharts is used for PowerPoint chart rendering; its notices are included in the
+PowerPoint renderer notice bundle, separately from the web/workbook chart engine.
+
+The application container uses the Docker CLI and Chromium via Playwright.
+Its sandbox seccomp profile is adapted from Playwright v1.56.1; see
+infra/app/LICENSE.playwright and docs/app-container.md for source/changes.
+
+Acknowledgements do not imply endorsement by the upstream projects.

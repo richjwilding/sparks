@@ -1,0 +1,1 @@
+import {containerEngine} from '../src/server/deployment.mjs';import {spawn} from 'node:child_process';const {engine,image}=containerEngine();const p=spawn(engine,['build','-f','spike/Containerfile','-t',image,'.'],{stdio:'inherit'});p.on('error',e=>{console.error(e.message);process.exitCode=1});p.on('exit',c=>process.exitCode=c??1);

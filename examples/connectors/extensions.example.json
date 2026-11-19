@@ -1,0 +1,5 @@
+{
+  "format": 1,
+  "extensions": [{"id": "example-notes", "entrypoint": "../examples/connectors/notes.mjs"}],
+  "contentPacks": []
+}

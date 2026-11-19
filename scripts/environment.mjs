@@ -1,0 +1,2 @@
+import {spawnSync} from 'node:child_process';
+for(const [label,command,args]of [['Node',process.execPath,['--version']],['Pi','pi',['--version']],['Podman','podman',['--version']],['Podman connection','podman',['info','--format','{{.Host.Security.Rootless}}']]]){const result=spawnSync(command,args,{encoding:'utf8',timeout:10000});console.log(`${label}: ${result.status===0?result.stdout.trim():`unavailable (${result.error?.message??result.stderr.trim()})`}`)}

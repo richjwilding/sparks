@@ -1,0 +1,1859 @@
+{
+  "fixtureId": "company-financials-v1",
+  "synthetic": true,
+  "description": "Sample company data reused from old-builder; not actual company financial reporting.",
+  "companies": [
+    {
+      "id": "aurora",
+      "name": "Aurora Group",
+      "sector": "Technology"
+    },
+    {
+      "id": "borealis",
+      "name": "Borealis Industries",
+      "sector": "Industrials"
+    },
+    {
+      "id": "cobalt",
+      "name": "Cobalt Systems",
+      "sector": "Technology"
+    },
+    {
+      "id": "deltaworks",
+      "name": "DeltaWorks",
+      "sector": "Software"
+    },
+    {
+      "id": "echelon",
+      "name": "Echelon Labs",
+      "sector": "Healthcare"
+    },
+    {
+      "id": "fjord",
+      "name": "Fjord Capital",
+      "sector": "Financials"
+    },
+    {
+      "id": "granite",
+      "name": "Granite & Co",
+      "sector": "Industrials"
+    },
+    {
+      "id": "helios",
+      "name": "Helios Energy",
+      "sector": "Energy"
+    },
+    {
+      "id": "ionix",
+      "name": "Ionix",
+      "sector": "Technology"
+    },
+    {
+      "id": "juniper",
+      "name": "Juniper Analytics",
+      "sector": "Software"
+    }
+  ],
+  "records": [
+    {
+      "id": "fin_aurora_revenue_2021",
+      "companyId": "aurora",
+      "entity": "Aurora Group",
+      "sector": "Technology",
+      "metric": "revenue",
+      "period": "FY2021",
+      "value": 842000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Aurora Group Annual Report 2021",
+        "page": 87,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_aurora_margin_2021",
+      "companyId": "aurora",
+      "entity": "Aurora Group",
+      "sector": "Technology",
+      "metric": "operatingMargin",
+      "period": "FY2021",
+      "value": 18.2,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Aurora Group Annual Report 2021",
+        "page": 87,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_aurora_revenue_2022",
+      "companyId": "aurora",
+      "entity": "Aurora Group",
+      "sector": "Technology",
+      "metric": "revenue",
+      "period": "FY2022",
+      "value": 971000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Aurora Group Annual Report 2022",
+        "page": 88,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_aurora_margin_2022",
+      "companyId": "aurora",
+      "entity": "Aurora Group",
+      "sector": "Technology",
+      "metric": "operatingMargin",
+      "period": "FY2022",
+      "value": 19.4,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Aurora Group Annual Report 2022",
+        "page": 88,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_aurora_revenue_2023",
+      "companyId": "aurora",
+      "entity": "Aurora Group",
+      "sector": "Technology",
+      "metric": "revenue",
+      "period": "FY2023",
+      "value": 1104000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Aurora Group Annual Report 2023",
+        "page": 89,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_aurora_margin_2023",
+      "companyId": "aurora",
+      "entity": "Aurora Group",
+      "sector": "Technology",
+      "metric": "operatingMargin",
+      "period": "FY2023",
+      "value": 20.1,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Aurora Group Annual Report 2023",
+        "page": 89,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_aurora_revenue_2024",
+      "companyId": "aurora",
+      "entity": "Aurora Group",
+      "sector": "Technology",
+      "metric": "revenue",
+      "period": "FY2024",
+      "value": 1260000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Aurora Group Annual Report 2024",
+        "page": 90,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_aurora_margin_2024",
+      "companyId": "aurora",
+      "entity": "Aurora Group",
+      "sector": "Technology",
+      "metric": "operatingMargin",
+      "period": "FY2024",
+      "value": 21.3,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Aurora Group Annual Report 2024",
+        "page": 90,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_aurora_revenue_2025",
+      "companyId": "aurora",
+      "entity": "Aurora Group",
+      "sector": "Technology",
+      "metric": "revenue",
+      "period": "FY2025",
+      "value": 1420000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Aurora Group Annual Report 2025",
+        "page": 91,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_aurora_margin_2025",
+      "companyId": "aurora",
+      "entity": "Aurora Group",
+      "sector": "Technology",
+      "metric": "operatingMargin",
+      "period": "FY2025",
+      "value": 22.8,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Aurora Group Annual Report 2025",
+        "page": 91,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_borealis_revenue_2021",
+      "companyId": "borealis",
+      "entity": "Borealis Industries",
+      "sector": "Industrials",
+      "metric": "revenue",
+      "period": "FY2021",
+      "value": 1530000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Borealis Industries Annual Report 2021",
+        "page": 87,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_borealis_margin_2021",
+      "companyId": "borealis",
+      "entity": "Borealis Industries",
+      "sector": "Industrials",
+      "metric": "operatingMargin",
+      "period": "FY2021",
+      "value": 12.4,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Borealis Industries Annual Report 2021",
+        "page": 87,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_borealis_revenue_2022",
+      "companyId": "borealis",
+      "entity": "Borealis Industries",
+      "sector": "Industrials",
+      "metric": "revenue",
+      "period": "FY2022",
+      "value": 1492000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Borealis Industries Annual Report 2022",
+        "page": 88,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_borealis_margin_2022",
+      "companyId": "borealis",
+      "entity": "Borealis Industries",
+      "sector": "Industrials",
+      "metric": "operatingMargin",
+      "period": "FY2022",
+      "value": 11.2,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Borealis Industries Annual Report 2022",
+        "page": 88,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_borealis_revenue_2023",
+      "companyId": "borealis",
+      "entity": "Borealis Industries",
+      "sector": "Industrials",
+      "metric": "revenue",
+      "period": "FY2023",
+      "value": 1518000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Borealis Industries Annual Report 2023",
+        "page": 89,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_borealis_margin_2023",
+      "companyId": "borealis",
+      "entity": "Borealis Industries",
+      "sector": "Industrials",
+      "metric": "operatingMargin",
+      "period": "FY2023",
+      "value": 10.8,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Borealis Industries Annual Report 2023",
+        "page": 89,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_borealis_revenue_2024",
+      "companyId": "borealis",
+      "entity": "Borealis Industries",
+      "sector": "Industrials",
+      "metric": "revenue",
+      "period": "FY2024",
+      "value": 1470000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Borealis Industries Annual Report 2024",
+        "page": 90,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_borealis_margin_2024",
+      "companyId": "borealis",
+      "entity": "Borealis Industries",
+      "sector": "Industrials",
+      "metric": "operatingMargin",
+      "period": "FY2024",
+      "value": 9.6,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Borealis Industries Annual Report 2024",
+        "page": 90,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_borealis_revenue_2025",
+      "companyId": "borealis",
+      "entity": "Borealis Industries",
+      "sector": "Industrials",
+      "metric": "revenue",
+      "period": "FY2025",
+      "value": 1505000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Borealis Industries Annual Report 2025",
+        "page": 91,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_borealis_margin_2025",
+      "companyId": "borealis",
+      "entity": "Borealis Industries",
+      "sector": "Industrials",
+      "metric": "operatingMargin",
+      "period": "FY2025",
+      "value": 9.1,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Borealis Industries Annual Report 2025",
+        "page": 91,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_cobalt_revenue_2021",
+      "companyId": "cobalt",
+      "entity": "Cobalt Systems",
+      "sector": "Technology",
+      "metric": "revenue",
+      "period": "FY2021",
+      "value": 610000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Cobalt Systems Annual Report 2021",
+        "page": 87,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_cobalt_margin_2021",
+      "companyId": "cobalt",
+      "entity": "Cobalt Systems",
+      "sector": "Technology",
+      "metric": "operatingMargin",
+      "period": "FY2021",
+      "value": 14.1,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Cobalt Systems Annual Report 2021",
+        "page": 87,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_cobalt_revenue_2022",
+      "companyId": "cobalt",
+      "entity": "Cobalt Systems",
+      "sector": "Technology",
+      "metric": "revenue",
+      "period": "FY2022",
+      "value": 705000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Cobalt Systems Annual Report 2022",
+        "page": 88,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_cobalt_margin_2022",
+      "companyId": "cobalt",
+      "entity": "Cobalt Systems",
+      "sector": "Technology",
+      "metric": "operatingMargin",
+      "period": "FY2022",
+      "value": 15.6,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Cobalt Systems Annual Report 2022",
+        "page": 88,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_cobalt_revenue_2023",
+      "companyId": "cobalt",
+      "entity": "Cobalt Systems",
+      "sector": "Technology",
+      "metric": "revenue",
+      "period": "FY2023",
+      "value": 880000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Cobalt Systems Annual Report 2023",
+        "page": 89,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_cobalt_margin_2023",
+      "companyId": "cobalt",
+      "entity": "Cobalt Systems",
+      "sector": "Technology",
+      "metric": "operatingMargin",
+      "period": "FY2023",
+      "value": 17.2,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Cobalt Systems Annual Report 2023",
+        "page": 89,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_cobalt_revenue_2024",
+      "companyId": "cobalt",
+      "entity": "Cobalt Systems",
+      "sector": "Technology",
+      "metric": "revenue",
+      "period": "FY2024",
+      "value": 1012000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Cobalt Systems Annual Report 2024",
+        "page": 90,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_cobalt_margin_2024",
+      "companyId": "cobalt",
+      "entity": "Cobalt Systems",
+      "sector": "Technology",
+      "metric": "operatingMargin",
+      "period": "FY2024",
+      "value": 18.9,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Cobalt Systems Annual Report 2024",
+        "page": 90,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_cobalt_revenue_2025",
+      "companyId": "cobalt",
+      "entity": "Cobalt Systems",
+      "sector": "Technology",
+      "metric": "revenue",
+      "period": "FY2025",
+      "value": 1198000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Cobalt Systems Annual Report 2025",
+        "page": 91,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_cobalt_margin_2025",
+      "companyId": "cobalt",
+      "entity": "Cobalt Systems",
+      "sector": "Technology",
+      "metric": "operatingMargin",
+      "period": "FY2025",
+      "value": 20.4,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Cobalt Systems Annual Report 2025",
+        "page": 91,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_deltaworks_revenue_2021",
+      "companyId": "deltaworks",
+      "entity": "DeltaWorks",
+      "sector": "Software",
+      "metric": "revenue",
+      "period": "FY2021",
+      "value": 388000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "DeltaWorks Annual Report 2021",
+        "page": 87,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_deltaworks_margin_2021",
+      "companyId": "deltaworks",
+      "entity": "DeltaWorks",
+      "sector": "Software",
+      "metric": "operatingMargin",
+      "period": "FY2021",
+      "value": 22.6,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "DeltaWorks Annual Report 2021",
+        "page": 87,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_deltaworks_revenue_2022",
+      "companyId": "deltaworks",
+      "entity": "DeltaWorks",
+      "sector": "Software",
+      "metric": "revenue",
+      "period": "FY2022",
+      "value": 401000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "DeltaWorks Annual Report 2022",
+        "page": 88,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_deltaworks_margin_2022",
+      "companyId": "deltaworks",
+      "entity": "DeltaWorks",
+      "sector": "Software",
+      "metric": "operatingMargin",
+      "period": "FY2022",
+      "value": 21.9,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "DeltaWorks Annual Report 2022",
+        "page": 88,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_deltaworks_revenue_2023",
+      "companyId": "deltaworks",
+      "entity": "DeltaWorks",
+      "sector": "Software",
+      "metric": "revenue",
+      "period": "FY2023",
+      "value": 425000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "DeltaWorks Annual Report 2023",
+        "page": 89,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_deltaworks_margin_2023",
+      "companyId": "deltaworks",
+      "entity": "DeltaWorks",
+      "sector": "Software",
+      "metric": "operatingMargin",
+      "period": "FY2023",
+      "value": 20.5,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "DeltaWorks Annual Report 2023",
+        "page": 89,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_deltaworks_revenue_2024",
+      "companyId": "deltaworks",
+      "entity": "DeltaWorks",
+      "sector": "Software",
+      "metric": "revenue",
+      "period": "FY2024",
+      "value": 410000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "DeltaWorks Annual Report 2024",
+        "page": 90,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_deltaworks_margin_2024",
+      "companyId": "deltaworks",
+      "entity": "DeltaWorks",
+      "sector": "Software",
+      "metric": "operatingMargin",
+      "period": "FY2024",
+      "value": 18.4,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "DeltaWorks Annual Report 2024",
+        "page": 90,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_deltaworks_revenue_2025",
+      "companyId": "deltaworks",
+      "entity": "DeltaWorks",
+      "sector": "Software",
+      "metric": "revenue",
+      "period": "FY2025",
+      "value": 396000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "DeltaWorks Annual Report 2025",
+        "page": 91,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_deltaworks_margin_2025",
+      "companyId": "deltaworks",
+      "entity": "DeltaWorks",
+      "sector": "Software",
+      "metric": "operatingMargin",
+      "period": "FY2025",
+      "value": 16.2,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "DeltaWorks Annual Report 2025",
+        "page": 91,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_echelon_revenue_2021",
+      "companyId": "echelon",
+      "entity": "Echelon Labs",
+      "sector": "Healthcare",
+      "metric": "revenue",
+      "period": "FY2021",
+      "value": 720000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Echelon Labs Annual Report 2021",
+        "page": 87,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_echelon_margin_2021",
+      "companyId": "echelon",
+      "entity": "Echelon Labs",
+      "sector": "Healthcare",
+      "metric": "operatingMargin",
+      "period": "FY2021",
+      "value": 16.8,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Echelon Labs Annual Report 2021",
+        "page": 87,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_echelon_revenue_2022",
+      "companyId": "echelon",
+      "entity": "Echelon Labs",
+      "sector": "Healthcare",
+      "metric": "revenue",
+      "period": "FY2022",
+      "value": 810000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Echelon Labs Annual Report 2022",
+        "page": 88,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_echelon_margin_2022",
+      "companyId": "echelon",
+      "entity": "Echelon Labs",
+      "sector": "Healthcare",
+      "metric": "operatingMargin",
+      "period": "FY2022",
+      "value": 17.5,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Echelon Labs Annual Report 2022",
+        "page": 88,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_echelon_revenue_2023",
+      "companyId": "echelon",
+      "entity": "Echelon Labs",
+      "sector": "Healthcare",
+      "metric": "revenue",
+      "period": "FY2023",
+      "value": 905000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Echelon Labs Annual Report 2023",
+        "page": 89,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_echelon_margin_2023",
+      "companyId": "echelon",
+      "entity": "Echelon Labs",
+      "sector": "Healthcare",
+      "metric": "operatingMargin",
+      "period": "FY2023",
+      "value": 18.1,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Echelon Labs Annual Report 2023",
+        "page": 89,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_echelon_revenue_2024",
+      "companyId": "echelon",
+      "entity": "Echelon Labs",
+      "sector": "Healthcare",
+      "metric": "revenue",
+      "period": "FY2024",
+      "value": 1040000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Echelon Labs Annual Report 2024",
+        "page": 90,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_echelon_margin_2024",
+      "companyId": "echelon",
+      "entity": "Echelon Labs",
+      "sector": "Healthcare",
+      "metric": "operatingMargin",
+      "period": "FY2024",
+      "value": 19,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Echelon Labs Annual Report 2024",
+        "page": 90,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_echelon_revenue_2025",
+      "companyId": "echelon",
+      "entity": "Echelon Labs",
+      "sector": "Healthcare",
+      "metric": "revenue",
+      "period": "FY2025",
+      "value": 1130000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Echelon Labs Annual Report 2025",
+        "page": 91,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_echelon_margin_2025",
+      "companyId": "echelon",
+      "entity": "Echelon Labs",
+      "sector": "Healthcare",
+      "metric": "operatingMargin",
+      "period": "FY2025",
+      "value": 19.6,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Echelon Labs Annual Report 2025",
+        "page": 91,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_fjord_revenue_2021",
+      "companyId": "fjord",
+      "entity": "Fjord Capital",
+      "sector": "Financials",
+      "metric": "revenue",
+      "period": "FY2021",
+      "value": 990000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Fjord Capital Annual Report 2021",
+        "page": 87,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_fjord_margin_2021",
+      "companyId": "fjord",
+      "entity": "Fjord Capital",
+      "sector": "Financials",
+      "metric": "operatingMargin",
+      "period": "FY2021",
+      "value": 28.3,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Fjord Capital Annual Report 2021",
+        "page": 87,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_fjord_revenue_2022",
+      "companyId": "fjord",
+      "entity": "Fjord Capital",
+      "sector": "Financials",
+      "metric": "revenue",
+      "period": "FY2022",
+      "value": 1020000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Fjord Capital Annual Report 2022",
+        "page": 88,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_fjord_margin_2022",
+      "companyId": "fjord",
+      "entity": "Fjord Capital",
+      "sector": "Financials",
+      "metric": "operatingMargin",
+      "period": "FY2022",
+      "value": 27.4,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Fjord Capital Annual Report 2022",
+        "page": 88,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_fjord_revenue_2023",
+      "companyId": "fjord",
+      "entity": "Fjord Capital",
+      "sector": "Financials",
+      "metric": "revenue",
+      "period": "FY2023",
+      "value": 1085000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Fjord Capital Annual Report 2023",
+        "page": 89,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_fjord_margin_2023",
+      "companyId": "fjord",
+      "entity": "Fjord Capital",
+      "sector": "Financials",
+      "metric": "operatingMargin",
+      "period": "FY2023",
+      "value": 26.8,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Fjord Capital Annual Report 2023",
+        "page": 89,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_fjord_revenue_2024",
+      "companyId": "fjord",
+      "entity": "Fjord Capital",
+      "sector": "Financials",
+      "metric": "revenue",
+      "period": "FY2024",
+      "value": 1150000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Fjord Capital Annual Report 2024",
+        "page": 90,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_fjord_margin_2024",
+      "companyId": "fjord",
+      "entity": "Fjord Capital",
+      "sector": "Financials",
+      "metric": "operatingMargin",
+      "period": "FY2024",
+      "value": 26.1,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Fjord Capital Annual Report 2024",
+        "page": 90,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_fjord_revenue_2025",
+      "companyId": "fjord",
+      "entity": "Fjord Capital",
+      "sector": "Financials",
+      "metric": "revenue",
+      "period": "FY2025",
+      "value": 1225000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Fjord Capital Annual Report 2025",
+        "page": 91,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_fjord_margin_2025",
+      "companyId": "fjord",
+      "entity": "Fjord Capital",
+      "sector": "Financials",
+      "metric": "operatingMargin",
+      "period": "FY2025",
+      "value": 25.5,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Fjord Capital Annual Report 2025",
+        "page": 91,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_granite_revenue_2021",
+      "companyId": "granite",
+      "entity": "Granite & Co",
+      "sector": "Industrials",
+      "metric": "revenue",
+      "period": "FY2021",
+      "value": 2050000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Granite & Co Annual Report 2021",
+        "page": 87,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_granite_margin_2021",
+      "companyId": "granite",
+      "entity": "Granite & Co",
+      "sector": "Industrials",
+      "metric": "operatingMargin",
+      "period": "FY2021",
+      "value": 8.9,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Granite & Co Annual Report 2021",
+        "page": 87,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_granite_revenue_2022",
+      "companyId": "granite",
+      "entity": "Granite & Co",
+      "sector": "Industrials",
+      "metric": "revenue",
+      "period": "FY2022",
+      "value": 1980000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Granite & Co Annual Report 2022",
+        "page": 88,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_granite_margin_2022",
+      "companyId": "granite",
+      "entity": "Granite & Co",
+      "sector": "Industrials",
+      "metric": "operatingMargin",
+      "period": "FY2022",
+      "value": 8.2,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Granite & Co Annual Report 2022",
+        "page": 88,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_granite_revenue_2023",
+      "companyId": "granite",
+      "entity": "Granite & Co",
+      "sector": "Industrials",
+      "metric": "revenue",
+      "period": "FY2023",
+      "value": 1890000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Granite & Co Annual Report 2023",
+        "page": 89,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_granite_margin_2023",
+      "companyId": "granite",
+      "entity": "Granite & Co",
+      "sector": "Industrials",
+      "metric": "operatingMargin",
+      "period": "FY2023",
+      "value": 7.5,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Granite & Co Annual Report 2023",
+        "page": 89,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_granite_revenue_2024",
+      "companyId": "granite",
+      "entity": "Granite & Co",
+      "sector": "Industrials",
+      "metric": "revenue",
+      "period": "FY2024",
+      "value": 1815000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Granite & Co Annual Report 2024",
+        "page": 90,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_granite_margin_2024",
+      "companyId": "granite",
+      "entity": "Granite & Co",
+      "sector": "Industrials",
+      "metric": "operatingMargin",
+      "period": "FY2024",
+      "value": 6.8,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Granite & Co Annual Report 2024",
+        "page": 90,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_granite_revenue_2025",
+      "companyId": "granite",
+      "entity": "Granite & Co",
+      "sector": "Industrials",
+      "metric": "revenue",
+      "period": "FY2025",
+      "value": 1740000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Granite & Co Annual Report 2025",
+        "page": 91,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_granite_margin_2025",
+      "companyId": "granite",
+      "entity": "Granite & Co",
+      "sector": "Industrials",
+      "metric": "operatingMargin",
+      "period": "FY2025",
+      "value": 6.1,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Granite & Co Annual Report 2025",
+        "page": 91,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_helios_revenue_2021",
+      "companyId": "helios",
+      "entity": "Helios Energy",
+      "sector": "Energy",
+      "metric": "revenue",
+      "period": "FY2021",
+      "value": 3200000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Helios Energy Annual Report 2021",
+        "page": 87,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_helios_margin_2021",
+      "companyId": "helios",
+      "entity": "Helios Energy",
+      "sector": "Energy",
+      "metric": "operatingMargin",
+      "period": "FY2021",
+      "value": 11.5,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Helios Energy Annual Report 2021",
+        "page": 87,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_helios_revenue_2022",
+      "companyId": "helios",
+      "entity": "Helios Energy",
+      "sector": "Energy",
+      "metric": "revenue",
+      "period": "FY2022",
+      "value": 3650000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Helios Energy Annual Report 2022",
+        "page": 88,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_helios_margin_2022",
+      "companyId": "helios",
+      "entity": "Helios Energy",
+      "sector": "Energy",
+      "metric": "operatingMargin",
+      "period": "FY2022",
+      "value": 14.2,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Helios Energy Annual Report 2022",
+        "page": 88,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_helios_revenue_2023",
+      "companyId": "helios",
+      "entity": "Helios Energy",
+      "sector": "Energy",
+      "metric": "revenue",
+      "period": "FY2023",
+      "value": 4100000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Helios Energy Annual Report 2023",
+        "page": 89,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_helios_margin_2023",
+      "companyId": "helios",
+      "entity": "Helios Energy",
+      "sector": "Energy",
+      "metric": "operatingMargin",
+      "period": "FY2023",
+      "value": 15.8,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Helios Energy Annual Report 2023",
+        "page": 89,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_helios_revenue_2024",
+      "companyId": "helios",
+      "entity": "Helios Energy",
+      "sector": "Energy",
+      "metric": "revenue",
+      "period": "FY2024",
+      "value": 3620000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Helios Energy Annual Report 2024",
+        "page": 90,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_helios_margin_2024",
+      "companyId": "helios",
+      "entity": "Helios Energy",
+      "sector": "Energy",
+      "metric": "operatingMargin",
+      "period": "FY2024",
+      "value": 12.1,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Helios Energy Annual Report 2024",
+        "page": 90,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_helios_revenue_2025",
+      "companyId": "helios",
+      "entity": "Helios Energy",
+      "sector": "Energy",
+      "metric": "revenue",
+      "period": "FY2025",
+      "value": 3380000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Helios Energy Annual Report 2025",
+        "page": 91,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_helios_margin_2025",
+      "companyId": "helios",
+      "entity": "Helios Energy",
+      "sector": "Energy",
+      "metric": "operatingMargin",
+      "period": "FY2025",
+      "value": 9.4,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Helios Energy Annual Report 2025",
+        "page": 91,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_ionix_revenue_2021",
+      "companyId": "ionix",
+      "entity": "Ionix",
+      "sector": "Technology",
+      "metric": "revenue",
+      "period": "FY2021",
+      "value": 240000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Ionix Annual Report 2021",
+        "page": 87,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_ionix_margin_2021",
+      "companyId": "ionix",
+      "entity": "Ionix",
+      "sector": "Technology",
+      "metric": "operatingMargin",
+      "period": "FY2021",
+      "value": 6.2,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Ionix Annual Report 2021",
+        "page": 87,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_ionix_revenue_2022",
+      "companyId": "ionix",
+      "entity": "Ionix",
+      "sector": "Technology",
+      "metric": "revenue",
+      "period": "FY2022",
+      "value": 310000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Ionix Annual Report 2022",
+        "page": 88,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_ionix_margin_2022",
+      "companyId": "ionix",
+      "entity": "Ionix",
+      "sector": "Technology",
+      "metric": "operatingMargin",
+      "period": "FY2022",
+      "value": 8.4,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Ionix Annual Report 2022",
+        "page": 88,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_ionix_revenue_2023",
+      "companyId": "ionix",
+      "entity": "Ionix",
+      "sector": "Technology",
+      "metric": "revenue",
+      "period": "FY2023",
+      "value": 402000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Ionix Annual Report 2023",
+        "page": 89,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_ionix_margin_2023",
+      "companyId": "ionix",
+      "entity": "Ionix",
+      "sector": "Technology",
+      "metric": "operatingMargin",
+      "period": "FY2023",
+      "value": 10.7,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Ionix Annual Report 2023",
+        "page": 89,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_ionix_revenue_2024",
+      "companyId": "ionix",
+      "entity": "Ionix",
+      "sector": "Technology",
+      "metric": "revenue",
+      "period": "FY2024",
+      "value": 530000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Ionix Annual Report 2024",
+        "page": 90,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_ionix_margin_2024",
+      "companyId": "ionix",
+      "entity": "Ionix",
+      "sector": "Technology",
+      "metric": "operatingMargin",
+      "period": "FY2024",
+      "value": 12.5,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Ionix Annual Report 2024",
+        "page": 90,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_ionix_revenue_2025",
+      "companyId": "ionix",
+      "entity": "Ionix",
+      "sector": "Technology",
+      "metric": "revenue",
+      "period": "FY2025",
+      "value": 685000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Ionix Annual Report 2025",
+        "page": 91,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_ionix_margin_2025",
+      "companyId": "ionix",
+      "entity": "Ionix",
+      "sector": "Technology",
+      "metric": "operatingMargin",
+      "period": "FY2025",
+      "value": 14.3,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Ionix Annual Report 2025",
+        "page": 91,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_juniper_revenue_2021",
+      "companyId": "juniper",
+      "entity": "Juniper Analytics",
+      "sector": "Software",
+      "metric": "revenue",
+      "period": "FY2021",
+      "value": 460000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Juniper Analytics Annual Report 2021",
+        "page": 87,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_juniper_margin_2021",
+      "companyId": "juniper",
+      "entity": "Juniper Analytics",
+      "sector": "Software",
+      "metric": "operatingMargin",
+      "period": "FY2021",
+      "value": 24.1,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Juniper Analytics Annual Report 2021",
+        "page": 87,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_juniper_revenue_2022",
+      "companyId": "juniper",
+      "entity": "Juniper Analytics",
+      "sector": "Software",
+      "metric": "revenue",
+      "period": "FY2022",
+      "value": 520000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Juniper Analytics Annual Report 2022",
+        "page": 88,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_juniper_margin_2022",
+      "companyId": "juniper",
+      "entity": "Juniper Analytics",
+      "sector": "Software",
+      "metric": "operatingMargin",
+      "period": "FY2022",
+      "value": 24.8,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Juniper Analytics Annual Report 2022",
+        "page": 88,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_juniper_revenue_2023",
+      "companyId": "juniper",
+      "entity": "Juniper Analytics",
+      "sector": "Software",
+      "metric": "revenue",
+      "period": "FY2023",
+      "value": 585000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Juniper Analytics Annual Report 2023",
+        "page": 89,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_juniper_margin_2023",
+      "companyId": "juniper",
+      "entity": "Juniper Analytics",
+      "sector": "Software",
+      "metric": "operatingMargin",
+      "period": "FY2023",
+      "value": 25.4,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Juniper Analytics Annual Report 2023",
+        "page": 89,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_juniper_revenue_2024",
+      "companyId": "juniper",
+      "entity": "Juniper Analytics",
+      "sector": "Software",
+      "metric": "revenue",
+      "period": "FY2024",
+      "value": 640000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Juniper Analytics Annual Report 2024",
+        "page": 90,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_juniper_margin_2024",
+      "companyId": "juniper",
+      "entity": "Juniper Analytics",
+      "sector": "Software",
+      "metric": "operatingMargin",
+      "period": "FY2024",
+      "value": 25.9,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Juniper Analytics Annual Report 2024",
+        "page": 90,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_juniper_revenue_2025",
+      "companyId": "juniper",
+      "entity": "Juniper Analytics",
+      "sector": "Software",
+      "metric": "revenue",
+      "period": "FY2025",
+      "value": 700000000,
+      "unit": "GBP",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Juniper Analytics Annual Report 2025",
+        "page": 91,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    },
+    {
+      "id": "fin_juniper_margin_2025",
+      "companyId": "juniper",
+      "entity": "Juniper Analytics",
+      "sector": "Software",
+      "metric": "operatingMargin",
+      "period": "FY2025",
+      "value": 26.2,
+      "unit": "percent-points",
+      "source": {
+        "kind": "fixture",
+        "synthetic": true,
+        "document": "Juniper Analytics Annual Report 2025",
+        "page": 91,
+        "confidence": 0.97,
+        "note": "Sample provenance from old-builder; not a verified external report."
+      }
+    }
+  ]
+}

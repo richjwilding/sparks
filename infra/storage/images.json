@@ -1,0 +1,5 @@
+{
+  "postgres": "docker.io/library/postgres@sha256:8630835ad34e3e09007371ac2d8785bd941c3c1fccc02145e3af050b9e520659",
+  "redis": "docker.io/library/redis@sha256:47b08295737773de3b711fb86f13ae802f5074e96a9a2d29f5f80164ac08c046",
+  "objects": "docker.io/chrislusf/seaweedfs@sha256:4fb2dac750c1851eed2b37afb4edc9be81c9a676744552415df3a702e426b6ef"
+}

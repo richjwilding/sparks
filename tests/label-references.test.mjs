@@ -1,0 +1,10 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {labelReferences} from '../src/server/label-references.mjs';
+import {validateValue} from '../src/worker/record-schemas.mjs';
+const schema={type:'object',properties:{labels:{type:'array',maxItems:25,items:{type:'object',properties:{recordId:{type:'string',maxLength:200},categoryIds:{type:'array',maxItems:20,items:{type:'string',maxLength:60}},status:{type:'string',maxLength:20},evidence:{type:'string',maxLength:500}},required:['recordId','categoryIds','status','evidence'],additionalProperties:false}}},required:['labels'],additionalProperties:false};
+const rowIds=['slack:Slack__DV07PQ11__1786539724-885959:0','gmail:Mixed_CASE/Long-Thread:0123456789:0'];
+const rows=rowIds.map((id,i)=>({id,text:'Source evidence '+i}));
+const label=(recordId,evidence='Source evidence 0')=>({recordId,categoryIds:['phase'],status:'proposed',evidence});
+test('short model references restore canonical source IDs by identity even when output is reordered',()=>{const before=structuredClone(schema),batch=labelReferences(rows,schema,3);assert.deepEqual(batch.records.map(r=>r.id),['b3r1','b3r2']);assert.deepEqual(batch.records.map(r=>r.text),rows.map(r=>r.text));const output={labels:[label('b3r2','Source evidence 1'),label('b3r1')]};validateValue(batch.outputSchema,output);assert.deepEqual(batch.restore(output).labels.map(l=>l.recordId),[rowIds[1],rowIds[0]]);assert.deepEqual(schema,before)});
+test('missing, duplicate, invented, source-text and other-batch references are rejected without guessing',()=>{const batch=labelReferences(rows,schema,1);for(const ids of [['b1r1'],['b1r1','b1r1'],['b1r1','invented'],['b1r1',rowIds[1]],['b2r1','b2r2']])assert.throws(()=>batch.restore({labels:ids.map(id=>label(id))}));assert.throws(()=>validateValue(batch.outputSchema,{labels:[label('b1r1'),label(rowIds[1])]}))});

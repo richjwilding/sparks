@@ -1,0 +1,48 @@
+{
+  "name": "Co-Created light",
+  "version": 2,
+  "font": "Liberation Sans",
+  "fontPolicy": "Installed fallback for the isolated worker; Circular Pro/Avenir may be used only when available with appropriate rights.",
+  "colors": {
+    "text": "1E1E1E",
+    "muted": "59635D",
+    "primary": "00D967",
+    "dark": "006C34",
+    "surface": "F5F7F6",
+    "mint": "E5F9ED",
+    "border": "E0E5E2",
+    "white": "FFFFFF",
+    "negative": "B91C1C",
+    "warning": "B45309"
+  },
+  "series": [
+    "00D967",
+    "006C34",
+    "2563EB",
+    "B45309"
+  ],
+  "presentation": {
+    "titlePt": 32,
+    "coverPt": 44,
+    "bodyPt": 18,
+    "footerPt": 8.5,
+    "chartPt": 12,
+    "marginIn": 0.7,
+    "font": "Liberation Sans",
+    "monoFont": "Liberation Mono",
+    "preferredFont": "Plus Jakarta Sans",
+    "preferredMonoFont": "JetBrains Mono"
+  },
+  "word": {
+    "bodyPt": 10.5,
+    "titlePt": 26,
+    "headingPt": 18,
+    "subheadingPt": 13,
+    "footerPt": 8
+  },
+  "workbook": {
+    "bodyPt": 11,
+    "headerPt": 11,
+    "chartPt": 11
+  }
+}

@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.phase0/
+test-results/
+playwright-report/
+.DS_Store
+
+# Local configuration, credentials and diagnostics
+.env
+.env.*
+!.env.example
+*.log
+
+.local/

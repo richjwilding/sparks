@@ -1,0 +1,500 @@
+{
+  "scope": "Direct root npm dependencies only; full transitive versions/integrity in package-lock.json. Python workers, assets, vendored skills and native helpers are indexed in docs/open-source.md. This is a credits index, not a distribution of complete license texts.",
+  "packages": [
+    {
+      "name": "@aiden0z/pptx-renderer",
+      "version": "1.4.0",
+      "requested": "1.4.0",
+      "scope": "declared dependency",
+      "license": "Apache-2.0",
+      "source": "https://github.com/aiden0z/pptx-renderer",
+      "homepage": "https://github.com/aiden0z/pptx-renderer#readme",
+      "packageNotices": [
+        "LICENSE",
+        "THIRD_PARTY_NOTICES.md",
+        "licenses"
+      ]
+    },
+    {
+      "name": "@aws-sdk/client-s3",
+      "version": "3.1156.0",
+      "requested": "3.1156.0",
+      "scope": "declared dependency",
+      "license": "Apache-2.0",
+      "source": "https://github.com/aws/aws-sdk-js-v3.git",
+      "homepage": "https://github.com/aws/aws-sdk-js-v3/tree/main/clients/client-s3",
+      "packageNotices": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@modelcontextprotocol/sdk",
+      "version": "1.32.2",
+      "requested": "1.32.2",
+      "scope": "declared dependency",
+      "license": "MIT",
+      "source": "https://github.com/modelcontextprotocol/typescript-sdk",
+      "homepage": "https://modelcontextprotocol.io",
+      "packageNotices": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@playwright/test",
+      "version": "1.56.1",
+      "requested": "1.56.1",
+      "scope": "declared dependency",
+      "license": "Apache-2.0",
+      "source": "https://github.com/microsoft/playwright",
+      "homepage": "https://playwright.dev",
+      "packageNotices": [
+        "LICENSE",
+        "NOTICE"
+      ]
+    },
+    {
+      "name": "@radix-ui/react-checkbox",
+      "version": "1.4.1",
+      "requested": "1.4.1",
+      "scope": "declared dependency",
+      "license": "MIT",
+      "source": "https://github.com/radix-ui/primitives",
+      "homepage": "https://radix-ui.com/primitives",
+      "packageNotices": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@radix-ui/react-dialog",
+      "version": "1.3.1",
+      "requested": "1.3.1",
+      "scope": "declared dependency",
+      "license": "MIT",
+      "source": "https://github.com/radix-ui/primitives",
+      "homepage": "https://radix-ui.com/primitives",
+      "packageNotices": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@radix-ui/react-label",
+      "version": "2.1.17",
+      "requested": "2.1.17",
+      "scope": "declared dependency",
+      "license": "MIT",
+      "source": "https://github.com/radix-ui/primitives",
+      "homepage": "https://radix-ui.com/primitives",
+      "packageNotices": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@radix-ui/react-select",
+      "version": "2.4.1",
+      "requested": "2.4.1",
+      "scope": "declared dependency",
+      "license": "MIT",
+      "source": "https://github.com/radix-ui/primitives",
+      "homepage": "https://radix-ui.com/primitives",
+      "packageNotices": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@radix-ui/react-slot",
+      "version": "1.5.0",
+      "requested": "1.5.0",
+      "scope": "declared dependency",
+      "license": "MIT",
+      "source": "https://github.com/radix-ui/primitives",
+      "homepage": "https://radix-ui.com/primitives",
+      "packageNotices": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@radix-ui/react-tabs",
+      "version": "1.2.1",
+      "requested": "1.2.1",
+      "scope": "declared dependency",
+      "license": "MIT",
+      "source": "https://github.com/radix-ui/primitives",
+      "homepage": "https://radix-ui.com/primitives",
+      "packageNotices": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@tailwindcss/oxide",
+      "version": "4.3.3",
+      "requested": "4.3.3",
+      "scope": "declared dependency",
+      "license": "MIT",
+      "source": "https://github.com/tailwindlabs/tailwindcss",
+      "homepage": null,
+      "packageNotices": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@tanstack/charts",
+      "version": "1.5.0",
+      "requested": "1.5.0",
+      "scope": "declared dependency",
+      "license": "MIT",
+      "source": "https://github.com/TanStack/charts.git",
+      "homepage": null,
+      "packageNotices": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@types/react",
+      "version": "19.2.2",
+      "requested": "19.2.2",
+      "scope": "development",
+      "license": "MIT",
+      "source": "https://github.com/DefinitelyTyped/DefinitelyTyped.git",
+      "homepage": "https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/react",
+      "packageNotices": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@types/react-dom",
+      "version": "19.2.2",
+      "requested": "19.2.2",
+      "scope": "development",
+      "license": "MIT",
+      "source": "https://github.com/DefinitelyTyped/DefinitelyTyped.git",
+      "homepage": "https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/react-dom",
+      "packageNotices": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@univerjs/preset-sheets-conditional-formatting",
+      "version": "1.5.0",
+      "requested": "1.5.0",
+      "scope": "declared dependency",
+      "license": "Apache-2.0",
+      "source": "https://github.com/dream-num/univer",
+      "homepage": "https://univer.ai",
+      "packageNotices": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@univerjs/preset-sheets-core",
+      "version": "1.5.0",
+      "requested": "1.5.0",
+      "scope": "declared dependency",
+      "license": "Apache-2.0",
+      "source": "https://github.com/dream-num/univer",
+      "homepage": "https://univer.ai",
+      "packageNotices": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@univerjs/preset-sheets-filter",
+      "version": "1.5.0",
+      "requested": "1.5.0",
+      "scope": "declared dependency",
+      "license": "Apache-2.0",
+      "source": "https://github.com/dream-num/univer",
+      "homepage": "https://univer.ai",
+      "packageNotices": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@univerjs/preset-sheets-sort",
+      "version": "1.5.0",
+      "requested": "1.5.0",
+      "scope": "declared dependency",
+      "license": "Apache-2.0",
+      "source": "https://github.com/dream-num/univer",
+      "homepage": "https://univer.ai",
+      "packageNotices": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@univerjs/presets",
+      "version": "1.5.0",
+      "requested": "1.5.0",
+      "scope": "declared dependency",
+      "license": "Apache-2.0",
+      "source": "https://github.com/dream-num/univer",
+      "homepage": "https://univer.ai",
+      "packageNotices": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "@xeroapi/xero-mcp-server",
+      "version": "0.0.17",
+      "requested": "0.0.17",
+      "scope": "declared dependency",
+      "license": "MIT",
+      "source": "https://github.com/XeroAPI/xero-mcp-server",
+      "homepage": null,
+      "packageNotices": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "ajv",
+      "version": "8.20.0",
+      "requested": "8.20.0",
+      "scope": "declared dependency",
+      "license": "MIT",
+      "source": "https://github.com/ajv-validator/ajv",
+      "homepage": "https://ajv.js.org",
+      "packageNotices": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "class-variance-authority",
+      "version": "0.7.1",
+      "requested": "0.7.1",
+      "scope": "declared dependency",
+      "license": "Apache-2.0",
+      "source": "https://github.com/joe-bell/cva.git",
+      "homepage": "https://github.com/joe-bell/cva#readme",
+      "packageNotices": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "clsx",
+      "version": "2.1.1",
+      "requested": "2.1.1",
+      "scope": "declared dependency",
+      "license": "MIT",
+      "source": "https://github.com/lukeed/clsx",
+      "homepage": null,
+      "packageNotices": [
+        "license"
+      ]
+    },
+    {
+      "name": "echarts",
+      "version": "6.1.0",
+      "requested": "6.1.0",
+      "scope": "declared dependency",
+      "license": "Apache-2.0",
+      "source": "https://github.com/apache/echarts",
+      "homepage": "https://echarts.apache.org",
+      "packageNotices": [
+        "LICENSE",
+        "NOTICE",
+        "licenses"
+      ]
+    },
+    {
+      "name": "esbuild",
+      "version": "0.25.12",
+      "requested": "0.25.12",
+      "scope": "declared dependency",
+      "license": "MIT",
+      "source": "https://github.com/evanw/esbuild",
+      "homepage": null,
+      "packageNotices": [
+        "LICENSE.md"
+      ]
+    },
+    {
+      "name": "exceljs",
+      "version": "4.4.0",
+      "requested": "4.4.0",
+      "scope": "declared dependency",
+      "license": "MIT",
+      "source": "https://github.com/exceljs/exceljs.git",
+      "homepage": null,
+      "packageNotices": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "jszip",
+      "version": "3.10.1",
+      "requested": "3.10.1",
+      "scope": "declared dependency",
+      "license": "(MIT OR GPL-3.0-or-later)",
+      "source": "https://github.com/Stuk/jszip.git",
+      "homepage": null,
+      "packageNotices": [
+        "LICENSE.markdown"
+      ]
+    },
+    {
+      "name": "lucide-react",
+      "version": "1.63.0",
+      "requested": "1.63.0",
+      "scope": "declared dependency",
+      "license": "ISC",
+      "source": "https://github.com/lucide-icons/lucide.git",
+      "homepage": "https://lucide.dev",
+      "packageNotices": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "openid-client",
+      "version": "6.8.9",
+      "requested": "6.8.9",
+      "scope": "declared dependency",
+      "license": "MIT",
+      "source": "https://github.com/panva/openid-client",
+      "homepage": "https://github.com/panva/openid-client",
+      "packageNotices": [
+        "LICENSE.md"
+      ]
+    },
+    {
+      "name": "pg",
+      "version": "8.23.1",
+      "requested": "8.23.1",
+      "scope": "declared dependency",
+      "license": "MIT",
+      "source": "https://github.com/brianc/node-postgres",
+      "homepage": "https://github.com/brianc/node-postgres",
+      "packageNotices": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "react",
+      "version": "19.2.0",
+      "requested": "19.2.0",
+      "scope": "declared dependency",
+      "license": "MIT",
+      "source": "https://github.com/facebook/react.git",
+      "homepage": "https://react.dev/",
+      "packageNotices": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "react-dom",
+      "version": "19.2.0",
+      "requested": "19.2.0",
+      "scope": "declared dependency",
+      "license": "MIT",
+      "source": "https://github.com/facebook/react.git",
+      "homepage": "https://react.dev/",
+      "packageNotices": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "react-is",
+      "version": "19.2.0",
+      "requested": "19.2.0",
+      "scope": "declared dependency",
+      "license": "MIT",
+      "source": "https://github.com/facebook/react.git",
+      "homepage": "https://react.dev/",
+      "packageNotices": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "react-markdown",
+      "version": "10.1.0",
+      "requested": "10.1.0",
+      "scope": "declared dependency",
+      "license": "MIT",
+      "source": "https://github.com/remarkjs/react-markdown",
+      "homepage": null,
+      "packageNotices": [
+        "license"
+      ]
+    },
+    {
+      "name": "recharts",
+      "version": "3.10.1",
+      "requested": "3.10.1",
+      "scope": "declared dependency",
+      "license": "MIT",
+      "source": "https://github.com/recharts/recharts",
+      "homepage": "https://github.com/recharts/recharts",
+      "packageNotices": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "redis",
+      "version": "6.3.0",
+      "requested": "6.3.0",
+      "scope": "declared dependency",
+      "license": "MIT",
+      "source": "https://github.com/redis/node-redis",
+      "homepage": "https://github.com/redis/node-redis",
+      "packageNotices": []
+    },
+    {
+      "name": "remark-gfm",
+      "version": "4.0.1",
+      "requested": "4.0.1",
+      "scope": "declared dependency",
+      "license": "MIT",
+      "source": "https://github.com/remarkjs/remark-gfm",
+      "homepage": null,
+      "packageNotices": [
+        "license"
+      ]
+    },
+    {
+      "name": "sonner",
+      "version": "2.0.8",
+      "requested": "2.0.8",
+      "scope": "declared dependency",
+      "license": "MIT",
+      "source": "https://github.com/emilkowalski/sonner",
+      "homepage": "https://sonner.emilkowal.ski/",
+      "packageNotices": [
+        "LICENSE.md"
+      ]
+    },
+    {
+      "name": "tailwind-merge",
+      "version": "3.7.0",
+      "requested": "3.7.0",
+      "scope": "declared dependency",
+      "license": "MIT",
+      "source": "https://github.com/dcastil/tailwind-merge.git",
+      "homepage": "https://github.com/dcastil/tailwind-merge",
+      "packageNotices": [
+        "LICENSE.md"
+      ]
+    },
+    {
+      "name": "tailwindcss",
+      "version": "4.3.3",
+      "requested": "4.3.3",
+      "scope": "declared dependency",
+      "license": "MIT",
+      "source": "https://github.com/tailwindlabs/tailwindcss.git",
+      "homepage": "https://tailwindcss.com",
+      "packageNotices": [
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "typescript",
+      "version": "5.9.3",
+      "requested": "5.9.3",
+      "scope": "declared dependency",
+      "license": "Apache-2.0",
+      "source": "https://github.com/microsoft/TypeScript.git",
+      "homepage": "https://www.typescriptlang.org/",
+      "packageNotices": [
+        "LICENSE.txt"
+      ]
+    }
+  ]
+}

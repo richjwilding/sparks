@@ -1,0 +1,17 @@
+# Only native PPTX creation/editing. Browser rendering lives in the viewer bundle.
+FROM python@sha256:57cd7c3a7a273101a6485ba99423ee568157882804b1124b4dd04266317710de AS base
+RUN pip install --no-cache-dir python-pptx==1.0.2 Pillow==11.3.0
+COPY helpers /opt/hermes-office
+COPY fonts /usr/local/share/fonts/sparks
+ENV HOME=/tmp/native-home PYTHONDONTWRITEBYTECODE=1
+RUN useradd --uid 1000 --create-home native-worker && mkdir /work && chown 1000:1000 /work
+WORKDIR /work
+USER 1000:1000
+ENTRYPOINT ["python", "/work/presentation.py"]
+
+FROM base AS test
+USER root
+RUN pip install --no-cache-dir pytest==8.4.2
+USER 1000:1000
+
+FROM base AS runtime

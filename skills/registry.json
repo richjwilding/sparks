@@ -1,0 +1,35 @@
+{
+  "skills": [
+    {
+      "name": "frontend-design",
+      "description": "Design new Spark interfaces or improve layout, typography and interactions. Default to Co-Created light colours and sans-serif fonts; preserve existing behaviour and explicit user style.",
+      "version": "ca45fc496a3436251f191354091d557da31c15b5",
+      "resources": {
+        "SKILL.md": {
+          "path": "frontend-design/SKILL.md",
+          "sha256": "d91970639e9f5c37682ac7ab60094d35f1c7c1f38d731bd56396563aee10c1d3"
+        },
+        "patterns/assessment-readout.md": {
+          "path": "frontend-design/patterns/assessment-readout.md",
+          "sha256": "3ca5b8288e4ecd0013b5bcbfa43fbe30196bda2217cf399c56b3cc90ebd7185d"
+        },
+        "patterns/benchmark-sliders.md": {
+          "path": "frontend-design/patterns/benchmark-sliders.md",
+          "sha256": "0f600e2b40df76ae33a58aba995868a2b65c6aa20899d2465f7a8f45792f26ba"
+        },
+        "patterns/comparison-matrices.md": {
+          "path": "frontend-design/patterns/comparison-matrices.md",
+          "sha256": "8351fc0ff22e1066bcba11d7bde942b0827bde1fc50b5142144e29e06b55e898"
+        },
+        "patterns/quadrant-maps.md": {
+          "path": "frontend-design/patterns/quadrant-maps.md",
+          "sha256": "90e7fba8b06ba85772ecbc10c569539b25a5327b259672dae7deccb52b62dcc0"
+        },
+        "patterns/selectable-comparison-rows.md": {
+          "path": "frontend-design/patterns/selectable-comparison-rows.md",
+          "sha256": "efe8f246be334ae31fa13f34473d3c61ddc056027572b12c657ee67ddc9e05bc"
+        }
+      }
+    }
+  ]
+}

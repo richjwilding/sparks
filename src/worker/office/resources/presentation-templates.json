@@ -1,0 +1,123 @@
+{
+  "version": "co-created-native-v2",
+  "canvasInches": [
+    13.333,
+    7.5
+  ],
+  "layouts": {
+    "cover": {
+      "purpose": "A short title and introduction, without reference artwork",
+      "slots": {
+        "title": 64,
+        "subtitle": 170,
+        "kicker": 36
+      }
+    },
+    "chart_callout": {
+      "purpose": "A native column chart with a highlighted interpretation beside it",
+      "slots": {
+        "title": 76,
+        "kicker": 36,
+        "chart_label": 48,
+        "callout_label": 30,
+        "metric": 12,
+        "interpretation": 180
+      },
+      "chart": "categories plus one named numeric series, up to 6 categories"
+    },
+    "comparison": {
+      "purpose": "Two aligned columns with dark heading bands and supporting text",
+      "slots": {
+        "title": 76,
+        "kicker": 36,
+        "left_heading": 38,
+        "left_body": 240,
+        "right_heading": 38,
+        "right_body": 240
+      }
+    },
+    "actions": {
+      "purpose": "Three numbered action columns with pale surfaces and bold headings",
+      "slots": {
+        "title": 76,
+        "kicker": 36,
+        "heading_1": 36,
+        "body_1": 190,
+        "heading_2": 36,
+        "body_2": 190,
+        "heading_3": 36,
+        "body_3": 190
+      }
+    },
+    "callout": {
+      "purpose": "A full-width highlighted finding with a dark label band and supporting context",
+      "slots": {
+        "title": 76,
+        "kicker": 36,
+        "label": 38,
+        "finding": 150,
+        "context": 240
+      }
+    },
+    "options": {
+      "purpose": "Three alternatives with aligned descriptions and comparable measures; colour identifies alternatives, not quality",
+      "slots": {
+        "title": 76,
+        "kicker": 36,
+        "heading_1": 38,
+        "tagline_1": 42,
+        "description_1": 110,
+        "label_1_1": 20,
+        "value_1_1": 22,
+        "label_1_2": 20,
+        "value_1_2": 22,
+        "label_1_3": 20,
+        "value_1_3": 22,
+        "heading_2": 38,
+        "tagline_2": 42,
+        "description_2": 110,
+        "label_2_1": 20,
+        "value_2_1": 22,
+        "label_2_2": 20,
+        "value_2_2": 22,
+        "label_2_3": 20,
+        "value_2_3": 22,
+        "heading_3": 38,
+        "tagline_3": 42,
+        "description_3": 110,
+        "label_3_1": 20,
+        "value_3_1": 22,
+        "label_3_2": 20,
+        "value_3_2": 22,
+        "label_3_3": 20,
+        "value_3_3": 22
+      }
+    },
+    "module_detail": {
+      "purpose": "A detailed briefing: description, three labelled content columns and a distinct handoff or implication band",
+      "slots": {
+        "title": 76,
+        "kicker": 48,
+        "description": 180,
+        "heading_1": 36,
+        "body_1": 250,
+        "heading_2": 36,
+        "body_2": 250,
+        "heading_3": 36,
+        "body_3": 250,
+        "handoff_heading": 48,
+        "handoff_body": 170
+      }
+    },
+    "divider": {
+      "purpose": "A section break with large white type on a solid brand background; no copied title artwork",
+      "slots": {
+        "title": 70,
+        "kicker": 36,
+        "subtitle": 150
+      }
+    }
+  },
+  "input": "{footer: string (max 110 chars), slides: [{layout: name, values: {all declared slots: string}, chart?: {categories: string[], series: {one series name: number[]}}}]}",
+  "limits": "D0: 1\u20138 slides, each composition at most once. No arbitrary coordinates or new styling in this path. Charts remain native. Bounds are admission limits, not proof of text fit. Unsupported content requires another composition or the separate native authoring path."
+}
