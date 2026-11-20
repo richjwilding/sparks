@@ -1,3 +1,5 @@
+import {decideChartLabels} from './decisions.mjs';
+import {ArtefactFiles,localFileObjects,UPLOAD_MAX,chartRows} from './artefact-files.mjs';
 import {runtimeAssetPath} from './runtime-assets.mjs';
 import {loadExtensions} from './extensions.mjs';
 import {DocumentCoherence} from './document-coherence.mjs';
@@ -22,7 +24,7 @@ import {OAuthBroker} from './connectors/oauth-broker.mjs';
 import {ConnectorRegistry} from './connectors/registry.mjs';
 import {xeroProvider,connectorCatalog} from './connectors/providers/xero.mjs';
 import {PlatformAdmin,adminConfiguration} from './platform-admin.mjs';
-import {publicTurn} from './build-checkpoint.mjs';
+import {publicTurn,sourceBuildBudget} from './build-checkpoint.mjs';
 import {terminalToolGuard,terminalFailureMessage,toolErrorPayload} from './terminal-tools.mjs';
 import {ServiceKeyProfile} from './connectors/service-key.mjs';
 import {exaCatalog,migrateExaPolicy,validateExaSelection} from './connectors/providers/exa.mjs';
@@ -74,7 +76,7 @@ import {readScenarios} from './scenarios.mjs';
 import {sourceHistory,historicalSource,sourceExport,renameHistoricalRevision,prepareActivation,activateHistoricalRevision} from './history.mjs';
 import {openStorage} from './storage/open.mjs';
 import {seeds,EMPTY_SOURCE} from './seeds.mjs';
-import {compileCandidate} from './compiler.mjs';
+import {compileCandidate,literalUploadedDatasetNames} from './compiler.mjs';
 import {PiPool} from './pi.mjs';
 import {AGENT_GUIDANCE_VERSION,PI_SYSTEM_PROMPT} from './agent-guidance.mjs';
 import {Analytics} from './analytics.mjs';
@@ -101,6 +103,9 @@ if(process.env.PUBLICATION_FIXTURE==='1'&&!/^\.phase0\/browser-test-/.test(proce
 const viewerChat=new PublishedChat({publications,gateway,model:process.env.CHAT_STREAM_FIXTURE==='1'||process.env.PUBLICATION_FIXTURE==='1'?async({input})=>({output:'Private answer for '+input.question+' · '+input.coverage.records+' records'}):analyseWithModel});
 const initialDataIdentity=registeredBrain&&(identityConfig?.adapter==='oidc'||brainRegistryManaged)?registeredBrain:brainIdentity;let discovery=initialDataIdentity?new BrainDiscovery(randomBytes(32),initialDataIdentity,store,gateway.base.client):null;
 const collaborationOptions={allowMember:p=>workspaceMember(identityConfig,p)};
+const artefactFiles=new ArtefactFiles(storage.store,storage.objects??localFileObjects((process.env.STATE_DIR??'.phase0')+'/uploaded-objects'),{isolated:!!storage.objects});
+gateway.files=artefactFiles;
+const chartReaders=new Set();
 const frames=new FrameAssociations({store,checkAccess:scopeForCheck,framePort,frameOrigin:deploy.frameOrigin,runRelease:(u,a,id,fn)=>publications.run(u,a,id,fn)}),controllers=new Map(),toolContexts=new Map(),processing=new Set(),eventQueues=new Map();
 const authentication=new IdentityAdministration({store,admin:administration,operatorConfig:operatorIdentityConfig,adminConfig,origin,sessions,idle:async()=>{for(const a of await store.artefactList())if(await store.experimentBusy(a.id))return false;return !analytics.running.size&&!viewerChat.running.size}});
 let identityEpoch=identityConfig?.deploymentEpoch??0,identitySync;
@@ -126,7 +131,7 @@ presentations.onCommitted=(user,id)=>documentCoherence.schedule(user,id);
 documentPlans.onSaved=presentations.onCommitted;
 const pool=new PiPool(`${deploy.internalOrigin}/internal/pi-tool`);
 const json=(res,status,data)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(data))};
-const readBody=async(req,maxBytes=200000)=>{let value='',bytes=0;for await(const chunk of req){bytes+=chunk.length;if(bytes>maxBytes)throw new Fault(413,'Request too large');value+=chunk;}try{return JSON.parse(value||'{}')}catch{throw new Fault(400,'Invalid JSON')}};
+const readBody=async(req,maxBytes=200000)=>{const chunks=[];let bytes=0;for await(const chunk of req){bytes+=chunk.length;if(bytes>maxBytes)throw new Fault(413,'Request too large');chunks.push(chunk);}try{return JSON.parse(bytes?Buffer.concat(chunks,bytes).toString():'{}')}catch{throw new Fault(400,'Invalid JSON')}};
 async function auth(req){const sid=/(?:^|;\s*)builder_session=([a-f0-9]+)/.exec(req.headers.cookie??'')?.[1];const s=await sessions.get(sid);if(!s||s.expires<Date.now()||(identity&&(!s.oidc||!validIdentitySession(identityConfig,s)||(s.identityEpoch??0)!==identityEpoch)))throw new Fault(401,identity?'Sign in to continue':'Select a development test user');if(identity){const p=await store.principal(s.user);if(!workspaceMember(identityConfig,p))throw new Fault(403,'Workspace access is no longer available')}return s;}
 function mutation(req){if(req.headers.origin!==origin)throw new Fault(403,'Untrusted request origin');if(req.headers['content-type']!=='application/json')throw new Fault(415,'JSON required');}
 async function editor(s){if(!(await store.principal(s.user)).editor)throw new Fault(403,'Source edit permission required');}
@@ -139,7 +144,7 @@ async function processTurn(turn,mode){
  if(turn.checkpoint?.dataSelection)turn.dataSelection=structuredClone(turn.checkpoint.dataSelection);
  const sparkKind=(await store.artefact(turn.artefact))?.kind??'web';
  let nativeProject=turn.checkpoint?.project??null;
- let candidate=nativeProject?{source:JSON.stringify({format:'spark-native-project-v1',pending:true}),build:{kind:sparkKind,project:nativeProject,code:'',map:'',recordSchemas:{},versions:{office:nativeProject.toolchain}}}:null,editingSource=turn.checkpoint?.source??null,attempts=0,lastRejection=null,documentPlanRejection=null,updateRequests=0;const progress=new VisibleProgress(async snapshot=>{await store.updateProgress(turn,snapshot);turnBus.emit(turn.id)});
+ let candidate=nativeProject?{source:JSON.stringify({format:'spark-native-project-v1',pending:true}),build:{kind:sparkKind,project:nativeProject,code:'',map:'',recordSchemas:{},versions:{office:nativeProject.toolchain}}}:null,editingSource=turn.checkpoint?.source??null,attempts=0,lastRejection=null,documentPlanRejection=null,sourcePause=null,repairDiagnostics=turn.checkpoint?.repairDiagnostics??[];const sourceBudget=sourceBuildBudget();const progress=new VisibleProgress(async snapshot=>{await store.updateProgress(turn,snapshot);turnBus.emit(turn.id)});
  const research=['presentation','workbook'].includes(sparkKind)?new PresentationResearch(presentationData,turn,{onCapture:async id=>{
   turn.checkpoint={...(turn.checkpoint??{version:1,originalPrompt:turn.prompt,source:editingSource,dataSelection:turn.dataSelection??null,dataVersion:initialDataVersion}),presentationSources:id};await store.saveBuildCheckpoint(turn,turn.checkpoint);
  }}):null;
@@ -151,6 +156,13 @@ async function processTurn(turn,mode){
  const context={turn,controller,model:turn.model,onModelRequest:metadata=>{progress.status('Waiting for the model response');return event(turn,{type:'model-request',...metadata})},invoke:async(operation,payload)=>{
   if(controller.signal.aborted||(await store.getTurn(turn.id))?.status!=='running')throw new Fault(409,'Turn cancelled');
   await store.authorize(turn.user,turn.artefact,['update','search','select','live-query','data-mode'].includes(operation)?'edit':operation==='source'?'source':'view');
+  if(operation==='read-artefact-files'){
+   const result=await artefactFiles.raw(turn.user,turn.artefact,payload);
+   return research&&result.file&&(result.rows||result.matches||result.text!==undefined)
+    ?research.capture({dataset:'uploaded-file',fileId:payload.fileId},{...result,provenance:{file:result.file}}):result;
+  }
+  if(operation==='read-pdf-chart-table')return artefactFiles.stageChart(turn.user,turn.artefact,payload);
+  if(operation==='configure-file-dataset')return artefactFiles.configure(turn.user,turn.artefact,payload);
   if(sparkKind==='workbook'){
    if(operation==='source')return {kind:'workbook',baseRevision:turn.base,project:publicProject(nativeProject??await workbooks.current(turn.user,turn.artefact,turn.base)),starters:STARTERS.filter(s=>s.id!=='forecast'),dataSources:sourceDescription(await store.artefact(turn.artefact)),research:await research.inspect(),guidance:'Use inspect_workbook for bounded ranges and workbook_guidance for optional recipe instructions. Native workbooks capture source data; browser formulas recalculate locally. Edits use targeted tools, not App.tsx.'};
    if(operation==='workbook-guidance')return workbookGuidance(payload);
@@ -231,16 +243,45 @@ async function processTurn(turn,mode){
   }
   if(operation==='update'){
    if(Object.hasOwn(payload??{},'patches'))try{await store.authorize(turn.user,turn.artefact,'source')}catch(e){candidate=null;lastRejection=e;throw e}
-   if(++updateRequests>8)throw new Fault(429,'Eight source update requests exhausted; stop retrying this turn');
-   if(attempts>=4)throw new Fault(429,'Four compilations exhausted; stop retrying this turn');
-   try{editingSource=sourceUpdate(editingSource??(await store.revision(turn.base))?.source??EMPTY_SOURCE,payload);payload={source:editingSource}}catch(e){candidate=null;lastRejection=e;throw e}
+   if(sourcePause)throw sourcePause;
+   if(!sourceBudget.begin()){
+    sourcePause=Object.assign(new Fault(429,'This build reached its source edit safety limit. Pending work is saved for resume.'),{code:'BUILD_SOURCE_PAUSED'});
+    throw sourcePause;
+   }
+   try{editingSource=sourceUpdate(editingSource??(await store.revision(turn.base))?.source??EMPTY_SOURCE,payload);payload={source:editingSource}}catch(e){
+    candidate=null;lastRejection=e;repairDiagnostics=[e.message];
+    if(sourceBudget.checked(false)){
+     sourcePause=Object.assign(new Fault(429,'Several consecutive source edits failed. Pending work is saved for resume.'),{code:'BUILD_SOURCE_PAUSED'});
+     throw sourcePause;
+    }
+    throw e;
+   }
    attempts++;event(turn,{type:'activity',text:`Validating candidate ${attempts}`});
    const a=await store.artefact(turn.artefact),policy=a.sourceArtefact==='knowledge'?connectedSourcePolicy(payload.source):{ok:true};
    const build=policy.ok?await compileCandidate(payload.source,{signal:controller.signal}):{ok:false,diagnostics:policy.diagnostics};
    if(build.ok){try{await store.checkRecordSchemas(turn.artefact,build.recordSchemas??{})}catch(e){build.ok=false;build.diagnostics=[e.message]}}
+   if(build.ok){
+    const prior=new Set(literalUploadedDatasetNames((await store.revision(turn.base))?.source??''));
+    const added=literalUploadedDatasetNames(payload.source).filter(name=>!prior.has(name));
+    if(added.length){
+     const available=new Set((await artefactFiles.list(turn.user,turn.artefact)).datasets.map(dataset=>dataset.name));
+     const missing=added.filter(name=>!available.has(name));
+     if(missing.length){build.ok=false;build.diagnostics=missing.map(name=>'Uploaded dataset "'+name+'" has not been saved. A staged PDF extraction must be reviewed and saved in Datasets before the dashboard can query it.')}
+    }
+   }
+   const exhausted=sourceBudget.checked(build.ok);
    progress.checkResult(build.ok);
-   if(build.ok){candidate={source:payload.source,build};lastRejection=null;event(turn,{type:'build',timings:build.timings,executor:build.executor});}else{candidate=null;lastRejection=new Error(build.diagnostics.join('\n'));event(turn,{type:'diagnostics',diagnostics:build.diagnostics});}
-   return build.ok?{ok:true,timings:build.timings,reviewRequired:false,appliesWhenTurnSucceeds:true,previewChanged:false,userApprovalRequired:false,remainingCompilations:4-attempts}:{ok:false,diagnostics:build.diagnostics,previewChanged:false};
+   if(build.ok){
+    candidate={source:payload.source,build};lastRejection=null;repairDiagnostics=[];
+    event(turn,{type:'build',timings:build.timings,executor:build.executor});
+   }else{
+    candidate=null;repairDiagnostics=build.diagnostics;lastRejection=new Error(repairDiagnostics.join('\n'));
+    event(turn,{type:'diagnostics',diagnostics:repairDiagnostics});
+    if(exhausted)sourcePause=Object.assign(new Fault(429,'Several consecutive edits failed validation. Pending work is saved for resume.'),{code:'BUILD_SOURCE_PAUSED'});
+   }
+   return build.ok?{ok:true,timings:build.timings,reviewRequired:false,appliesWhenTurnSucceeds:true,previewChanged:false,userApprovalRequired:false,remainingRepairs:sourceBudget.remainingRepairs}
+    :{ok:false,diagnostics:repairDiagnostics,previewChanged:false,remainingRepairs:sourceBudget.remainingRepairs,...(sourcePause?{resumeRequired:true}:{})};
+
   }
   throw new Fault(400,'Unknown agent tool');
  }};
@@ -250,7 +291,13 @@ async function processTurn(turn,mode){
  try{
   if(recovery?.ref){const restored=await recovery.restore();if(restored){nativeProject=restored;candidate={source:JSON.stringify({format:'spark-native-project-v1',pending:true}),build:{kind:'presentation',project:restored,code:'',map:'',recordSchemas:{},versions:{office:restored.toolchain}}}}}
   if(!turn.checkpoint)initialDataVersion=(await store.artefact(turn.artefact))?.dataVersion??0;
-  if(turn.resumeOf){const parent=await store.getTurn(turn.resumeOf);progress.restore(parent?.progress);if(sparkKind==='web'&&editingSource!==null)await context.invoke('update',{source:editingSource});}
+  if(turn.resumeOf){
+   const parent=await store.getTurn(turn.resumeOf);progress.restore(parent?.progress);
+   if(sparkKind==='web'&&editingSource!==null){
+    if(repairDiagnostics.length)lastRejection=Object.assign(new Error(repairDiagnostics.join('\n')),{code:'BUILD_SOURCE_PAUSED'});
+    else await context.invoke('update',{source:editingSource});
+   }
+  }
   if(mode==='seed'){
    if(!seeds[turn.artefact])throw new Fault(400,'This connected Spark requires a Pi request');
    event(turn,{type:'activity',text:'Deterministic fixture example (not model generation)'});
@@ -270,8 +317,9 @@ async function processTurn(turn,mode){
     if(e.type==='message_end'&&e.message?.role==='assistant'&&e.message?.stopReason==='error'){lastRejection=new Error(e.message.errorMessage??'Model request failed');event(turn,{type:'provider-error',text:lastRejection.message})}
     if(e.type==='message_end'&&e.message?.role==='assistant'&&e.message?.stopReason==='length'){progress.status('The response ran out of room. Preparing a complete update');lastRejection=new Error('Model output token limit reached before a complete source update was produced');event(turn,{type:'output-limit',text:lastRejection.message})}
    }});
-   const continuation=sparkKind==='workbook'?`Continue the paused workbook. Original request: ${turn.checkpoint?.originalPrompt}. Read read_source and inspect_workbook to see retained pending files. Continue only missing edits; do not recreate completed sheets.`:sparkKind==='presentation'?`Continue the paused presentation without restarting completed preparation. Original request: ${turn.checkpoint?.originalPrompt}. User layout direction: ${recovery?.state?.userDirection??'continue the saved work'}. Use read_source.prepared. If status is assembling, continue only missing batches/notes with append_presentation_elements/set_presentation_notes, then finish_presentation; accepted batches are retained. Otherwise use presentation_recovery to inspect and patch/retry the durable draft. Do not recreate a rejected deck from memory. Active base revision ${turn.base??'none'}.`:`Continue the paused request without restarting completed research. Original request: ${turn.checkpoint?.originalPrompt}. The pending source and data selection have been restored; use read_source to inspect that pending source (not the unchanged preview). Continue from the session history, correct any incomplete work, and finish the update. Active base revision ${turn.base??'none'}.`;
+   const continuation=sparkKind==='workbook'?`Continue the paused workbook. Original request: ${turn.checkpoint?.originalPrompt}. Read read_source and inspect_workbook to see retained pending files. Continue only missing edits; do not recreate completed sheets.`:sparkKind==='presentation'?`Continue the paused presentation without restarting completed preparation. Original request: ${turn.checkpoint?.originalPrompt}. User layout direction: ${recovery?.state?.userDirection??'continue the saved work'}. Use read_source.prepared. If status is assembling, continue only missing batches/notes with append_presentation_elements/set_presentation_notes, then finish_presentation; accepted batches are retained. Otherwise use presentation_recovery to inspect and patch/retry the durable draft. Do not recreate a rejected deck from memory. Active base revision ${turn.base??'none'}.`:`Continue the paused request without restarting completed research. Original request: ${turn.checkpoint?.originalPrompt}. The pending source and data selection have been restored; use read_source to inspect that pending source (not the unchanged preview). Continue from the session history, correct any incomplete work, and finish the update. Saved diagnostics: ${JSON.stringify(repairDiagnostics)}. Active base revision ${turn.base??'none'}.`;
    await runPrompt(turn.resumeOf?continuation:`Active base revision ${turn.base??'none'}. Re-read current source; prior session context may be stale. Request: ${turn.prompt}`);
+   if(sourcePause)throw sourcePause;
    if(layoutDecision)throw layoutDecision;
    if(lastRejection&&['presentation','workbook'].includes(sparkKind)&&!recovery?.unresolved)throw lastRejection;
    for(let repairs=0;recovery?.unresolved&&repairs<2;repairs++){
@@ -307,10 +355,10 @@ async function processTurn(turn,mode){
   turn.revision=revision.id;turn.durationMs=Date.now()-turn.started;await store.finishTurn(turn,'succeeded');
   await store.message(turn.user,turn.artefact,{id:turn.id+':assistant',role:'assistant',...progress.result(),text:progress.result().text||(mode==='seed'?'Validated fixture example ready. This example is deterministic; use Pi mode for model generation.':'Your changes are now visible in the preview.'),turnId:turn.id,outcome:'edit',revision:revision.id,durationMs:turn.durationMs,timings:candidate.build.timings});
  }catch(e){
-  e=guardedTools.failure??layoutDecision??e;if(guardedTools.failure)turn.failure={code:e.code,retryable:false,requiresSetup:true};
-  if((e.code==='BUILD_TIMEOUT'||e.code==='PRESENTATION_DECISION')&&!guardedTools.failure){
+  e=guardedTools.failure??layoutDecision??sourcePause??e;if(guardedTools.failure)turn.failure={code:e.code,retryable:false,requiresSetup:true};
+  if((['BUILD_TIMEOUT','PRESENTATION_DECISION','BUILD_SOURCE_PAUSED'].includes(e.code))&&!guardedTools.failure){
    controller.abort();await context.invoke.drain();progress.pause();await progress.flush();await eventQueues.get(turn.id)?.catch(()=>{});
-   turn.checkpoint={version:1,originalPrompt:turn.checkpoint?.originalPrompt??turn.prompt,source:editingSource,dataSelection:turn.dataSelection??null,dataVersion:initialDataVersion,...(nativeProject?{project:nativeProject}:{}),...(recovery?.ref?{presentationDraft:recovery.ref}:{}),...(research?.entries?.length?{presentationSources:research.id}:{}),...(e.code==='PRESENTATION_DECISION'?{presentationDecision:e.decision}:{}),...(turn.checkpoint?.presentationReply?{presentationReply:turn.checkpoint.presentationReply}:{})};turn.resumable=true;
+   turn.checkpoint={version:1,originalPrompt:turn.checkpoint?.originalPrompt??turn.prompt,source:editingSource,dataSelection:turn.dataSelection??null,dataVersion:initialDataVersion,...(repairDiagnostics.length?{repairDiagnostics}:{}),...(e.code==='BUILD_SOURCE_PAUSED'?{sourceRepairPaused:true}:{}),...(nativeProject?{project:nativeProject}:{}),...(recovery?.ref?{presentationDraft:recovery.ref}:{}),...(research?.entries?.length?{presentationSources:research.id}:{}),...(e.code==='PRESENTATION_DECISION'?{presentationDecision:e.decision}:{}),...(turn.checkpoint?.presentationReply?{presentationReply:turn.checkpoint.presentationReply}:{})};turn.resumable=true;
    if(e.code==='PRESENTATION_DECISION'){progress.status('Your layout choice is needed');await progress.flush()}await store.finishTurn(turn,'paused',e.message);const key=`${turn.user}:${turn.artefact}`,pausedSession=pool.sessions.get(key);if(pausedSession?.rpc.failure&&pausedSession.name){pool.sessions.delete(key);await pool.cleanup(pausedSession)}return;
   }
   if(attempts>0&&!guardedTools.failure)progress.applicationFailed();
@@ -384,6 +432,72 @@ const server=http.createServer((req,res)=>identityRequests.run({epoch:identityEp
   }
   if(path.startsWith('/api/')){
    const session=await auth(req),user=session.user;await store.principal(user);if(req.method!=='GET')mutation(req);
+   if(path==='/api/artefact-files'&&req.method==='GET')return json(res,200,await artefactFiles.list(user,url.searchParams.get('artefact'),{includeDrafts:true}));
+   if(path==='/api/artefact-files'&&req.method==='POST'){
+    await editor(session);
+    const input=await readBody(req,Math.ceil(UPLOAD_MAX/3)*4+4096);
+    return json(res,200,await artefactFiles.upload(user,input?.artefact,input));
+   }
+   if(path==='/api/artefact-files/remove'&&req.method==='POST'){
+    const input=await readBody(req);
+    return json(res,200,await artefactFiles.removeFile(user,input?.artefact,input));
+   }
+   if(path==='/api/file-chart-page'&&req.method==='POST'){
+    const input=await readBody(req);
+    return json(res,200,await artefactFiles.pdfImage(user,input.artefact,{fileId:input.fileId,page:input.page}));
+   }
+   if(path==='/api/file-chart-draft'&&req.method==='GET')
+    return json(res,200,{draft:await artefactFiles.chartDraft(user,url.searchParams.get('artefact'),url.searchParams.get('file'))});
+   if(path==='/api/file-chart-layout'&&req.method==='POST'){
+    const input=await readBody(req);
+    return json(res,200,await artefactFiles.pdfLayout(user,input?.artefact,input));
+   }
+   if(path==='/api/file-chart-text-region'&&req.method==='POST'){
+    const input=await readBody(req);
+    return json(res,200,await artefactFiles.pdfTextRegion(user,input?.artefact,input));
+   }
+   if(path==='/api/file-chart-text'&&req.method==='POST'){
+    const input=await readBody(req);
+    return json(res,200,await artefactFiles.pdfTable(user,input.artefact,input));
+   }
+   if(path==='/api/file-chart-labels'&&req.method==='POST'){
+    const input=await readBody(req);
+    const cancel=new AbortController();
+    const onClose=()=>cancel.abort();
+    res.once('close',onClose);
+    try{return json(res,200,await artefactFiles.chartLabelSuggestions(user,input?.artefact,input,decideChartLabels,cancel.signal))}
+    finally{res.off('close',onClose)}
+   }
+   if(path==='/api/file-chart-vision'&&req.method==='POST'){
+    const input=await readBody(req);
+    if(!Array.isArray(input.region))throw new Fault(400,'Select a chart crop first');
+    if(chartReaders.has(user)||chartReaders.size>=2)throw new Fault(429,'A chart vision request is already running');
+    chartReaders.add(user);
+    try{
+     const {png}=await artefactFiles.pdfImage(user,input.artefact,input);
+     const result=await analyseWithModel({instructions:'Read only this chart image. Identify the legend series, category or period labels and plotted values. Values read visually are estimates. Use null when a point is unreadable or obscured. Do not guess or treat axis ticks as data. Return at most 150 points and preserve the displayed units. Return JSON.',input:null,image:png,signal:AbortSignal.timeout(45000),
+      outputSchema:{type:'object',properties:{rows:{type:'array',items:{type:'object',properties:{series:{type:'string'},category:{type:'string'},value:{type:['number','null']}},required:['series','category','value'],additionalProperties:false}}},required:['rows'],additionalProperties:false}});
+     await scopeForCheck(user,input.artefact);
+     await store.authorize(user,input.artefact,'edit');
+     return json(res,200,{rows:chartRows(result.output?.rows),model:result.model});
+    }finally{chartReaders.delete(user)}
+   }
+   if(path==='/api/file-chart-save'&&req.method==='POST'){
+    const input=await readBody(req);
+    return json(res,200,await (Array.isArray(input.datasets)?artefactFiles.saveCharts(user,input.artefact,input):artefactFiles.saveChart(user,input.artefact,input)));
+   }
+   if(path==='/api/artefact-file-read'&&req.method==='POST'){
+    const {artefact,...input}=await readBody(req);
+    return json(res,200,await artefactFiles.raw(user,artefact,input));
+   }
+   if(path==='/api/file-datasets/remove'&&req.method==='POST'){
+    const input=await readBody(req);
+    return json(res,200,await artefactFiles.remove(user,input?.artefact,input));
+   }
+   if(path==='/api/file-datasets'&&req.method==='POST'){
+    const input=await readBody(req);
+    return json(res,200,await artefactFiles.configure(user,input?.artefact,input));
+   }
    if(path==='/api/admin/authentication'&&req.method==='GET')return json(res,200,await authentication.view(user,session));
    if(path==='/api/admin/authentication'&&req.method==='POST'){const result=await authentication.mutate(user,session,await readBody(req));await syncAuthentication();return json(res,200,result)}
    if(path==='/api/admin/connector-inventory'&&req.method==='POST'){const input=await readBody(req);if(!input||Object.keys(input).some(k=>k!=='connectorId'))throw new Fault(400,'Connector required');return json(res,200,await connectorRegistry.reviewInventory(user,input.connectorId))}

@@ -1,6 +1,6 @@
 import {test} from 'node:test';import assert from 'node:assert/strict';
 import {mkdtemp,rm} from 'node:fs/promises';import {tmpdir} from 'node:os';import {join} from 'node:path';
-import {Store} from '../src/server/store.mjs';import {resumeCheckpoint,publicTurn} from '../src/server/build-checkpoint.mjs';
+import {Store} from '../src/server/store.mjs';import {resumeCheckpoint,publicTurn,sourceBuildBudget} from '../src/server/build-checkpoint.mjs';
 test('paused work survives file-store reload and resumes once without changing the preview',async()=>{
  const dir=await mkdtemp(join(tmpdir(),'build-pause-'));try{
  let s=new Store(dir);const {turn}=s.turn('full','calculator','Build a calculator','pause-request');turn.checkpoint={version:1,source:'pending source',originalPrompt:turn.prompt,dataVersion:0,dataSelection:null};await s.finishTurn(turn,'paused','time limit');
@@ -13,4 +13,20 @@ test('paused work survives file-store reload and resumes once without changing t
 test('resume fences changed source, changed connectors, missing checkpoints and cross-user access',()=>{
  const parent={user:'owner',artefact:'spark',status:'paused',base:'base',checkpoint:{version:1,dataVersion:3,source:'pending'}};const input={user:'owner',artefact:'spark',base:'base',dataVersion:3};
  assert.equal(resumeCheckpoint(parent,input).source,'pending');assert.throws(()=>resumeCheckpoint(parent,{...input,base:'new'}),/Spark changed/);assert.throws(()=>resumeCheckpoint(parent,{...input,dataVersion:4}),/connectors/);assert.throws(()=>resumeCheckpoint(parent,{...input,user:'other'}),/unavailable/);assert.throws(()=>resumeCheckpoint({...parent,checkpoint:null},input),/no resumable/);
+});
+
+test('passing edits reset repair failures and only the larger safety ceiling counts all edits',()=>{
+ const budget=sourceBuildBudget({maxEdits:12,maxFailures:4});
+ for(let i=0;i<8;i++){
+  assert.equal(budget.begin(),true);
+  assert.equal(budget.checked(i%2===1),false);
+ }
+ assert.equal(budget.remainingRepairs,4);
+ for(let i=0;i<4;i++){
+  assert.equal(budget.begin(),true);
+  assert.equal(budget.checked(false),i===3);
+ }
+ assert.equal(budget.begin(),false);
+ assert.equal(budget.remainingRepairs,0);
+ assert.equal(publicTurn({checkpoint:{sourceRepairPaused:true,repairDiagnostics:['private']}}).sourceRepairPaused,true);
 });

@@ -1,3 +1,4 @@
+import {artefactFilesKey} from './artefact-files.mjs';
 import {normalizeEmail} from './identity-email.mjs';
 import {AsyncLocalStorage} from 'node:async_hooks';
 import {createHash} from 'node:crypto';
@@ -46,6 +47,9 @@ export class Publications{
     const head=await this.base.head(a,c);if(!head||head!==input.expectedRevision||(data.dataVersion??0)!==input.expectedDataVersion)throw new Fault(409,'Draft or data selection changed; review the current version before publishing');
     const r=await this.base.revision(head);if(!r?.runtime?.id||!r.code)throw new Fault(409,'A validated build is required');if(data.sourceArtefact==='knowledge'&&!connectedSourcePolicy(r.source).ok)throw new Fault(409,'Connect this Spark to managed runtime data before publishing');await this.base.checkRecordSchemas(a,r.recordSchemas??{},c);
     const pinned={sourceArtefact:data.sourceArtefact,mcpSources:data.mcpSources??[],mcpTenants:data.mcpTenants??{},exa:data.exa??{enabled:false,searchTypes:['auto']},documents:data.documents??[],queries:data.queries??[],dataMode:data.dataMode??'live',snapshot:data.snapshot??null,dataVersion:data.dataVersion??0,sourceEpoch:data.sourceEpoch??0,connectorDataPolicy:await this.base.recordRead('operation',data.owner,'mcp-data-policy:'+a,c)};if(pinned.dataMode==='snapshot'&&!await this.base.dataSnapshot(user,a,pinned.snapshot?.id))throw new Fault(409,'Captured source data is unavailable');
+    const uploaded=await this.base.recordRead('operation','',artefactFilesKey(a),c);
+    // Preserve the release recipe and snapshot. File access still requires the underlying Spark grant.
+    if(uploaded?.datasets.length)pinned.uploadedDatasets=uploaded.datasets;
     releaseId=fingerprint({artefact:a,revision:head,data:pinned}).slice(0,24);if(!await this.base.recordRead('release',a,releaseId,c))await this.base.recordWrite('release',a,releaseId,{id:releaseId,artefact:a,revision:head,data:pinned,recordSchemas:r.recordSchemas??{},runtime:r.runtime.id,snapshotOwner:user,createdAt:new Date().toISOString()},c);
    }
    const result={version:previous.version+1,releaseId,revision:input.action==='publish'?input.expectedRevision:null,url:`/?spark=${a}`,updatedBy:user,updatedAt:new Date().toISOString()};await this.base.recordWrite('publication','',a,result,c);await this.base.recordWrite('operation',user,op,{fingerprint:hash,result},c);return result;

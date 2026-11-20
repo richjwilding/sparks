@@ -7,4 +7,15 @@ export function resumeCheckpoint(parent,{user,artefact,base,dataVersion}){
  if(parent.checkpoint.dataVersion!==dataVersion)throw new Fault(409,'Data connectors or refresh settings changed since this build paused. Start a new request with the current settings.');
  return structuredClone(parent.checkpoint);
 }
-export function publicTurn({checkpoint,...turn}){return {...turn,...(checkpoint?.presentationDraft?{preparedPresentation:true}:{}),...(checkpoint?.presentationSources?{capturedPresentationResearch:true}:{}),...(checkpoint?.presentationDecision?{layoutDecision:checkpoint.presentationDecision}:{})}}
+export function sourceBuildBudget({maxEdits=40,maxFailures=4}={}){
+ let edits=0,failures=0;
+ return {
+  begin(){
+   if(edits>=maxEdits)return false;
+   edits++;return true;
+  },
+  checked(ok){failures=ok?0:failures+1;return failures>=maxFailures},
+  get remainingRepairs(){return Math.max(0,maxFailures-failures)}
+ };
+}
+export function publicTurn({checkpoint,...turn}){return {...turn,...(checkpoint?.sourceRepairPaused?{sourceRepairPaused:true}:{}),...(checkpoint?.presentationDraft?{preparedPresentation:true}:{}),...(checkpoint?.presentationSources?{capturedPresentationResearch:true}:{}),...(checkpoint?.presentationDecision?{layoutDecision:checkpoint.presentationDecision}:{})}}

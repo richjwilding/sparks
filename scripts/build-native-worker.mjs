@@ -7,6 +7,7 @@ const test=process.argv.includes('--test'),{engine}=containerEngine(),image=proc
 const hash=b=>createHash('sha256').update(b).digest('hex');
 try{
  await copyFile('infra/native-worker/Containerfile',join(dir,'Containerfile'));
+ await copyFile('scripts/read-upload.py',join(dir,'read-upload.py'));
  const lock=JSON.parse(await readFile('vendor/hermes-pptx/source.json'));
  for(const e of lock.files){if(!/^(scripts\/pptx_(create|edit|from_template)\.py|LICENSE(-repository)?)$/.test(e.path))throw Error('Unexpected native helper');const data=await readFile('vendor/hermes-pptx/'+e.path);if(hash(data)!==e.sha256||data.length!==e.bytes)throw Error('Pinned helper changed');const path=join(dir,'helpers',e.path);await mkdir(dirname(path),{recursive:true});await writeFile(path,data)}
  await copyFile('vendor/hermes-pptx/source.json',join(dir,'helpers/source.json'));

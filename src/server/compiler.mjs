@@ -1,3 +1,4 @@
+import ts from 'typescript';
 import {sourceDeclarations} from './primary-source.mjs';
 import {containerEngine} from './deployment.mjs';
 import { spawn } from 'node:child_process';
@@ -18,6 +19,29 @@ export function runProcess(command, args, input, { timeout = 60000, signal, cwd,
     child.stdin.on('error',()=>{});child.stdin.end(input);
     signal?.addEventListener('abort',cancel,{once:true});if(signal?.aborted)cancel();
   });
+}
+export function literalUploadedDatasetNames(source){
+ const file=ts.createSourceFile('App.tsx',source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
+ const bindings=new Set();
+ for(const statement of file.statements){
+  if(!ts.isImportDeclaration(statement)||statement.moduleSpecifier.text!=='@platform/sdk')continue;
+  const imports=statement.importClause?.namedBindings;
+  if(imports&&ts.isNamedImports(imports))for(const item of imports.elements)
+   if(['query','useQuery'].includes((item.propertyName??item.name).text))bindings.add(item.name.text);
+ }
+ const names=new Set();
+ function visit(node){
+  if(ts.isCallExpression(node)&&ts.isIdentifier(node.expression)&&bindings.has(node.expression.text)&&
+     node.arguments.length&&ts.isObjectLiteralExpression(node.arguments[0])){
+   const properties=new Map(node.arguments[0].properties.filter(property=>ts.isPropertyAssignment(property)&&
+    (ts.isIdentifier(property.name)||ts.isStringLiteral(property.name))).map(property=>[property.name.text,property.initializer]));
+   const dataset=properties.get('dataset'),name=properties.get('name');
+   if(dataset&&name&&ts.isStringLiteralLike(dataset)&&dataset.text==='uploaded-file'&&ts.isStringLiteralLike(name))names.add(name.text);
+  }
+  ts.forEachChild(node,visit);
+ }
+ if(bindings.size)visit(file);
+ return [...names];
 }
 export async function compileCandidate(source, {signal, mode='light', executor=process.env.BUILD_EXECUTOR??containerEngine().engine}={}) {
   if(!['podman','docker','process'].includes(executor))throw new Error('Unknown build executor');
