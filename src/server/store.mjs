@@ -149,7 +149,7 @@ export class Store {
     if(active.length>=2 || active.some(t=>t.artefact===artefact)) throw new Fault(429,'An agent turn is already active for this Spark or your turn limit is reached');
     const parent=resumeOf?this.state.turns[resumeOf]:null,checkpoint=resumeOf?resumeCheckpoint(parent,{user,artefact,base:this.head(artefact),dataVersion:(this.state.experiments?.[artefact]??artefacts[artefact])?.dataVersion??0}):null;
     const turn={...(checkpoint?{checkpoint,resumeOf}:{}),id:randomUUID(),user,artefact,prompt,requestId,kind,...(inputHash?{inputHash}:{}),...(modelSelection?{model:modelSelection.model,modelPreferenceVersion:modelSelection.version}:{}),base:this.head(artefact),status:'running',events:[],started:Date.now()};
-    if(parent)parent.resumedBy=turn.id;this.state.turns[turn.id]=turn; this.state.operations[key]=turn.id; if(kind!=='manual')this.message(user,artefact,{role:'user',text:prompt,revision:turn.base});else this.flush(); return {turn,duplicate:false};
+    if(parent)parent.resumedBy=turn.id;this.state.turns[turn.id]=turn; this.state.operations[key]=turn.id; if(kind!=='manual')this.message(user,artefact,{role:'user',text:prompt,turnId:turn.id,revision:turn.base});else this.flush(); return {turn,duplicate:false};
   }
   save(user, artefact, input) {
     const { requestId, name, value, expectedVersion = 0, scope = 'personal' }=input;

@@ -3,10 +3,11 @@ import {mkdtemp,rm} from 'node:fs/promises';import {tmpdir} from 'node:os';impor
 import {Store} from '../src/server/store.mjs';import {resumeCheckpoint,publicTurn,sourceBuildBudget} from '../src/server/build-checkpoint.mjs';
 test('paused work survives file-store reload and resumes once without changing the preview',async()=>{
  const dir=await mkdtemp(join(tmpdir(),'build-pause-'));try{
- let s=new Store(dir);const {turn}=s.turn('full','calculator','Build a calculator','pause-request');turn.checkpoint={version:1,source:'pending source',originalPrompt:turn.prompt,dataVersion:0,dataSelection:null};await s.finishTurn(turn,'paused','time limit');
+ let s=new Store(dir);const {turn}=s.turn('full','calculator','Build a calculator','pause-request');turn.checkpoint={version:1,source:'pending source',originalPrompt:turn.prompt,dataVersion:0,dataSelection:null,uploadedSourceFiles:['source-file']};await s.finishTurn(turn,'paused','time limit');
  s=new Store(dir);const saved=await s.getTurn(turn.id);assert.equal(saved.status,'paused');assert.equal(await s.head('calculator'),null);assert.equal(saved.checkpoint.source,'pending source');assert.equal(publicTurn(saved).checkpoint,undefined);
  assert.throws(()=>s.turn('restricted','calculator','Resume the paused build','cross-user-request',{resumeOf:turn.id}),/unavailable/);
  const input={resumeOf:turn.id,expectedBase:null},resumed=s.turn('full','calculator','Resume the paused build','resume-request',input);assert.equal(resumed.turn.checkpoint.source,'pending source');assert.equal(resumed.turn.base,null);assert.equal((await s.getTurn(turn.id)).resumedBy,resumed.turn.id);
+ assert.deepEqual(resumed.turn.checkpoint.uploadedSourceFiles,['source-file']);
  assert.equal(s.turn('full','calculator','Resume the paused build','resume-request',input).duplicate,true);await s.cancel('full',resumed.turn.id);assert.throws(()=>s.turn('full','calculator','Resume the paused build','second-resume',{resumeOf:turn.id}),/already been resumed/);
  }finally{await rm(dir,{recursive:true,force:true})}
 });

@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {activitySequence} from '../src/client/activity-sequence.mjs';
+import {activitySequence,chatTimeline} from '../src/client/activity-sequence.mjs';
 import {VisibleProgress} from '../src/server/visible-progress.mjs';
 test('public activity order folds only the steps preceding each narrative update',()=>{
  const p=new VisibleProgress(async()=>{});
@@ -14,4 +14,21 @@ test('public activity order folds only the steps preceding each narrative update
 test('legacy saved activity keeps its steps together without inventing an interleaved order',()=>{
  const groups=activitySequence([{id:'m',text:'Update'}],[{id:'s',label:'Checked'}]);
  assert.deepEqual(groups.map(g=>[g.steps.map(s=>s.id),g.note?.id]),[[['s'],'m']]);
+});
+test('chat anchors legacy paused attempts to their prompts and keeps live activity with the latest request',()=>{
+ const messages=[
+  {id:'request',role:'user',text:'Build a dashboard'},
+  {id:'resume1',role:'user',text:'Resume the paused build'},
+  {id:'resume2',role:'user',text:'Resume the paused build',turnId:'third'}
+ ];
+ const turns=[
+  {id:'first',prompt:'Build a dashboard',status:'paused',progress:{}},
+  {id:'second',prompt:'Resume the paused build',status:'paused',progress:{}},
+  {id:'third',prompt:'Resume the paused build',status:'running'}
+ ];
+ const ids=(timeline)=>timeline.map(item=>item.message?.id??item.turn.id);
+ assert.deepEqual(ids(chatTimeline(messages,turns)),['request','first','resume1','second','resume2','third']);
+ const completed={id:'third:assistant',role:'assistant',turnId:'third'};
+ assert.deepEqual(ids(chatTimeline([...messages,completed],turns)),['request','first','resume1','second','resume2','third:assistant']);
+ assert.deepEqual(ids(chatTimeline(messages,[turns[1]])),['request','resume1','second','resume2']);
 });

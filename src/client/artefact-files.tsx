@@ -1,20 +1,35 @@
-import {ChartReview,datasetNameIssue,normalizeDatasetName,scaleOptions,shownValue,unitBadge} from './chart-review';
-import React,{useEffect,useId,useRef,useState} from 'react';
+import {ChartReview,datasetNameIssue,normalizeDatasetName,scaleOptions,shownValue,unitBadge,unitOption,unitOptions,type Measurement} from './chart-review';
+import React,{useEffect,useId,useLayoutEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {Paperclip} from 'lucide-react';
 
 type Upload={id:string;name:string;format:string;sections:{label:string;rows:number}[]};
-type Dataset={kind?:string;name:string;fileId:string;mode:'live'|'snapshot';version:number;region?:[number,number,number,number]|null;textRegion?:[number,number,number,number]|null;partitioned?:boolean;reviewSource?:boolean;spec:unknown};
-type Inventory={files:Upload[];datasets:Dataset[];chartDrafts?:{fileId:string;page:number;names:string[]}[]};
+type Dataset={flagged?:boolean;kind?:string;name:string;fileId?:string;fileIds?:string[];mode:'live'|'snapshot';version:number;region?:[number,number,number,number]|null;textRegion?:[number,number,number,number]|null;partitioned?:boolean;reviewSource?:boolean;spec:unknown};
+type ExtractionPlan={brief:string;target:string;version:number;fields:{id:string;label:string}[];sources:{fileId:string;subject:string}[];coverage:{fieldId:string;fileId:string;status:string;reason:string|null;searches:unknown[];captures:unknown[]}[]};
+type Inventory={extractionPlan?:ExtractionPlan|null;files:Upload[];datasets:Dataset[];chartDrafts?:{fileId:string;page:number;names:string[]}[]};
 type Api=(path:string,body?:unknown)=>Promise<any>;
 const empty:Inventory={files:[],datasets:[]};
 
 type SavedEntry=Parameters<typeof shownValue>[0]&{period:string;periodLabel?:string};
 type SavedSeries={id:string;label:string;entries:SavedEntry[]};
 type TableRow=Record<string,string|number|boolean|null>;
+type RecipeColumn={key:string;title?:string;type?:string;measurement?:Measurement};
 const displayValue=(value:TableRow[string]|undefined)=>value==null?'—':typeof value==='number'?value.toLocaleString(undefined,{maximumSignificantDigits:15}):String(value);
 
-function SavedDataTable({rows,series,columns}:{rows:TableRow[];series?:SavedSeries[];columns?:string[]}){
+function ExtractionWarnings({warnings}:{warnings?:unknown[]}){
+ return <>{warnings?.map((warning,index)=>{
+  if(typeof warning==='string')return <p key={index}>{warning}</p>;
+  if(!warning||typeof warning!=='object'||!('issue' in warning)||typeof warning.issue!=='string')return null;
+  const location=[
+   'row' in warning&&typeof warning.row==='number'?'Row '+warning.row:'',
+   'column' in warning&&typeof warning.column==='number'?'Column '+warning.column:''
+  ].filter(Boolean).join(', ');
+  return <p key={index}>{location&&<strong>{location} · </strong>}{warning.issue}</p>;
+ })}</>;
+}
+
+function SavedDataTable({rows,series,columns,previewColumns,editHeader}:{rows:TableRow[];series?:SavedSeries[];
+ columns?:RecipeColumn[];previewColumns?:RecipeColumn[];editHeader?:(column:RecipeColumn,index:number)=>React.ReactNode}){
  const periods=new Map(series?.flatMap(row=>row.entries.map(entry=>[entry.period,entry.periodLabel??entry.period] as const)));
  return <div className="dataset-table-scroll" tabIndex={0} role="region" aria-label="Dataset table">
   {series?<table className="dataset-table"><thead><tr><th scope="col">Series</th><th scope="col">Unit / scale</th>
@@ -36,10 +51,219 @@ function SavedDataTable({rows,series,columns}:{rows:TableRow[];series?:SavedSeri
     </tr>;
    })}
   </tbody></table>:<table className="dataset-table"><thead><tr>
-   {columns?.map(column=><th scope="col" key={column}>{column}</th>)}</tr></thead><tbody>
-   {rows.map((row,index)=><tr key={index}>{columns?.map(column=><td key={column}>{displayValue(row[column])}</td>)}</tr>)}
+   {columns?.map((column,index)=><th scope="col" key={column.key}>{editHeader?editHeader(column,index):<>{column.title?.trim()||column.key}
+    {column.measurement&&<small> {column.measurement.unit==='number'&&column.measurement.sourceUnit?column.measurement.sourceUnit:unitBadge(column.measurement)}{column.measurement.scale!==1&&' '+scaleOptions.find(([scale])=>scale===column.measurement?.scale)?.[1]}</small>}</>}
+   </th>)}</tr></thead><tbody>
+   {rows.map((row,index)=><tr key={index}>{columns?.map(column=>{
+    const value=row[column.key];
+    const measurement=previewColumns?previewColumns.find(item=>item.key===column.key)?.measurement:column.measurement;
+    return <td key={column.key}>{displayValue(typeof value==='number'&&measurement?shownValue({value,measurement}):value)}</td>;
+   })}</tr>)}
   </tbody></table>}
  </div>;
+}
+
+type ComposeInput={dataset:string;fields?:Record<string,string>;constants?:Record<string,TableRow[string]>};
+type CombinedSpec={columns:{key:string}[];keyFields:string[];inputs:ComposeInput[]};
+type Reading={id:string;value:TableRow[string];reported?:TableRow[string];label?:string;dataset:string;
+ measurement?:{unit:string;currency?:string;scale:number;sourceUnit?:string};source:{fileId:string;section:number;row:number;column?:number;page?:number;region?:number[];label:string}};
+type CombinedCell={accepted:string|null;conflict:boolean;decision?:{user:string;at:string};readings:Reading[]};
+type CombinedRow={id:string;cells:Record<string,CombinedCell>};
+type CombinedPage={version:number;columns:{key:string}[];rows:CombinedRow[];totalRows:number;nextOffset:number|null};
+
+type SourceGrid={rows:{row:number;cells:TableRow[string][]}[];totalRows:number;nextRow:number|null};
+const sourcePageSize=100;
+function readingUnit(reading:Reading){
+ const measurement=reading.measurement;
+ return measurement?.currency||(measurement?.unit==='number'?measurement.sourceUnit:measurement?.unit)||'—';
+}
+function CombinedReview({artefact,dataset,files,api,disabled,onClose,onExtend}:{artefact:string;dataset:Dataset;files:Upload[];api:Api;disabled:boolean;onClose:()=>void;onExtend:()=>void}){
+ const [page,setPage]=useState<CombinedPage|null>(null),[offset,setOffset]=useState(0);
+ const [filter,setFilter]=useState(''),[conflicts,setConflicts]=useState(false),[refresh,setRefresh]=useState(0);
+ const [selected,setSelected]=useState<{row:string;field:string;reading:string}|null>(null);
+ const [showRowSources,setShowRowSources]=useState<string|null>(null);
+ const [source,setSource]=useState<{png?:string;text?:string;boxes?:number[][];grid?:SourceGrid}|null>(null);
+ const [sourcePage,setSourcePage]=useState<{reading:string;start:number}|null>(null);
+ const [size,setSize]=useState<[number,number]>([1,1]),[error,setError]=useState(''),[busy,setBusy]=useState(false);
+ const viewport=useRef<HTMLDivElement>(null);
+ const cell=page?.rows.find(row=>row.id===selected?.row)?.cells[selected?.field??''];
+ const reading=cell?.readings.find(item=>item.id===selected?.reading);
+ const file=files.find(item=>item.id===reading?.source.fileId);
+ const sourceStart=sourcePage&&sourcePage.reading===reading?.id?sourcePage.start:
+  Math.floor(Math.max(0,(reading?.source.row??1)-1)/sourcePageSize)*sourcePageSize+1;
+ const visibleFields=page?.columns.filter(({key})=>!['method','quality'].includes(key))??[];
+ const spec=dataset.spec as CombinedSpec;
+ const matchingFields=spec.keyFields;
+ const pivot=matchingFields.length===2&&matchingFields.includes('series')&&matchingFields.includes('category')&&
+  spec.columns.filter(({key})=>!['method','quality'].includes(key)).every(({key})=>['series','category','value'].includes(key))&&
+  spec.columns.some(({key})=>key==='value');
+ const bySeries=new Map<TableRow[string],Map<TableRow[string],CombinedRow>>(),periods=new Set<TableRow[string]>();
+ if(pivot)for(const row of page?.rows??[]){
+  const series=row.cells.series?.readings[0]?.value,period=row.cells.category?.readings[0]?.value;
+  if(series==null||period==null)continue;
+  const entries=bySeries.get(series)??new Map<TableRow[string],CombinedRow>();
+  entries.set(period,row);bySeries.set(series,entries);periods.add(period);
+ }
+ const periodHeaders=[...periods].sort((a,b)=>String(a).localeCompare(String(b),undefined,{numeric:true}));
+ const legacyGrouped=visibleFields.some(({key})=>key==='category')&&!matchingFields.includes('category')&&
+  page?.rows.some(row=>row.cells.category?.conflict);
+ const sourceWidth=Math.max(0,...(source?.grid?.rows.map(row=>row.cells.length)??[]));
+ useEffect(()=>{
+  let active=true;
+  void api('/api/file-datasets/review-combined',{artefact,name:dataset.name,offset,limit:pivot?100:15,conflicts,...(filter?{fileId:filter}:{})})
+   .then(result=>{if(active)setPage(result)},error=>{if(active)setError(error.message)});
+  return ()=>{active=false};
+ },[artefact,dataset.name,offset,filter,conflicts,refresh,pivot]);
+ useEffect(()=>{
+  let active=true;
+  setSource(null);setSize([1,1]);
+  if(!reading||!file)return;
+  const {fileId,section,row,region,column}=reading.source;
+  const pdfPage=reading.source.page??Number(file.sections[section-1]?.label.replace(/^Page /,''));
+  const task=file.format==='pdf'&&Number.isInteger(pdfPage)
+   ?Promise.all([api('/api/file-chart-page',{artefact,fileId,page:pdfPage}),
+      region?Promise.resolve(null):api('/api/file-chart-layout',{artefact,fileId,page:pdfPage}).catch(()=>null)])
+     .then(([image,layout])=>{
+      const cells:{box:number[];column:number}[]=layout?.rows.find((item:{row:number})=>item.row===row)?.cells??[];
+      const exact=cells.find(cell=>cell.column===Number(column)-1);
+      return {png:image.png,boxes:region?[region]:exact?[exact.box]:cells.map(cell=>cell.box)};
+     })
+   :['csv','xls','xlsx'].includes(file.format)
+    ?api('/api/artefact-file-read',{artefact,fileId,section,startRow:sourceStart,limit:sourcePageSize}).then(grid=>({grid}))
+    :api('/api/artefact-file-read',{artefact,fileId,section,row}).then(result=>({text:result.text}));
+  void task.then(result=>{if(active)setSource(result)},error=>{if(active)setError(error.message)});
+  return ()=>{active=false};
+ },[artefact,reading?.id,file?.id,sourceStart]);
+ useEffect(()=>{
+  const pane=viewport.current;
+  if(!pane||!source)return;
+  const highlight=pane.querySelector(source.grid?'[data-source-selected]':'.chart-cell-highlight');
+  if(source.grid||size[0]>1){
+   if(highlight)pane.scrollTop+=highlight.getBoundingClientRect().top-pane.getBoundingClientRect().top-30;
+   else pane.scrollTop=0;
+  }
+ },[source,size]);
+ async function accept(item:Reading){
+  if(!selected||!page)return;
+  setBusy(true);setError('');
+  try{
+   await api('/api/file-datasets/review-combined',{artefact,name:dataset.name,rowId:selected.row,field:selected.field,readingId:item.id,expectedVersion:page.version});
+   setRefresh(value=>value+1);
+  }catch(error){setError((error as Error).message)}
+  finally{setBusy(false)}
+ }
+ function openReading(location:{row:string;field:string;reading:string}){
+  setSourcePage(null);setSelected(location);
+ }
+ function changeFilter(){setOffset(0);setSelected(null);setShowRowSources(null);setError('')}
+ function renderValue(row:CombinedRow,key:string){
+  const value=row.cells[key],accepted=value?.readings.find(item=>item.id===value.accepted);
+  const preferred=(filter?value?.readings.find(item=>item.source.fileId===filter):undefined)??accepted??value?.readings[0];
+  const sourceCount=new Set(value?.readings.map(item=>item.source.fileId)).size;
+  const unsettled=value?.conflict&&!value.decision;
+  const choices=unsettled?[...new Map(value.readings.map(item=>[JSON.stringify([item.value,readingUnit(item)]),item])).values()]:[];
+  return unsettled?<div className="combined-conflict">
+   <small>Choose a reading</small>
+   {choices.map(item=><button type="button" key={item.id} aria-pressed={selected?.reading===item.id}
+    aria-label={'Compare '+displayValue(item.value)+' for '+key}
+    onClick={()=>openReading({row:row.id,field:key,reading:item.id})}>
+    {displayValue(item.value)} {readingUnit(item)==='—'?'':readingUnit(item)}
+   </button>)}
+  </div>:preferred?<button type="button" className="combined-cell"
+   aria-pressed={selected?.row===row.id&&selected?.field===key}
+   onClick={()=>{setError('');openReading({row:row.id,field:key,reading:preferred.id})}}>
+   {displayValue((accepted??preferred).value)}
+   {sourceCount>1&&<small>{sourceCount} sources</small>}
+  </button>:'—';
+ }
+ return <section className="combined-review" aria-label="Review combined dataset">
+  <header className="artefact-files-header"><div className="artefact-file-actions"><button type="button" onClick={onClose}>← Datasets</button>
+   <h2>{dataset.name}</h2><button type="button" disabled={disabled} onClick={onExtend}>Edit merge</button></div></header>
+  {error&&<p role="alert">{error}</p>}
+  <div className="combined-review-columns">
+   <section className="combined-source" aria-label="Value source">
+    {reading&&file?<><header><strong>{file.name}</strong><small>{reading.source.label} · Row {reading.source.row}</small></header>
+     {source?.grid&&<div className="artefact-file-actions combined-source-pagination" aria-label="Source pagination">
+      <button type="button" disabled={sourceStart===1} onClick={()=>setSourcePage({reading:reading.id,start:Math.max(1,sourceStart-sourcePageSize)})}>Previous source rows</button>
+      <small>{source.grid.rows[0]?.row??0}–{source.grid.rows.at(-1)?.row??0} of {source.grid.totalRows}</small>
+      <button type="button" disabled={source.grid.nextRow===null} onClick={()=>setSourcePage({reading:reading.id,start:source.grid?.nextRow??1})}>Next source rows</button>
+     </div>}
+     <div ref={viewport} className="combined-source-document">
+      {source?.png?<div className="chart-review-page">
+       <img alt={file.name+' '+reading.source.label} src={'data:image/png;base64,'+source.png} onLoad={event=>setSize([event.currentTarget.naturalWidth,event.currentTarget.naturalHeight])}/>
+       {size[0]>1&&source.boxes?.map(([x,y,w,h],index)=><span key={index} className="chart-cell-highlight" aria-hidden="true"
+        style={{left:x/size[0]*100+'%',top:y/size[1]*100+'%',width:w/size[0]*100+'%',height:h/size[1]*100+'%'}}/>)}
+      </div>:source?.grid?<table className="dataset-table combined-source-grid" aria-label="Source rows">
+       <thead><tr><th scope="col">Row</th>{Array.from({length:sourceWidth},(_,index)=><th scope="col" key={index}>Column {index+1}</th>)}</tr></thead>
+       <tbody>{source.grid.rows.map(row=>{
+        const matched=row.row===reading.source.row;
+        return <tr key={row.row} data-source-selected={matched||undefined}><th scope="row">{row.row}</th>
+         {Array.from({length:sourceWidth},(_,index)=><td key={index}
+          data-source-cell={matched&&reading.source.column===index+1||undefined}>{displayValue(row.cells[index])}</td>)}
+        </tr>;
+       })}</tbody>
+      </table>:source?.text?<pre>{source.text}</pre>:<p>Loading source…</p>}
+     </div>
+    </>:<p>Select a value to open its source.</p>}
+   </section>
+   <section className="combined-values" aria-label="Combined values">
+    <h3>Merged dataset</h3>
+    {legacyGrouped&&<p role="status">Several years were grouped into one row. Edit the merge and include category in the matching fields.</p>}
+    <p className="combined-review-help">Select a value to see its source. Choose a highlighted reading to compare or accept it.</p>
+    <div className="artefact-file-actions">
+     <label>Source file <select value={filter} onChange={event=>{changeFilter();setFilter(event.target.value)}}>
+      <option value="">All sources</option>{files.filter(file=>dataset.fileIds?.includes(file.id)).map(file=><option key={file.id} value={file.id}>{file.name}</option>)}
+     </select></label>
+     <label><span><input type="checkbox" checked={conflicts} onChange={event=>{changeFilter();setConflicts(event.target.checked)}}/> Needs review</span></label>
+    </div>
+    {page&&<><div className="dataset-table-scroll">
+     {pivot?<table className="dataset-table combined-pivot" aria-label="Merged series by period">
+      <thead><tr><th scope="col">Series</th>{periodHeaders.map(period=><th scope="col" key={JSON.stringify(period)}>{String(period)}</th>)}</tr></thead>
+      <tbody>{[...bySeries].map(([series,entries])=><tr key={JSON.stringify(series)}><th scope="row">{String(series)}</th>
+       {periodHeaders.map(period=>{
+        const row=entries.get(period);
+        return <td key={JSON.stringify(period)}>{row?renderValue(row,'value'):'—'}</td>;
+       })}
+      </tr>)}</tbody>
+     </table>:<table className="dataset-table"><thead><tr><th scope="col">Sources</th>{visibleFields.map(({key})=><th scope="col" key={key}>{key==='category'?'Period':key}</th>)}</tr></thead>
+      <tbody>{page.rows.map(row=><tr key={row.id}><td><button type="button" aria-label="Show row sources"
+       aria-expanded={showRowSources===row.id} onClick={()=>setShowRowSources(current=>current===row.id?null:row.id)}>
+       {new Set(Object.values(row.cells).flatMap(cell=>cell.readings.map(item=>item.source.fileId))).size} files
+      </button></td>{visibleFields.map(({key})=>{
+       return <td key={key}>{renderValue(row,key)}</td>;
+      })}</tr>)}</tbody>
+     </table>}
+    </div>
+    {!page.rows.length&&<p>No matching rows.</p>}
+    {(offset>0||page.nextOffset!==null)&&<div className="artefact-file-actions">
+     <button type="button" disabled={!offset} onClick={()=>{setSelected(null);setOffset(0)}}>First rows</button>
+     <button type="button" disabled={page.nextOffset===null} onClick={()=>{setSelected(null);setOffset(page.nextOffset??0)}}>Next rows</button>
+    </div>}</>}
+    {showRowSources&&<div className="combined-readings" aria-label="Sources for this row">
+     {[...new Map(Object.entries(page?.rows.find(row=>row.id===showRowSources)?.cells??{}).flatMap(([field,cell])=>
+      cell.readings.map(item=>[item.source.fileId,{field,item}] as const))).values()].map(({field,item})=>
+      <button type="button" key={item.source.fileId} onClick={()=>openReading({row:showRowSources,field,reading:item.id})}>
+       {files.find(file=>file.id===item.source.fileId)?.name??item.dataset}
+      </button>)}
+    </div>}
+    {cell&&selected&&<section className="combined-readings" aria-label="Source readings">
+     <h3>{selected.field} readings</h3>
+     <div className="dataset-table-scroll"><table className="dataset-table" aria-label="Compare source readings">
+      <thead><tr><th scope="col">Value</th><th scope="col">Unit</th><th scope="col">Reported</th><th scope="col">Source</th><th scope="col">Decision</th></tr></thead>
+      <tbody>{cell.readings.map(item=><tr key={item.id} data-source-selected={item.id===reading?.id||undefined}>
+       <td>{displayValue(item.value)}</td><td>{readingUnit(item)}</td><td>{displayValue(item.reported)}</td>
+       <td><button type="button" aria-pressed={item.id===reading?.id} onClick={()=>openReading({...selected,reading:item.id})}>
+        {files.find(file=>file.id===item.source.fileId)?.name??item.dataset}
+       </button>{item.label&&<small className="combined-source-label">{item.label}</small>}</td>
+       <td>{item.id===cell.accepted?<small>Accepted</small>:cell.conflict&&<button type="button"
+        disabled={disabled||busy} aria-label={'Accept '+displayValue(item.value)+' from '+(files.find(file=>file.id===item.source.fileId)?.name??item.dataset)}
+        onClick={()=>void accept(item)}>Accept</button>}</td>
+      </tr>)}</tbody>
+     </table></div>
+    </section>}
+   </section>
+  </div>
+ </section>;
 }
 
 function encoded(file:File):Promise<string>{
@@ -51,20 +275,214 @@ function encoded(file:File):Promise<string>{
  });
 }
 
+type PdfRegion=[number,number,number,number];
+type PdfCandidate={page:number;kind:'table'|'figure'|'text-hit'|'text-block';region?:PdfRegion;captureRegion?:PdfRegion;caption?:string;footnotes?:string[];score?:number;signal?:string;labels?:string[];text?:string};
+type CandidateAssessment={status:string;reason?:string;numericValues?:number;missingValues?:number;series?:string[];periods?:string[]};
+
+function PdfFileViewer({artefact,file,section,onSection,api}:{artefact:string;file:Upload;section:number;onSection:(section:number)=>void;api:Api}){
+ const page=Number(file.sections[section-1]?.label.match(/^Page (\d+)$/)?.[1]);
+ const request=useRef(0);
+ const [image,setImage]=useState<{page:number;png:string}|null>(null);
+ const [size,setSize]=useState<[number,number]|null>(null);
+ const [viewport,setViewport]=useState<[number,number]>([0,0]);
+ const [zoom,setZoom]=useState(1);
+ const [dragging,setDragging]=useState(false);
+ const viewportRef=useRef<HTMLDivElement>(null),surfaceRef=useRef<HTMLDivElement>(null);
+ const drag=useRef<{id:number;x:number;y:number;left:number;top:number}|null>(null);
+ const zoomAnchor=useRef<{x:number;y:number;clientX:number;clientY:number}|null>(null);
+ const fit=size&&viewport[0]&&viewport[1]?Math.min(viewport[0]/size[0],viewport[1]/size[1]):0;
+ const [query,setQuery]=useState('');
+ const [search,setSearch]=useState<{phrase:string;next:number|null;inspected:number;total:number}|null>(null);
+ const [results,setResults]=useState<PdfCandidate[]|null>(null);
+ const [index,setIndex]=useState(0);
+ const [assessment,setAssessment]=useState<CandidateAssessment|null>(null);
+ const [busy,setBusy]=useState('');
+ const [error,setError]=useState('');
+ const candidate=results?.[index];
+ const pageRegions=(results??[]).flatMap((result,position)=>
+  result.page===page&&result.region?[{region:result.region,position,kind:result.kind}]:[]);
+ useEffect(()=>{
+  if(!results||candidate?.page===page)return;
+  const next=results.findIndex(result=>result.page===page);
+  if(next!==-1){setIndex(next);setAssessment(null)}
+ },[page,results,candidate?.page]);
+ const pageReady=image?.page===page;
+ useEffect(()=>{
+  let active=true;
+  if(Number.isInteger(page))void api('/api/file-chart-page',{artefact,fileId:file.id,page}).then(
+   result=>{if(active){setSize(null);setImage({page,png:result.png})}},
+   failure=>{if(active)setError(failure.message)});
+  return ()=>{active=false};
+ },[artefact,file.id,page]);
+ useLayoutEffect(()=>{
+  const node=viewportRef.current;
+  if(!node)return;
+  const measure=()=>setViewport([node.clientWidth,node.clientHeight]);
+  const observer=new ResizeObserver(measure);
+  observer.observe(node);measure();
+  return ()=>observer.disconnect();
+ },[]);
+ function changeZoom(next:number,point?:{x:number;y:number}){
+  const level=Math.max(1,Math.min(5,next)),pane=viewportRef.current,surface=surfaceRef.current;
+  if(level===zoom||!pane||!surface)return;
+  const bounds=pane.getBoundingClientRect(),imageBounds=surface.getBoundingClientRect();
+  const clientX=point?.x??bounds.left+pane.clientWidth/2,clientY=point?.y??bounds.top+pane.clientHeight/2;
+  if(imageBounds.width&&imageBounds.height)zoomAnchor.current={
+   x:(clientX-imageBounds.left)/imageBounds.width,y:(clientY-imageBounds.top)/imageBounds.height,clientX,clientY};
+  setZoom(level);
+ }
+ useLayoutEffect(()=>{
+  const anchor=zoomAnchor.current,pane=viewportRef.current,surface=surfaceRef.current;
+  zoomAnchor.current=null;
+  if(!anchor||!pane||!surface)return;
+  const bounds=surface.getBoundingClientRect();
+  pane.scrollLeft+=bounds.left+anchor.x*bounds.width-anchor.clientX;
+  pane.scrollTop+=bounds.top+anchor.y*bounds.height-anchor.clientY;
+ },[zoom]);
+ useEffect(()=>{
+  const node=viewportRef.current;
+  if(!node)return;
+  const wheel=(event:WheelEvent)=>{
+   if(!event.ctrlKey&&!event.metaKey)return;
+   event.preventDefault();
+   changeZoom(zoom*Math.exp(-event.deltaY/160),{x:event.clientX,y:event.clientY});
+  };
+  node.addEventListener('wheel',wheel,{passive:false});
+  return ()=>node.removeEventListener('wheel',wheel);
+ },[zoom]);
+ function stopPan(event:React.PointerEvent){
+  if(drag.current?.id!==event.pointerId)return;
+  drag.current=null;setDragging(false);
+ }
+ useEffect(()=>()=>{request.current++},[]);
+ function choose(next:PdfCandidate[],at:number){
+  setIndex(at);setAssessment(null);
+  const target=next[at]?.page;
+  if(target===undefined)return;
+  const match=file.sections.findIndex(item=>item.label==='Page '+target);
+  if(match!==-1)onSection(match+1);
+ }
+ async function run(label:string,action:(token:number)=>Promise<void>){
+  const token=++request.current;
+  setBusy(label);setError('');
+  try{await action(token)}
+  catch(failure){if(request.current===token)setError((failure as Error).message)}
+  finally{if(request.current===token)setBusy('')}
+ }
+ async function detect(token:number,imagesOnly=false){
+  setSearch(null);setResults(null);setAssessment(null);
+  const result=await api('/api/file-pdf-regions',{artefact,fileId:file.id,page,imagesOnly});
+  if(request.current!==token)return;
+  setResults(result.candidates);choose(result.candidates,0);
+ }
+ async function find(token:number,phrase:string,offset=0){
+  setAssessment(null);
+  const result=await api('/api/file-pdf-candidates',{artefact,fileId:file.id,query:phrase,pageOffset:offset,limit:180});
+  if(request.current!==token)return;
+  const previous=offset?results??[]:[];
+  const combined=[...previous,...result.candidates];
+  setSearch({phrase,next:result.nextPageOffset,inspected:offset+result.pagesInspected,total:result.matchingPages});
+  setResults(combined);
+  choose(combined,result.candidates.length?previous.length:Math.max(0,previous.length-1));
+  if(result.warnings?.length)setError('Layout unavailable on '+result.warnings.map((warning:{page:number})=>'page '+warning.page).join(', ')+'.');
+ }
+ return <div className="pdf-file-viewer">
+  <div className="artefact-file-actions">
+   <button type="button" disabled={!!busy||!pageReady} onClick={()=>void run('Detecting regions…',detect)}>Detect regions</button>
+   <button type="button" disabled={!!busy||!pageReady} onClick={()=>void run('Finding image regions…',token=>detect(token,true))}>Show image regions</button>
+   <form className="pdf-candidate-search" onSubmit={event=>{event.preventDefault();if(query.trim()&&!busy&&pageReady)void run('Searching candidates…',token=>find(token,query.trim()))}}>
+    <input aria-label="Find PDF candidates" placeholder="Find tables or figures" value={query} maxLength={160} onChange={event=>setQuery(event.target.value)}/>
+    <button type="submit" disabled={!!busy||!pageReady||!query.trim()}>Search</button>
+   </form>
+  </div>
+  {search&&<small>{search.inspected} of {search.total} matching pages inspected</small>}
+  {results&&<div className="artefact-file-actions">
+   {candidate?<><button type="button" disabled={!!busy||index===0} onClick={()=>choose(results,index-1)}>Previous candidate</button>
+    <span aria-live="polite">{index+1} of {results.length} · Page {candidate.page}</span>
+    <button type="button" disabled={!!busy||index===results.length-1} onClick={()=>choose(results,index+1)}>Next candidate</button></>:<span>No candidates found</span>}
+   {search?.next!=null&&<button type="button" disabled={!!busy} onClick={()=>void run('Searching candidates…',token=>find(token,search.phrase,search.next!))}>Scan more pages</button>}
+  </div>}
+  {candidate&&<div className="pdf-candidate-detail">
+   <div className="artefact-file-actions">
+    <strong>{candidate.kind==='text-hit'?'Text match':candidate.kind==='text-block'?'Text section':candidate.kind==='table'?'Table candidate':'Figure candidate'}</strong>
+    {candidate.signal&&<small>{candidate.signal.replaceAll('-',' ')}</small>}
+    {candidate.score!==undefined&&<small title="Relative search ranking, not a confidence percentage">Search score {candidate.score}</small>}
+    {candidate.kind!=='text-block'&&<button type="button" disabled={!!busy||!pageReady||!candidate.region} onClick={()=>void run('Scoring candidate…',async token=>{
+     const result=await api('/api/file-pdf-capture',{artefact,fileId:file.id,page:candidate.page,region:candidate.captureRegion??candidate.region});
+     if(request.current===token)setAssessment(result.assessment);
+    })}>Score candidate</button>}
+   </div>
+   {candidate.caption&&<p><strong>{candidate.caption}</strong></p>}
+   {!!candidate.footnotes?.length&&<details><summary>Table footnotes</summary><ul>{candidate.footnotes.map((note,index)=><li key={index}>{note}</li>)}</ul></details>}
+   {candidate.kind==='text-block'?<>
+    {!!candidate.labels?.length&&<p>{candidate.labels.join(' · ')}</p>}
+    {candidate.text&&<details><summary>Read section text</summary><p>{candidate.text}</p></details>}
+   </>:(candidate.text||!!candidate.labels?.length)&&<small>{candidate.text??candidate.labels?.join(' · ')}</small>}
+   {assessment&&<div role="status">
+    {assessment.status==='readable'?<><strong>Readable as a text table</strong><p>{assessment.numericValues} numeric values · {assessment.missingValues} missing</p>
+     <small>{[assessment.series?.join(', '),assessment.periods?.join(', ')].filter(Boolean).join(' · ')}</small></>:
+     <p>{assessment.reason&&assessment.reason!=='no_readable_table'?assessment.reason:'No readable text table in this region.'}</p>}
+   </div>}
+  </div>}
+  {busy&&<p role="status">{busy}</p>}
+  {error&&<p role="alert">{error}</p>}
+  <div className="artefact-file-actions pdf-view-controls" aria-label="PDF zoom controls">
+   <button type="button" aria-label="Zoom out" disabled={!pageReady||zoom<=1} onClick={()=>changeZoom(zoom/1.3)}>−</button>
+   <button type="button" disabled={!pageReady||zoom===1} onClick={()=>changeZoom(1)} title="Reset to fit height">Fit height</button>
+   <button type="button" aria-label="Zoom in" disabled={!pageReady||zoom>=5} onClick={()=>changeZoom(zoom*1.3)}>+</button>
+   {zoom>1&&<small>{Math.round(zoom*100)}% of fit</small>}
+  </div>
+  <div ref={viewportRef} className={'pdf-file-viewport'+(dragging?' is-panning':zoom>1?' can-pan':'')}
+   tabIndex={0} role="region" aria-label="PDF page viewer"
+   onPointerDown={event=>{
+    if(zoom<=1||event.pointerType==='touch'||event.button!==0||(event.target as HTMLElement).closest('button'))return;
+    const pane=event.currentTarget;
+    drag.current={id:event.pointerId,x:event.clientX,y:event.clientY,left:pane.scrollLeft,top:pane.scrollTop};
+    pane.setPointerCapture(event.pointerId);setDragging(true);event.preventDefault();
+   }} onPointerMove={event=>{
+    const start=drag.current;
+    if(start?.id!==event.pointerId)return;
+    event.currentTarget.scrollLeft=start.left+start.x-event.clientX;
+    event.currentTarget.scrollTop=start.top+start.y-event.clientY;
+   }} onPointerUp={stopPan} onPointerCancel={stopPan} onLostPointerCapture={stopPan}>
+   {pageReady&&image&&<div ref={surfaceRef} className="pdf-file-page"
+    style={size&&fit?{width:size[0]*fit*zoom,height:size[1]*fit*zoom}:{width:0,height:0}}>
+    <img className="file-source-image" alt={'PDF page '+page} src={'data:image/png;base64,'+image.png} draggable={false}
+     onLoad={event=>setSize([event.currentTarget.naturalWidth,event.currentTarget.naturalHeight])}/>
+    {size&&results&&pageRegions.map(({region,position,kind})=><div key={position}
+     className={'pdf-candidate-overlay'+(position===index?' is-selected':'')} style={{
+      left:100*region[0]/size[0]+'%',top:100*region[1]/size[1]+'%',
+      width:100*region[2]/size[0]+'%',height:100*region[3]/size[1]+'%'
+     }}>
+     <button type="button" className="pdf-candidate-marker" disabled={!!busy}
+      aria-label={`Select candidate ${position+1}, ${kind==='text-hit'?'text match':kind}`}
+      aria-pressed={position===index} onClick={()=>choose(results,position)}>{position+1}</button>
+    </div>)}
+   </div>}
+  </div>
+ </div>;
+}
+
 export function ArtefactFilePanel({artefact,api,disabled,pane,paneMode,onFiles,onBusy}:{artefact:string;api:Api;disabled:boolean;pane:HTMLDivElement|null;paneMode:'dataset'|'files';onFiles:()=>void;onBusy:(busy:boolean)=>void}){
  const picker=useRef<HTMLInputElement>(null);
  const toolbar=useRef<HTMLDivElement>(null);
  const uploadCurrent=useRef<(files:File[])=>Promise<void>>(async()=>{});
  const mounted=useRef(true);
  const inFlight=useRef(false);
- const gridRequest=useRef(0);
+ const gridRequest=useRef(0),recipeRequest=useRef(0);
  const savedRequest=useRef(0);
  const [inventory,setInventory]=useState<Inventory>(empty);
+ const [showFlagged,setShowFlagged]=useState(false);
+ const visibleDatasets=inventory.datasets.filter(dataset=>showFlagged||!dataset.flagged);
+ const flaggedCount=inventory.datasets.length-inventory.datasets.filter(dataset=>!dataset.flagged).length;
  const [pending,setPending]=useState(false);
  const [removeConfirm,setRemoveConfirm]=useState<string|null>(null);
  const [removeFileConfirm,setRemoveFileConfirm]=useState<string|null>(null);
  const [viewFile,setViewFile]=useState<Upload|null>(null);
- const [sourceImage,setSourceImage]=useState('');
+ const [combined,setCombined]=useState<Dataset|null>(null);
+ const [composeBase,setComposeBase]=useState<Dataset|null>(null);
+ const [composing,setComposing]=useState(false);
+ const [composeName,setComposeName]=useState(''),[composeSources,setComposeSources]=useState<string[]>([]),[composeKeys,setComposeKeys]=useState<string[]>([]);
  const [chartDataset,setChartDataset]=useState<Dataset|null>(null);
  const [error,setError]=useState('');
  const [notice,setNotice]=useState('');
@@ -73,6 +491,7 @@ export function ArtefactFilePanel({artefact,api,disabled,pane,paneMode,onFiles,o
  const nameIssueId=useId();
  const [mode,setMode]=useState<'live'|'snapshot'>('live');
  const [recipe,setRecipe]=useState('');
+ const [detecting,setDetecting]=useState(false);
  const [preview,setPreview]=useState<any>(null);
  const [chartFile,setChartFile]=useState<Upload|null>(null);
  const [openChartDraft,setOpenChartDraft]=useState(false);
@@ -161,22 +580,25 @@ export function ArtefactFilePanel({artefact,api,disabled,pane,paneMode,onFiles,o
   };
  },[disabled,pane]);
  useEffect(()=>{
-  if(!pane||paneMode==='files'){setChartFile(null);setChartDataset(null);setEditing(false);setRemoveConfirm(null)}
+  if(!pane||paneMode==='files'){setCombined(null);setComposing(false);setChartFile(null);setChartDataset(null);setEditing(false);setRemoveConfirm(null)}
   if(!pane||paneMode==='dataset'){setViewFile(null);setRemoveFileConfirm(null)}
  },[pane,paneMode]);
  useEffect(()=>{
-  if(!viewFile)return;
-  let active=true;
-  setSourceImage('');
-  if(viewFile.format!=='pdf'&&viewFile.sections.length)void inspect();
-  if(viewFile.format==='pdf'){
-   const page=Number(viewFile.sections[section-1]?.label.match(/^Page (\d+)$/)?.[1]);
-   if(Number.isInteger(page))void api('/api/file-chart-page',{artefact,fileId:viewFile.id,page})
-    .then(result=>{if(active)setSourceImage(result.png)},error=>{if(active)setError(error.message)});
-  }
-  return ()=>{active=false};
+  if(viewFile&&viewFile.format!=='pdf'&&viewFile.sections.length)void inspect();
  },[artefact,viewFile,section]);
- function selectFile(id:string){
+ function detectRecipe(file:Upload|undefined,section:number){
+  const request=++recipeRequest.current;
+  const rows=file?.sections[section-1]?.rows;
+  setDetecting(false);setPreview(null);
+  setRecipe(rows?JSON.stringify({section,startRow:1,endRow:rows,columns:[{key:'value',column:1,type:'text'}]},null,2):'');
+  if(!rows||!file||!['csv','xls','xlsx'].includes(file.format))return;
+  setDetecting(true);setError('');
+  void api('/api/file-datasets/suggest',{artefact,fileId:file.id,section})
+   .then(result=>{if(mounted.current&&recipeRequest.current===request)setRecipe(JSON.stringify(result,null,2))},
+    error=>{if(mounted.current&&recipeRequest.current===request)setError(error.message)})
+   .finally(()=>{if(mounted.current&&recipeRequest.current===request)setDetecting(false)});
+ }
+ function selectFile(id:string,detect=false){
   gridRequest.current++;
   savedRequest.current++;
   setSaved(null);
@@ -184,16 +606,42 @@ export function ArtefactFilePanel({artefact,api,disabled,pane,paneMode,onFiles,o
   setSection(1);
   setGrid(null);
   const file=inventory.files.find(item=>item.id===id);
-  setRecipe(file?JSON.stringify({section:1,startRow:1,endRow:file.sections[0]?.rows??1,columns:[{key:'value',column:1,type:'text'}]},null,2):'');
-  setPreview(null);
+  if(detect)detectRecipe(file,1);
+  else{recipeRequest.current++;setDetecting(false);setRecipe('');setPreview(null)}
  }
 
  function newDataset(id:string){
-  selectFile(id);
+  selectFile(id,true);
   setName('');
   setSelectedRecipe(null);
   setMode('live');
   setEditing(true);
+ }
+
+ function startComposition(dataset:Dataset|null){
+  setCombined(null);setComposing(true);setComposeBase(dataset);setError('');
+  const spec=dataset?.spec as CombinedSpec|undefined;
+  setComposeName(dataset?.name??'');setComposeSources(spec?.inputs.map(input=>input.dataset)??[]);setComposeKeys(spec?.keyFields??[]);
+ }
+ const selectedInputs=inventory.datasets.filter(dataset=>composeSources.includes(dataset.name));
+ const inputFields=(dataset:Dataset)=>{
+  const mapping=(composeBase?.spec as CombinedSpec|undefined)?.inputs.find(input=>input.dataset===dataset.name);
+  return mapping?.fields?[...Object.keys(mapping.fields),...Object.keys(mapping.constants??{})]:
+   (dataset.spec as CombinedSpec).columns.map(({key})=>key).filter(key=>!['method','quality'].includes(key));
+ };
+ const commonKeys=selectedInputs[0]?inputFields(selectedInputs[0]).filter(key=>selectedInputs.every(dataset=>inputFields(dataset).includes(key))):[];
+ const suggestedKeys=['series','category'].filter(key=>commonKeys.includes(key));
+ const effectiveKeys=[...new Set([...composeKeys,...(selectedInputs.some(dataset=>dataset.kind==='chart')&&suggestedKeys.length===2?suggestedKeys:[])])];
+ async function saveComposition(){
+  setPending(true);setError('');
+  try{
+   const prior=composeBase?.spec as CombinedSpec|undefined;
+   const dataset=await api('/api/file-datasets/compose',{artefact,name:composeName,expectedVersion:composeBase?.version??0,
+    keyFields:effectiveKeys,inputs:composeSources.map(name=>prior?.inputs.find(input=>input.dataset===name)??{dataset:name})});
+   setInventory(current=>({...current,datasets:[...current.datasets.filter(item=>item.name!==dataset.name),dataset]}));
+   setComposing(false);setCombined(dataset);
+  }catch(error){setError((error as Error).message)}
+  finally{setPending(false)}
  }
 
  async function inspectSaved(name:string,offset=0,grouped=inventory.datasets.some(dataset=>dataset.name===name&&dataset.kind==='chart')){
@@ -206,9 +654,10 @@ export function ArtefactFilePanel({artefact,api,disabled,pane,paneMode,onFiles,o
  }
 
  function editDataset(dataset:Dataset){
-  if(dataset.kind==='chart'){
-   const file=inventory.files.find(item=>item.id===dataset.fileId);
-   if(file){setOpenChartDraft(false);setChartDataset(dataset);setChartFile(file)}
+  const file=inventory.files.find(item=>item.id===dataset.fileId);
+  if(file?.format==='pdf'){
+   savedRequest.current++;setSaved(null);setOpenDataset(null);
+   setEditing(false);setRemoveConfirm(null);setOpenChartDraft(false);setChartDataset(dataset);setChartFile(file);
    return;
   }
   selectDataset(dataset);
@@ -220,9 +669,10 @@ export function ArtefactFilePanel({artefact,api,disabled,pane,paneMode,onFiles,o
  }
  function selectDataset(dataset:Dataset){
   setRemoveConfirm(null);
+  recipeRequest.current++;setDetecting(false);
   gridRequest.current++;
   setEditing(true);
-  setFileId(dataset.fileId);
+  setFileId(dataset.fileId??'');
   setSection((dataset.spec as {section:number}).section);
   setGrid(null);
   setName(dataset.name);
@@ -243,6 +693,45 @@ export function ArtefactFilePanel({artefact,api,disabled,pane,paneMode,onFiles,o
   }catch(error){if(mounted.current)setError((error as Error).message)}
  }
 
+ const editableRecipe=(()=>{
+  try{
+   const parsed=JSON.parse(recipe);
+   return Array.isArray(parsed?.columns)&&parsed.columns.every((column:RecipeColumn)=>typeof column?.key==='string')?parsed:null;
+  }catch{return null}
+ })();
+ function updateColumn(index:number,change:Partial<RecipeColumn>){
+  if(!editableRecipe)return;
+  recipeRequest.current++;setDetecting(false);
+  const columns=editableRecipe.columns.map((column:RecipeColumn,i:number)=>i===index?{...column,...change}:column);
+  setRecipe(JSON.stringify({...editableRecipe,columns},null,2));
+ }
+ function setColumnMeasurement(index:number,unit:string,scale:number){
+  const [kind,currency]=unit.split(':');
+  updateColumn(index,{measurement:kind||scale!==1?{unit:kind||'number',currency:currency||null,scale,
+   sourceUnit:kind==='number'?editableRecipe.columns[index]?.measurement?.sourceUnit??'':''}:undefined});
+ }
+
+ function editPreviewHeader(column:RecipeColumn,index:number){
+  const measurement=column.measurement;
+  return <div className="dataset-preview-heading">
+   <input aria-label={'Title for '+column.key} value={column.title??''} placeholder={column.key} maxLength={120}
+    onChange={event=>updateColumn(index,{title:event.target.value})}/>
+   {column.type==='number'&&<div className="dataset-preview-units">
+    <select aria-label={'Unit or currency for '+column.key} value={unitOption(measurement)}
+     onChange={event=>setColumnMeasurement(index,event.target.value,measurement?.scale??1)}>
+     {unitOptions.map(([value,label])=><option key={value} value={value}>{value==='number'?'Number / custom unit':label}</option>)}
+    </select>
+    <select aria-label={'Scale for '+column.key} value={measurement?.scale??1}
+     onChange={event=>setColumnMeasurement(index,unitOption(measurement),Number(event.target.value))}>
+     {scaleOptions.map(([value,label])=><option key={value} value={value}>{label}</option>)}
+    </select>
+    {measurement?.unit==='number'&&<input aria-label={'Custom unit for '+column.key}
+     value={measurement.sourceUnit} maxLength={60} placeholder="e.g. kg"
+     onChange={event=>updateColumn(index,{measurement:{...measurement,sourceUnit:event.target.value}})}/>}
+   </div>}
+  </div>;
+ }
+
  async function configure(previewOnly:boolean){
   if(inFlight.current||disabled||nameIssue)return;
   inFlight.current=true;
@@ -250,9 +739,10 @@ export function ArtefactFilePanel({artefact,api,disabled,pane,paneMode,onFiles,o
   setError('');
   setNotice('');
   try{
-   const result=await api('/api/file-datasets',{artefact,name,fileId,spec:JSON.parse(recipe),mode,expectedVersion:version,preview:previewOnly});
+   const spec=JSON.parse(recipe);
+   const result=await api('/api/file-datasets',{artefact,name,fileId,spec,mode,expectedVersion:version,preview:previewOnly});
    if(!mounted.current)return;
-   setPreview(result);
+   setPreview({...result,previewColumns:spec.columns});
    if(!previewOnly){
     setSelectedRecipe(null);setEditing(false);setPreview(null);
     await refresh();
@@ -263,6 +753,23 @@ export function ArtefactFilePanel({artefact,api,disabled,pane,paneMode,onFiles,o
   finally{inFlight.current=false;if(mounted.current)setPending(false)}
  }
 
+ async function toggleDatasetFlag(dataset:Dataset){
+  if(disabled||inFlight.current)return;
+  inFlight.current=true;setPending(true);setError('');setNotice('');
+  try{
+   const updated=await api('/api/file-datasets/flag',{artefact,name:dataset.name,expectedVersion:dataset.version,flagged:!dataset.flagged});
+   if(!mounted.current)return;
+   setInventory(current=>({...current,datasets:current.datasets.map(item=>item.name===dataset.name?updated:item)}));
+   if(updated.flagged&&openDataset===dataset.name){savedRequest.current++;setSaved(null);setOpenDataset(null)}
+   setNotice((updated.flagged?'Flagged for review: ':'Restored: ')+dataset.name);
+  }catch(error){if(mounted.current)setError((error as Error).message)}
+  finally{inFlight.current=false;if(mounted.current)setPending(false)}
+ }
+ function flagControl(dataset:Dataset){
+  return <button type="button" disabled={disabled||pending}
+   aria-label={(dataset.flagged?'Clear flag for ':'Flag for review ')+dataset.name}
+   onClick={()=>void toggleDatasetFlag(dataset)}>{dataset.flagged?'Clear flag':'Flag for review'}</button>;
+ }
  async function remove(dataset:Dataset){
   if(disabled||inFlight.current)return;
   inFlight.current=true;
@@ -310,7 +817,7 @@ export function ArtefactFilePanel({artefact,api,disabled,pane,paneMode,onFiles,o
        <button type="button" aria-label={'Remove '+file.name} disabled={disabled||pending} onClick={()=>setRemoveFileConfirm(file.id)}>Remove</button>
       </div>
       {removeFileConfirm===file.id&&<div className="artefact-file-actions">
-       {inventory.datasets.some(dataset=>dataset.fileId===file.id)?<><p>Remove the datasets that use this file first.</p></>:<>
+       {inventory.datasets.some(dataset=>dataset.fileId===file.id||dataset.fileIds?.includes(file.id))?<><p>Remove the datasets that use this file first.</p></>:<>
         <p>Remove this file from the Spark?</p>
         <button type="button" disabled={disabled||pending} onClick={()=>void deleteFile(file)}>Confirm file removal</button></>}
        <button type="button" onClick={()=>setRemoveFileConfirm(null)}>Cancel</button>
@@ -322,7 +829,8 @@ export function ArtefactFilePanel({artefact,api,disabled,pane,paneMode,onFiles,o
       }}>{viewFile.sections.map((part,index)=><option key={index} value={index+1}>{part.label}</option>)}</select></label>
        <button type="button" onClick={()=>void inspect()}>View text</button>
       </div>}
-      {sourceImage&&<img className="file-source-image" alt={viewFile.sections[section-1]?.label} src={'data:image/png;base64,'+sourceImage}/>}
+      {viewFile.format==='pdf'&&<PdfFileViewer key={viewFile.id} artefact={artefact} file={viewFile} section={section}
+       api={api} onSection={next=>{gridRequest.current++;setSection(next);setGrid(null)}}/>}
       {!viewFile.sections.length&&<p>No text sections found.</p>}
       {grid&&<><pre>{grid.rows.map((row:{row:number;text:string})=>row.row+'  '+row.text).join('\n')}</pre>
        {grid.nextRow&&<button type="button" onClick={()=>void inspect(grid.nextRow)}>Next text rows</button>}</>}
@@ -330,11 +838,55 @@ export function ArtefactFilePanel({artefact,api,disabled,pane,paneMode,onFiles,o
      {notice&&<p role="status">{notice}</p>}
      {error&&<p role="alert">{error}</p>}
     </div>
-   </>:!chartFile?<><header className="artefact-files-header"><h2>Datasets</h2></header>
+   </>:combined?<CombinedReview artefact={artefact} dataset={combined} files={inventory.files} api={api} disabled={disabled}
+    onClose={()=>{setCombined(null);void refresh().catch(error=>setError(error.message))}}
+    onExtend={()=>{void api('/api/artefact-files?artefact='+encodeURIComponent(artefact)).then((result:Inventory)=>{
+     const current=result.datasets.find(dataset=>dataset.name===combined.name);
+     if(current){setInventory(result);startComposition(current)}
+    }).catch(error=>setError(error.message))}}/>:!chartFile?<><header className="artefact-files-header"><div className="artefact-file-actions"><h2>Datasets</h2>
+    <button type="button" disabled={disabled||pending||visibleDatasets.filter(dataset=>dataset.kind!=='combined').length<2}
+     onClick={()=>startComposition(null)}>Combine datasets</button>
+    {!!flaggedCount&&<label><input type="checkbox" checked={showFlagged} onChange={event=>setShowFlagged(event.target.checked)}/> Show flagged ({flaggedCount})</label>}
+   </div></header>
    <div className="artefact-files-body">
+   {inventory.extractionPlan&&<details className="artefact-file-plan">
+    <summary>Extraction plan · {inventory.extractionPlan.target}</summary>
+    <p>{inventory.extractionPlan.brief}</p>
+    <table><thead><tr><th>Field</th>{inventory.extractionPlan.sources.map(source=><th key={source.fileId}>{source.subject}</th>)}</tr></thead>
+     <tbody>{inventory.extractionPlan.fields.map(field=><tr key={field.id}><th>{field.label}</th>
+      {inventory.extractionPlan!.sources.map(source=>{
+       const cell=inventory.extractionPlan!.coverage.find(cell=>cell.fieldId===field.id&&cell.fileId===source.fileId);
+       return <td key={source.fileId} title={cell?.reason??undefined}>{cell?.status.replaceAll('-',' ')}
+        {cell?.reason&&<p>{cell.reason}</p>}</td>;
+      })}</tr>)}</tbody></table>
+   </details>}
+   {composing&&<fieldset disabled={disabled||pending}>
+    <legend>{composeBase?'Update combined dataset':'Combine datasets'}</legend>
+    <label>Dataset name <input value={composeName} readOnly={!!composeBase} onChange={event=>setComposeName(normalizeDatasetName(event.target.value))}/></label>
+    {composeName&&datasetNameIssue(composeName)&&<p role="alert">{datasetNameIssue(composeName)}</p>}
+    <div className="artefact-file-actions">{inventory.datasets.filter(dataset=>dataset.kind!=='combined'&&(showFlagged||!dataset.flagged||composeSources.includes(dataset.name))).map(dataset=><label key={dataset.name}>
+     <span><input type="checkbox" checked={composeSources.includes(dataset.name)} onChange={event=>{
+      setComposeSources(current=>event.target.checked?[...current,dataset.name]:current.filter(value=>value!==dataset.name));
+      if(!composeBase)setComposeKeys([]);
+     }}/>{dataset.name}</span></label>)}</div>
+    {selectedInputs.length>=2&&<><small>Matching fields identify one row. For chart data, Series and Period keep different years separate.</small>
+     <div className="artefact-file-actions">{[...new Set([...composeKeys,...commonKeys])].map(key=><label key={key}><span>
+      <input type="checkbox" checked={effectiveKeys.includes(key)} disabled={effectiveKeys.includes(key)&&!composeKeys.includes(key)} onChange={event=>
+       setComposeKeys(current=>event.target.checked?[...current,key]:current.filter(value=>value!==key))}/>{key==='category'?'Period (category)':key}</span></label>)}</div></>}
+    <div className="artefact-file-actions"><button type="button" onClick={()=>setComposing(false)}>Cancel</button>
+     <button type="button" disabled={!!datasetNameIssue(composeName)||composeSources.length<2||!effectiveKeys.length} onClick={()=>void saveComposition()}>Save combined dataset</button></div>
+   </fieldset>}
+   {visibleDatasets.filter(dataset=>dataset.kind==='combined').map(dataset=><div key={dataset.name} className="artefact-file-actions">
+    <strong>{dataset.name}</strong><small>{dataset.fileIds?.length} source files</small>
+    <button type="button" onClick={()=>setCombined(dataset)}>Review combined data</button>
+    {flagControl(dataset)}
+    <button type="button" disabled={disabled||pending} onClick={()=>setRemoveConfirm(dataset.name)}>Remove</button>
+    {removeConfirm===dataset.name&&<><button type="button" disabled={pending} onClick={()=>void remove(dataset)}>Confirm removal</button>
+     <button type="button" onClick={()=>setRemoveConfirm(null)}>Cancel</button></>}
+   </div>)}
    {!inventory.files.length&&<p>No source files yet. <button type="button" onClick={onFiles}>Open Files</button></p>}
    {!!inventory.files.length&&<ul aria-label="Datasets by source file">{inventory.files.map(file=>{
-    const datasets=inventory.datasets.filter(dataset=>dataset.fileId===file.id);
+    const datasets=visibleDatasets.filter(dataset=>dataset.fileId===file.id);
     const drafts=inventory.chartDrafts?.filter(draft=>draft.fileId===file.id)??[];
     return <li key={file.id} className="dataset-file-group">
      <div className="artefact-file-actions"><span>{file.name}</span>
@@ -348,18 +900,19 @@ export function ArtefactFilePanel({artefact,api,disabled,pane,paneMode,onFiles,o
      </div>)}
      {!datasets.length&&!drafts.length&&<small>No datasets</small>}
      {!!datasets.length&&<ul aria-label={'Datasets from '+file.name}>{datasets.map(dataset=><li key={dataset.name}>
-      <div className="artefact-file-actions"><strong>{dataset.name}</strong><small>{dataset.mode==='snapshot'?'Snapshot':'Live'}</small>
+      <div className="artefact-file-actions"><strong>{dataset.name}</strong><small>{dataset.flagged?'Flagged for review':dataset.mode==='snapshot'?'Snapshot':'Live'}</small>
        <button type="button" aria-label={(openDataset===dataset.name?'Hide data for ':'View data for ')+dataset.name} aria-expanded={openDataset===dataset.name}
         onClick={()=>{if(openDataset===dataset.name){savedRequest.current++;setOpenDataset(null);setSaved(null)}else void inspectSaved(dataset.name)}}>{openDataset===dataset.name?'Hide data':'View data'}</button>
-       <button type="button" aria-label={(dataset.reviewSource?'Review source for ':'Edit ')+dataset.name} disabled={disabled||pending} onClick={()=>editDataset(dataset)}>{dataset.reviewSource?'Review source':'Edit'}</button>
+       <button type="button" aria-label={(file.format==='pdf'&&dataset.kind!=='chart'?'Re-extract ':dataset.reviewSource?'Review source for ':'Edit ')+dataset.name} disabled={disabled||pending} onClick={()=>editDataset(dataset)}>{file.format==='pdf'&&dataset.kind!=='chart'?'Re-extract':dataset.reviewSource?'Review source':'Edit'}</button>
+       {flagControl(dataset)}
        <button type="button" aria-label={'Remove '+dataset.name} disabled={disabled||pending} onClick={()=>setRemoveConfirm(dataset.name)}>Remove</button>
       </div>
       {openDataset===dataset.name&&(saved?.name===dataset.name?<section className="saved-dataset-results" aria-label="Saved extraction results">
        <small>Available to this Spark · {saved.page.totalRows} {saved.page.grouped?'series':'rows'}{saved.page.provenance.periodUnit&&' · '+saved.page.provenance.periodUnit+' periods'}</small>
-       {saved.page.provenance.warnings?.map((warning:string,index:number)=><p key={index}>{warning}</p>)}
+       <ExtractionWarnings warnings={saved.page.provenance.warnings}/>
        {saved.page.rows.length?<SavedDataTable rows={saved.page.rows}
         series={saved.page.grouped?saved.page.rows:undefined}
-        columns={(dataset.spec as {columns?:{key:string}[]}).columns?.map(column=>column.key)}/>:<p>No rows</p>}
+        columns={(dataset.spec as {columns?:RecipeColumn[]}).columns}/>:<p>No rows</p>}
        {saved.page.provenance.footnotes?.length>0&&<details><summary>Footnotes</summary>
         <ul>{saved.page.provenance.footnotes.map((note:{marker:string;text:string|null})=>
          <li key={note.marker}>[{note.marker}] {note.text??'Definition outside selection'}</li>)}</ul>
@@ -379,12 +932,15 @@ export function ArtefactFilePanel({artefact,api,disabled,pane,paneMode,onFiles,o
    })}</ul>}
   {editing&&<fieldset disabled={disabled||pending}>
    <legend>{selectedRecipe?.name??'New dataset'}</legend>
-   <label>File <select aria-label="File" value={fileId} onChange={event=>selectFile(event.target.value)}>
+   <label>File <select aria-label="File" value={fileId} onChange={event=>selectFile(event.target.value,true)}>
     <option value="">Choose a file</option>
     {inventory.files.map(file=><option key={file.id} value={file.id}>{file.name}</option>)}
    </select></label>
    {fileId&&<div className="artefact-file-actions">
-    <label>Source section <select aria-label="Source section" value={section} onChange={event=>{gridRequest.current++;setSection(Number(event.target.value));setGrid(null)}}>
+    <label>Source section <select aria-label="Source section" value={section} onChange={event=>{
+     const next=Number(event.target.value);gridRequest.current++;setSection(next);setGrid(null);
+     detectRecipe(inventory.files.find(file=>file.id===fileId),next);
+    }}>
      {inventory.files.find(file=>file.id===fileId)?.sections.map((part,index)=>
       <option key={index} value={index+1}>{index+1}. {part.label} ({part.rows} rows)</option>)}
     </select></label>
@@ -399,18 +955,25 @@ export function ArtefactFilePanel({artefact,api,disabled,pane,paneMode,onFiles,o
    <label>Data mode <select aria-label="Data mode" value={mode} onChange={event=>{setMode(event.target.value as Dataset['mode']);setPreview(null)}}>
     <option value="live">Live</option><option value="snapshot">Snapshot</option>
    </select></label>
-   <label>Extraction recipe <textarea rows={8} value={recipe} onChange={event=>{setRecipe(event.target.value);setPreview(null)}} spellCheck={false}/></label>
+   {detecting&&<p role="status">Detecting columns…</p>}
+   <details><summary>Extraction recipe</summary>
+    <textarea aria-label="Extraction recipe" rows={8} value={recipe} onChange={event=>{
+     recipeRequest.current++;setDetecting(false);setRecipe(event.target.value);setPreview(null);
+    }} spellCheck={false}/>
+   </details>
+   {inventory.files.some(file=>file.id===fileId&&['csv','xls','xlsx'].includes(file.format))&&
+    <button type="button" disabled={detecting} onClick={()=>detectRecipe(inventory.files.find(file=>file.id===fileId),section)}>Detect columns</button>}
    <div className="artefact-file-actions">
-    <button type="button" disabled={!!nameIssue||!fileId||!recipe} onClick={()=>void configure(true)}>Preview rows</button>
+    <button type="button" disabled={detecting||!!nameIssue||!fileId||!recipe} onClick={()=>void configure(true)}>Preview rows</button>
     <button type="button" disabled={!!nameIssue||!preview||preview.status==='needs_review'} onClick={()=>void configure(false)}>Save dataset</button>
    </div>
    {preview&&<><p>{preview.totalRows} rows · {preview.status.replaceAll('_',' ')}</p>
-    {preview.warnings?.map((warning:string,index:number)=><p key={index}>{warning}</p>)}
-    {!!preview.rows?.length&&<SavedDataTable rows={preview.rows} columns={Object.keys(preview.rows[0]).filter(key=>key!=='id'&&key!=='source')}/>}</>}
+    <ExtractionWarnings warnings={preview.warnings}/>
+    {!!preview.rows?.length&&<SavedDataTable rows={preview.rows} columns={editableRecipe?.columns} previewColumns={preview.previewColumns} editHeader={editPreviewHeader}/>}</>}
   </fieldset>}
   {notice&&<p role="status">{notice}</p>}
   {error&&<p role="alert">{error}</p>}
-  </div></>:<ChartReview artefact={artefact} fileId={chartFile.id} fileName={chartFile.name} existing={chartDataset?{name:chartDataset.name,version:chartDataset.version,page:(chartDataset.spec as {section:number}).section,region:chartDataset.region,textRegion:chartDataset.textRegion,partitioned:chartDataset.partitioned}:null} pageNumbers={chartFile.sections.map(part=>Number(part.label.replace('Page ',''))).filter(Number.isInteger)}
+  </div></>:<ChartReview artefact={artefact} fileId={chartFile.id} fileName={chartFile.name} reextract={chartDataset&&chartDataset.kind!=='chart'?{name:chartDataset.name,page:(chartDataset.spec as {section:number}).section}:undefined} existing={chartDataset?.kind==='chart'?{name:chartDataset.name,version:chartDataset.version,page:(chartDataset.spec as {section:number}).section,region:chartDataset.region,textRegion:chartDataset.textRegion,partitioned:chartDataset.partitioned}:null} pageNumbers={chartFile.sections.map(part=>Number(part.label.replace('Page ',''))).filter(Number.isInteger)}
    openDraft={openChartDraft} reservedNames={inventory.datasets.map(dataset=>dataset.name)} api={api} onClose={()=>{setChartFile(null);setChartDataset(null)}} onSaved={(datasets:Dataset[])=>{
     const names=new Set(datasets.map(dataset=>dataset.name));
     setInventory(current=>({...current,datasets:[...current.datasets.filter(item=>!names.has(item.name)),...datasets]}));

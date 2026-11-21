@@ -1,3 +1,4 @@
+import {comparisonReading} from './report-comparison.mjs';
 import {spawn} from 'node:child_process';
 import {createHash,randomUUID} from 'node:crypto';
 import {mkdir, readFile, writeFile, link, unlink} from 'node:fs/promises';
@@ -12,6 +13,9 @@ const formats = new Set(['pdf', 'md', 'csv', 'xls', 'xlsx', 'pptx', 'docx']);
 const parser = fileURLToPath(new URL('../../scripts/read-upload.py', import.meta.url));
 const hash = value => createHash('sha256').update(value).digest('hex');
 export const artefactFilesKey = id => 'artefact-files:' + id;
+const combinedField=value=>typeof value==='string'&&/^[A-Za-z][A-Za-z0-9_-]{0,59}$/.test(value)&&
+ !['id','source','constructor','prototype','toString','valueOf','hasOwnProperty','isPrototypeOf','propertyIsEnumerable','toLocaleString'].includes(value);
+const combinedValue=value=>typeof value==='string'&&!!value.trim()||typeof value==='number'&&Number.isFinite(value)||typeof value==='boolean';
 const validChartName=name=>typeof name==='string'&&/^[a-z][a-z0-9_-]{0,59}$/.test(name);
 const whole = (value, min, max) => Number.isSafeInteger(value) && value >= min && value <= max;
 const inputKeys = (input, keys) => input && typeof input === 'object' && !Array.isArray(input) &&
@@ -110,9 +114,12 @@ function specFor(input, sections) {
     !whole(input.labelColumn ?? 1,1,256))) throw new Fault(400,'Invalid excluded labels');
  const names = new Set();
  for(const column of input.columns) {
-  if(!inputKeys(column,['key','column','type','header']) || typeof column.key !== 'string' ||
+  if(!inputKeys(column,['key','column','type','header','title','measurement']) || typeof column.key !== 'string' ||
      !/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/.test(column.key) || ['id','source','constructor','prototype'].includes(column.key) ||
      names.has(column.key) || !types.has(column.type) || !whole(column.column,1,256) ||
+     (column.title!==undefined&&(typeof column.title!=='string'||column.title.length>120))||
+     (column.measurement!==undefined&&(column.type!=='number'||!validChartMeasurement(column.measurement)||
+      (column.measurement.currency!==null&&!column.measurement.unit.startsWith('currency'))))||
      (column.header !== undefined && (input.headerRow === undefined || typeof column.header !== 'string' || column.header.length > 200)))
    throw new Fault(400,'Each column needs a unique field name, one-based column and supported type');
   names.add(column.key);
@@ -136,6 +143,37 @@ function cast(value, type) {
  return undefined;
 }
 
+export function suggestTabularRecipe(rows,section){
+ const present=row=>row.some(value=>value!=null&&String(value).trim());
+ const first=rows.findIndex(present);
+ if(first<0)throw new Fault(422,'This section has no data rows');
+ const sample=rows.slice(first,first+31).filter(present);
+ const width=Math.min(30,Math.max(...sample.map(row=>row.length)));
+ const [head,...body]=sample;
+ const headerLabel=value=>typeof value==='string'&&/^[A-Za-z][\w .%()/-]{0,79}$/.test(value.trim())&&!/^(true|false)$/i.test(value.trim());
+ const identity=/^(?:category|period|year|fiscal_year|series|company|code|account|reference)(?:_id|_code)?$/i;
+ const fieldKey=(value,index)=>String(value??'').trim().toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_+|_+$/g,'')||'column_'+(index+1);
+ const typed=['boolean','date','number'];
+ const hasHeader=body.length>0&&head.length>=2&&head.every(headerLabel)&&
+  (head.some(value=>/^(?:id|name|value|category|period|year|series|company|amount|date|revenue|margin)$/i.test(value.trim()))||
+   body.some(row=>row.some((value,index)=>index<head.length&&typed.some(type=>cast(value,type)!=null))));
+ const used=new Set();
+ const columns=Array.from({length:width},(_,index)=>{
+  const label=hasHeader?head[index]?.trim():undefined;
+  let base=hasHeader?fieldKey(label,index):'column_'+(index+1);
+  if(!/^[a-z]/.test(base)||['id','source','constructor','prototype'].includes(base))base='field_'+base;
+  base=base.slice(0,58);
+  let key=base,suffix=2;
+  while(used.has(key))key=base+'_'+suffix++;
+  used.add(key);
+  const values=(hasHeader?body:sample).map(row=>row[index]).filter(value=>value!=null&&String(value).trim());
+  const leadingZero=values.some(value=>/^0\d+$/.test(String(value).trim()));
+  const type=values.length&&!identity.test(key)&&!leadingZero?typed.find(type=>values.every(value=>cast(value,type)!==undefined))??'text':'text';
+  return {key,column:index+1,type,...(label?{header:label}:{})};
+ });
+ return {section,startRow:first+(hasHeader?2:1),endRow:rows.length,...(hasHeader?{headerRow:first+1}:{}),columns};
+}
+
 export function extractRows(sections, spec, file) {
  specFor(spec,sections);
  const section = sections[spec.section-1];
@@ -156,7 +194,9 @@ export function extractRows(sections, spec, file) {
   if(spec.excludeLabels?.some(value => value.trim().toLowerCase() === label)) continue;
   const row = {id:file.id+':'+spec.section+':'+(i+1),source:{fileId:file.id,section:spec.section,label:section.label,row:i+1}};
   for(const column of spec.columns) {
-   const value = cast(cells[column.column-1],column.type);
+   const parsed=cast(cells[column.column-1],column.type);
+   const scaled=typeof parsed==='number'?parsed*(column.measurement?.scale??1):parsed;
+   const value=typeof scaled==='number'&&!Number.isFinite(scaled)?undefined:scaled;
    if(value === undefined) {
     invalidCells++;
     if(warnings.length < 25) warnings.push({row:i+1,column:column.column,issue:'Expected '+column.type});
@@ -165,7 +205,11 @@ export function extractRows(sections, spec, file) {
   }
   rows.push(row);
  }
- return {rows,warnings,invalidCells,status:headerMismatch?'needs_review':invalidCells?'degraded':'ready'};
+ const numericColumns=spec.columns.filter(column=>column.type==='number');
+ const missingNumericValues=file.format==='pdf'&&!headerMismatch&&numericColumns.length>0&&
+  !rows.some(row=>numericColumns.some(column=>typeof row[column.key]==='number'));
+ if(missingNumericValues)warnings.unshift({issue:'No numeric values were extracted. Check the selected rows and column boundaries. For PDF layout text, try splitting columns or use the PDF table reader.'});
+ return {rows,warnings,invalidCells,status:headerMismatch||missingNumericValues?'needs_review':invalidCells?'degraded':'ready'};
 }
 
 export class ArtefactFiles {
@@ -180,9 +224,10 @@ export class ArtefactFiles {
   await this.store.authorize(user,id,action,c);
   return await this.store.recordRead('operation','',artefactFilesKey(id),c) ?? {files:[],datasets:[]};
  }
+ async version(user,id){return (await this.state(user,id)).datasetVersion??0}
  async list(user,id,{includeDrafts=false}={}) {
   const state = await this.state(user,id);
-  const result={files:state.files.map(describe),datasets:state.datasets.map(({snapshot,...dataset}) => dataset)};
+  const result={extractionPlan:await this.extractionPlan(user,id),files:state.files.map(describe),datasets:state.datasets.map(({snapshot,...dataset}) => dataset)};
   if(!includeDrafts)return result;
   try{await this.store.authorize(user,id,'edit')}catch(error){if(error.status===403)return result;throw error}
   const drafts=await Promise.all(state.files.filter(file=>file.format==='pdf').map(file=>
@@ -240,7 +285,7 @@ export class ArtefactFiles {
   if(!inputKeys(input,['artefact','fileId'])||typeof input.fileId!=='string')throw new Fault(400,'Choose an uploaded file');
   return this.store.recordTransaction(id,user,async c=>{
    const state=await this.state(user,id,'edit',c),file=this.file(state,input.fileId);
-   if(state.datasets.some(item=>item.fileId===file.id))throw new Fault(409,'Remove the datasets that use this file first');
+   if(state.datasets.some(item=>item.fileId===file.id||item.fileIds?.includes(file.id)))throw new Fault(409,'Remove the datasets that use this file first');
    await this.store.recordWrite('operation','',artefactFilesKey(id),{
     ...state,files:state.files.filter(item=>item.id!==file.id),
     removedFiles:[...(state.removedFiles??[]).filter(item=>item.id!==file.id),file]
@@ -248,12 +293,13 @@ export class ArtefactFiles {
    return {removed:file.id};
   });
  }
- async raw(user,id,input) {
+ async raw(user,id,input,{maxRows=30}={}) {
   if(!inputKeys(input,['fileId','section','startRow','limit','query','offset','context','row','characterOffset']))
    throw new Fault(400,'Invalid file read');
   if(input.fileId === undefined) {
    if(Object.keys(input).length) throw new Fault(400,'Select a file first');
-   return this.list(user,id);
+   const inventory=await this.list(user,id);
+   return {...inventory,datasets:inventory.datasets.filter(dataset=>!dataset.flagged)};
   }
   const file = this.file(await this.state(user,id),input.fileId);
   const sections = await this.content(file);
@@ -269,7 +315,7 @@ export class ArtefactFiles {
     nextCharacterOffset:offset+4000<line.length?offset+4000:null};
   }
   const limit = input.limit ?? 10;
-  if(!whole(limit,1,30)) throw new Fault(400,'Choose a page size between 1 and 30');
+  if(!whole(limit,1,maxRows)) throw new Fault(400,'Choose a page size between 1 and '+maxRows);
   const entry = (section,row) => {
    const cells = sections[section-1].rows[row-1];
    return {section,row,text:text(cells).slice(0,500),cells:cells.slice(0,30).map(value =>
@@ -319,7 +365,7 @@ export class ArtefactFiles {
    return output;
   }finally{this.parsing--}
  }
- async pdfLayout(user,id,{fileId,page}={}) {
+ async pdfLayout(user,id,{fileId,page,geometry=false}={}) {
   if(!whole(page,1,500))throw new Fault(400,'Choose a PDF page');
   const file=this.file(await this.state(user,id,'edit'),fileId);
   if(file.format!=='pdf')throw new Fault(400,'Choose a PDF file');
@@ -328,14 +374,14 @@ export class ArtefactFiles {
   try{
    const source=(await this.content(file)).find(item=>item.label==='Page '+page);
    if(!source)return {rows:[]};
-   const layout=await parse(await this.objects.get(file.original),'pdf-layout',this.isolated,[String(page)]);
+   const layout=await parse(await this.objects.get(file.original),'pdf-layout',this.isolated,[String(page),...(geometry?['geometry']:[])]);
    await this.state(user,id,'edit');
    const entries=new Map();
    source.rows.forEach((line,index)=>{
     const key=pdfTextKey(text(line));
     if(key)entries.set(key,entries.has(key)?null:index+1);
    });
-   return {rows:layout.rows.flatMap(row=>{
+   return {regions:layout.regions??[],rows:layout.rows.flatMap(row=>{
     const key=pdfTextKey(row.text);
     const match=pdfTextKey(text(source.rows[row.row-1]??[]))===key?row.row:entries.get(key);
     return match?[{row:match,cells:row.cells}]:[];
@@ -359,11 +405,17 @@ export class ArtefactFiles {
      !pick.columns.length||pick.columns.length>50||pick.columns.some(column=>!whole(column,0,49))))
      throw new Fault(400,'Invalid PDF cell selection');
     await this.state(user,id,'edit');
-    return selectedPdfTable(source.rows,picks);
+    const selection=selectedPdfTable(source.rows,picks);
+    if(selection.suggestion)return selection;
    }
    const {lines}=await parse(await this.objects.get(file.original),'pdf-text-region',this.isolated,[page,...region].map(String));
    await this.state(user,id,'edit');
-   return matchPdfTextRegion(source.rows,lines);
+   const selection=matchPdfTextRegion(source.rows,lines);
+   if(selection.suggestion)return selection;
+   const points=croppedPdfTable(source.rows,selection.rows);
+   if(!points.length)return selection;
+   const noteRows=selection.rows.flatMap(row=>row.row?[row.row]:[]);
+   return {...selection,points,noteRows,footnotes:pdfFootnotes(source.rows,points.map(point=>point.sourceRow),noteRows)};
   }finally{this.parsing--}
  }
  async pdfTable(user,id,{fileId,page,header,start,end,columns,seriesRows}={}) {
@@ -441,8 +493,209 @@ export class ArtefactFiles {
   await this.state(user,id,'edit');
   return {suggestions:result};
  }
+ async findPdfCandidates(user,id,{fileId,query,limit=8,pageOffset=0},{assess=false}={}){
+  if(typeof query!=='string'||!query.trim()||query.length>160||!whole(limit,1,180)||!whole(pageOffset,0,500))
+   throw new Fault(400,'Choose a valid search phrase and candidate window');
+  const file=this.file(await this.state(user,id,'edit'),fileId);
+  if(file.format!=='pdf')throw new Fault(400,'Choose a PDF source');
+  const phrase=pdfTextKey(query).toLowerCase();
+  const words=[...new Set(phrase.match(/[a-z0-9]+/g)??[])].filter(word=>word.length>2);
+  const score=value=>{
+   const lower=pdfTextKey(value).toLowerCase();
+   const tokens=new Set(lower.match(/[a-z0-9]+/g)??[]);
+   return (lower.includes(phrase)?10:0)+words.filter(word=>tokens.has(word)).length;
+  };
+  const pages=(await this.content(file)).flatMap(section=>{
+   const page=Number(section.label.match(/^Page (\d+)$/)?.[1]);
+   if(!whole(page,1,500))return [];
+   const hits=section.rows.flatMap((row,index)=>{
+    const line=text(row),rank=score(line);
+    return rank?[{row:index+1,text:line.trim().slice(0,220),rank}]:[];
+   }).sort((a,b)=>b.rank-a.rank).slice(0,4);
+   return hits.length?[{page,hits,rank:hits[0].rank}]:[];
+  }).sort((a,b)=>b.rank-a.rank);
+  const candidates=[];
+  const warnings=[];
+  for(const {page,hits} of pages.slice(pageOffset,pageOffset+3)){
+   try{
+    const layout=await this.selectPdfTable(user,id,{fileId,page,startRow:Math.max(1,Math.min(...hits.map(hit=>hit.row))-2),limit:40,geometry:true,wholeRegions:assess});
+    const tableRegions=new Set();
+    for(const header of layout.periodHeaderRows){
+     if(!header.region)continue;
+     const nearby=hits.find(hit=>Math.abs(hit.row-header.row)<=8);
+     for(const [region,bonus,rows] of [
+      [preferredPdfTableRegion(header.region,layout.regions),assess?2:0,header.followingRows],
+      [header.sampleRegion,0,header.followingRows.slice(0,3)]
+     ]){
+      if(!region||tableRegions.has(region.join(',')))continue;
+      const context=pdfTableContext(region,layout.contextRows);
+      const rank=Math.max(...rows.map(row=>score(row.label)),score(context.caption??''),0);
+      if(!rank&&!nearby)continue;
+      tableRegions.add(region.join(','));
+      candidates.push({kind:'table',page,...context,headerRow:header.row,
+       labels:rows.map(row=>row.label).filter(Boolean),rank:20+rank+(nearby?.rank??0)+bonus});
+     }
+    }
+    for(const visual of (layout.regions??[])){
+     if(visual.imageOnly)continue;
+     const [x,y,w,h]=visual.region;
+     const nearby=layout.rows.flatMap(row=>row.cells).filter(cell=>{
+      const [left,top,width,height]=cell.box,center=left+width/2;
+      return center>=x-10&&center<=x+w+10&&top+height>=y-55&&top<=y+h;
+     });
+     const labels=nearby.filter(cell=>score(cell.text)>0).slice(0,4).map(cell=>cell.text.slice(0,180));
+     const isTable=['table-rules','aligned-columns','column-grid'].includes(visual.signal);
+     if(isTable&&tableRegions.has(visual.region.join(',')))continue;
+     const context=isTable?pdfTableContext(visual.region,layout.contextRows):{region:visual.region};
+     const rank=Math.max(...labels.map(score),score(context.caption??''),0);
+     if(rank)candidates.push({kind:visual.signal==='text-block'?'text-block':['table-rules','aligned-columns','column-grid'].includes(visual.signal)?'table':'figure',
+      page,...context,signal:visual.signal,labels:visual.labels??labels,text:visual.text,rank:12+rank});
+    }
+    for(const hit of hits){
+     const cells=layout.rows.find(row=>row.row===hit.row)?.cells??[];
+     const bounds=pdfCellBounds(cells.map(cell=>cell.box));
+     candidates.push({kind:'text-hit',page,row:hit.row,text:hit.text,...(bounds?{region:bounds}:{}),rank:hit.rank});
+    }
+   }catch(error){
+    if(error.status!==422)throw error;
+    warnings.push({page,message:error.message});
+   }
+  }
+  if(assess){
+   const shortlist=candidates.filter(candidate=>candidate.kind==='table').sort((a,b)=>b.rank-a.rank).slice(0,5);
+   for(const candidate of shortlist){
+    try{
+     const result=await this.selectPdfTable(user,id,{fileId,page:candidate.page,region:candidate.captureRegion});
+     candidate.assessment=result.assessment;
+     if(result.assessment?.status==='readable'){
+      candidate.labels=result.assessment.series;
+      candidate.rank+=18+Math.min(8,Math.max(...candidate.labels.map(score),0));
+     }else candidate.rank-=15;
+    }catch(error){
+     if(![400,422].includes(error.status))throw error;
+     candidate.rank-=15;
+     candidate.assessment={status:'rejected',reason:error.message};
+    }
+   }
+  }
+  return {candidates:candidates.sort((a,b)=>b.rank-a.rank).slice(0,limit).map(({rank,...candidate})=>({...candidate,score:rank})),
+   pagesInspected:Math.max(0,Math.min(pages.length-pageOffset,3)),matchingPages:pages.length,
+   moreMatchingPages:pages.length>pageOffset+3,nextPageOffset:pages.length>pageOffset+3?pageOffset+3:null,warnings,
+    guidance:'Compare captions to distinguish similar tables. Use captureRegion for select_pdf_table and region for the outline with caption and notes. Verify the metrics before saving. Figure regions are geometry hints.'};
+ }
+ async collectPdfFields(user,id,{fileIds,queries,limit=3}){
+  if(!Array.isArray(fileIds)||!whole(fileIds.length,1,10)||new Set(fileIds).size!==fileIds.length||
+   !Array.isArray(queries)||!whole(queries.length,1,4)||queries.some(query=>typeof query!=='string'||!query.trim()||query.length>160)||
+   !whole(limit,1,5))throw new Fault(400,'Choose up to ten files, four search concepts and one to five tables per document.');
+  const documents=[];
+  for(const fileId of fileIds){
+   const file=this.file(await this.state(user,id,'edit'),fileId);
+   const candidates=[],seen=new Set(),warnings=[];
+   for(const query of queries){
+    const result=await this.findPdfCandidates(user,id,{fileId,query,limit:12},{assess:true});
+    warnings.push(...result.warnings);
+    for(const candidate of result.candidates){
+     if(candidate.kind!=='table'||candidate.assessment?.status!=='readable')continue;
+     const key=JSON.stringify([candidate.page,candidate.headerRow??candidate.captureRegion]);
+     if(seen.has(key))continue;
+     seen.add(key);
+     candidates.push({...candidate,query});
+    }
+
+   }
+   const tables=[];
+   for(const candidate of candidates.sort((a,b)=>b.score-a.score).slice(0,limit)){
+    let region=candidate.captureRegion;
+    if(candidate.headerRow!==undefined){
+     const layout=await this.selectPdfTable(user,id,{fileId,page:candidate.page,wholeRegions:true,geometry:true});
+     region=layout.periodHeaderRows.find(header=>header.row===candidate.headerRow)?.region??region;
+    }
+    const preview=await this.selectPdfTable(user,id,{fileId,page:candidate.page,region});
+    if(preview.assessment?.status!=='readable')continue;
+    const fields=[...new Set(preview.rows.map(row=>row.series))].map(label=>{
+     const points=preview.rows.filter(row=>row.series===label);
+     return {label,sourceLabel:points[0].sourceLabel,heading:points[0].sourceHeading,
+      units:[...new Map(points.filter(point=>point.measurement).map(point=>[JSON.stringify(point.measurement),point.measurement])).values()],
+      periods:points.filter(point=>Number.isFinite(point.value)).map(point=>point.category),
+      sample:points.filter(point=>Number.isFinite(point.value)).slice(-3).map(point=>({period:point.category,value:point.value}))};
+    });
+    const duplicate=tables.findIndex(table=>table.page===candidate.page&&
+     (table.fields.every(field=>fields.some(other=>other.label===field.label))||
+      fields.every(field=>table.fields.some(other=>other.label===field.label))));
+    const table={page:candidate.page,region,caption:candidate.caption,query:candidate.query,fields,footnotes:preview.footnotes??[]};
+    if(duplicate<0)tables.push(table);
+    else if(fields.length>tables[duplicate].fields.length)tables[duplicate]=table;
+   }
+   documents.push({fileId,name:file.name,tables,warnings});
+  }
+  return {documents,guidance:'Assess these field inventories together against the brief. Propose shared measures with exact table/field references, periods, units, reporting scope and semantic caveats. Distinguish amounts from rates and totals from subgroups. Search selectively for missing counterparts. Save selected tables through select_pdf_table using the returned region. The inventory is bounded and does not prove absence.'};
+ }
+ async selectPdfTable(user,id,{fileId,page,region,headerRow,startRow=1,limit=25,datasetName,save=false,periodUnit=null,geometry=false,wholeRegions=false}){
+  const {rows,regions}=await this.pdfLayout(user,id,{fileId,page,geometry});
+  if(region!==undefined&&headerRow!==undefined)throw new Fault(400,'Choose a header row or a rectangle');
+  if(region===undefined){
+   if((save&&headerRow===undefined)||!whole(startRow,1,10000)||!whole(limit,1,40))throw new Fault(400,'Choose a valid row window, header row, or table region');
+   const pageRows=rows.filter(row=>row.row>=startRow);
+   const periodHeaderRows=rows.filter(({cells})=>{
+    const yearCells=cells.filter(cell=>cell.text.trim().split(/\s+/).every(pdfPeriod));
+    if(cells.some(cell=>!yearCells.includes(cell)&&cell.text.length>100))return false;
+    const years=yearCells.flatMap(cell=>cell.text.trim().split(/\s+/));
+    if(years.length<2||(years.length<3&&!years.every(year=>year.length===4)))return false;
+    const step=Math.sign(Number(years[1])-Number(years[0]));
+    return step!==0&&years.every((year,index)=>!index||(Number(year)-Number(years[index-1]))*step===1);
+   })
+   .slice(0,20).map(({row,cells})=>{
+    const following=rows.filter(item=>item.row>row);
+    const yearCells=cells.filter(cell=>cell.text.trim().split(/\s+/).every(pdfPeriod));
+    const end=Math.max(...yearCells.map(({box:[x,,width]})=>x+width))+34;
+    const sample=following.slice(0,3);
+    const tableCells=wholeRegions?fullPdfTableCells(cells,yearCells,following,end):sample.flatMap(item=>item.cells);
+    const included=wholeRegions?following.filter(item=>item.cells.some(cell=>tableCells.includes(cell))).slice(0,15):sample;
+    const boxes=[...cells,...tableCells].map(cell=>cell.box).filter(([x])=>x<end);
+    const sampleRegion=wholeRegions?pdfCellBounds([...cells,...sample.flatMap(item=>item.cells)].map(cell=>cell.box).filter(([x])=>x<end)):null;
+    return {row,region:pdfCellBounds(boxes),...(sampleRegion?{sampleRegion}:{}),followingRows:included.map(item=>
+     ({row:item.row,label:item.cells.find(cell=>/[a-z]{2}/i.test(cell.text))?.text??''}))};
+   });
+   if(headerRow===undefined)return {rows:pageRows.slice(0,limit),nextRow:pageRows[limit]?.row??null,periodHeaderRows,...(geometry?{regions:[...(regions??[]),...alignedPdfRegions(rows)],contextRows:rows}:{}),
+    guidance:'Choose a matching headerRow from periodHeaderRows and preview it directly. Verify the actual table rows before saving.'};
+   region=periodHeaderRows.find(item=>item.row===headerRow)?.region;
+   if(!region)return {datasetSaved:false,assessment:{status:'rejected',reason:'header_not_found'},
+    periodHeaderRows,guidance:'Choose a detected headerRow and preview it before saving.'};
+  }
+  if(!Array.isArray(region)||region.length!==4||!region.every(value=>whole(value,0,1600)))
+   throw new Fault(400,'Choose a valid PDF text region');
+  const [left,top,width,height]=region;
+  const picks=rows.flatMap(({row,cells})=>{
+   const columns=cells.filter(({column,box:[x,y,w,h]})=>{
+    const inside=column===0?Math.min(x+w,left+width)-Math.max(x,left)>=Math.min(3,w/2):
+     x+w/2>=left&&x+w/2<=left+width;
+    return inside&&y+h/2>=top&&y+h/2<=top+height;
+   }).map(cell=>cell.column);
+   return columns.length?[{row,columns}]:[];
+  });
+  const selection=await this.pdfTextRegion(user,id,{fileId,page,region,...(picks.length?{picks}:{})});
+  if(selection.points?.length){
+   if(typeof save!=='boolean'||(save&&!validChartName(datasetName)))throw new Fault(400,'Choose a dataset name before saving');
+   if(!save)return {datasetSaved:false,rows:selection.points,assessment:pdfCaptureAssessment(selection.points),guidance:'Verify the selected values, then repeat with save:true.'};
+   const saved=await this.saveCharts(user,id,{fileId,page,textRegion:region,noteRows:selection.noteRows,periodUnit,
+    datasets:[{name:datasetName,rows:selection.points}]},{reviewSource:true});
+   return {datasetSaved:true,datasets:saved.map(({name,version})=>({name,version}))};
+  }
+  if(!selection.suggestion)return {datasetSaved:false,selection,assessment:{status:'rejected',reason:'no_readable_table'},
+   guidance:'No single readable table was identified. Narrow the rectangle to one table and include complete cells and period headers, or inspect a different page.'};
+  const source={fileId,page,...selection.suggestion,noteRows:selection.noteRows};
+  if(save)return this.stageChart(user,id,{...source,datasetName,save,periodUnit,textRegion:region});
+  try{
+   const result=await this.chartDraftPreview(user,id,source);
+   return {...result,datasetSaved:false,assessment:pdfCaptureAssessment(result.rows),
+    guidance:'Verify the metrics and periods, then repeat with save:true if appropriate.'};
+  }catch(error){
+   if(error.status!==422)throw error;
+   return {datasetSaved:false,assessment:{status:'rejected',reason:error.message},guidance:'Try a different candidate region.'};
+  }
+ }
  async stageChart(user,id,input) {
-  const {fileId,page,header,start,end,seriesRows,noteRows,datasetName,sections,save=false,periodUnit=null}=input;
+  const {fileId,page,header,start,end,columns,seriesRows,noteRows,datasetName,sections,save=false,periodUnit=null,textRegion}=input;
   if(typeof save!=='boolean'||(save&&datasetName===undefined&&sections===undefined))throw new Fault(400,'Choose a name before saving the extraction');
   if(periodUnit!==null&&!['year','quarter','month','week','day'].includes(periodUnit))throw new Fault(400,'Choose a valid period unit');
   if(datasetName!==undefined&&!validChartName(datasetName))throw new Fault(400,'Choose a valid dataset name');
@@ -451,7 +704,7 @@ export class ArtefactFiles {
      new Set(sections.map(section=>section.datasetName)).size!==sections.length))
    throw new Fault(400,'Choose distinct names and source rows for each dataset');
   const chosen=sections?.flatMap(section=>section.seriesRows)??seriesRows;
-  const spec={fileId,page,header,start,end,...(chosen?{seriesRows:chosen}:{}),...(noteRows?{noteRows}:{}),
+  const spec={fileId,page,header,start,end,...(columns?{columns}:{}),...(textRegion?{textRegion}:{}),...(chosen?{seriesRows:chosen}:{}),...(noteRows?{noteRows}:{}),
    ...(datasetName?{datasetName}:{}),...(sections?{sections}:{}),periodUnit};
   const preview=await this.chartDraftPreview(user,id,spec);
   if(save){
@@ -459,7 +712,7 @@ export class ArtefactFiles {
    const datasets=sections?sections.map(section=>({name:section.datasetName,
     rows:preview.rows.filter(row=>section.seriesRows.includes(row.sourceRow))})):[{name:datasetName,rows:preview.rows}];
    if(datasets.some(dataset=>!dataset.rows.some(row=>row.value!==null)))throw new Fault(422,'Each saved section needs a readable value');
-   const saved=await this.saveCharts(user,id,{fileId,page,noteRows,periodUnit,datasets},{reviewSource:true});
+   const saved=await this.saveCharts(user,id,{fileId,page,noteRows,periodUnit,textRegion,datasets},{reviewSource:true});
    return {datasetSaved:true,datasets:saved.map(({name,version})=>({name,version})),
     guidance:'These snapshots are available to query now. Verify them with query_data, then update the dashboard. Invite the user to use Review source in Datasets.'};
   }
@@ -560,6 +813,13 @@ export class ArtefactFiles {
   const file = this.file(await this.state(user,id),fileId,true);
   if(file.original.sha256 !== sha256) throw new Fault(409,'Uploaded source no longer matches its receipt');
  }
+ async suggestRecipe(user,id,{fileId,section}){
+  const file=this.file(await this.state(user,id,'edit'),fileId);
+  if(!['csv','xls','xlsx'].includes(file.format))throw new Fault(400,'Automatic column detection is available for CSV and spreadsheet files');
+  const sections=await this.content(file);
+  if(!whole(section,1,sections.length))throw new Fault(400,'Choose a source section');
+  return suggestTabularRecipe(sections[section-1].rows,section);
+ }
  async configure(user,id,input) {
   if(!inputKeys(input,['artefact','name','fileId','spec','mode','expectedVersion','preview']) ||
      typeof input.name !== 'string' || !/^[a-z][a-z0-9_-]{0,59}$/.test(input.name) ||
@@ -575,7 +835,7 @@ export class ArtefactFiles {
    await this.state(user,id,'edit');
    return {...quality,totalRows:rows.length,rows:boundedPreview(rows)};
   }
-  if(result.status === 'needs_review') throw new Fault(409,'Correct the header mismatch before saving');
+  if(result.status === 'needs_review') throw new Fault(409,result.warnings[0]?.issue??'Review the extraction before saving');
   const capturedAt = input.mode === 'snapshot' ? new Date().toISOString() : null;
   const data = capturedAt ? Buffer.from(JSON.stringify(result)) : null;
   if(data?.length > 8 * 1024 * 1024) throw new Fault(413,'Extracted snapshot exceeds 8 MB. Narrow the recipe.');
@@ -605,32 +865,418 @@ export class ArtefactFiles {
    return {removed:dataset.name};
   });
  }
+ async flagDataset(user,id,input){
+  const {name,expectedVersion,flagged}=input;
+  if(!inputKeys(input,['artefact','name','expectedVersion','flagged'])||typeof name!=='string'||
+     !whole(expectedVersion,1,Number.MAX_SAFE_INTEGER)||typeof flagged!=='boolean')
+   throw new Fault(400,'Choose a saved dataset version and review status');
+  return this.store.recordTransaction(id,user,async c=>{
+   const state=await this.state(user,id,'edit',c);
+   const current=state.datasets.find(dataset=>dataset.name===name);
+   if(!current)throw new Fault(404,'Dataset no longer exists');
+   if(current.version!==expectedVersion)throw new Fault(409,'Dataset changed. Reload before changing its review status.');
+   const dataset={...current,flagged};
+   await this.store.recordWrite('operation','',artefactFilesKey(id),{
+    ...state,datasets:state.datasets.map(item=>item.name===name?dataset:item)
+   },c);
+   const {snapshot,...summary}=dataset;
+   return summary;
+  });
+ }
+ async extendCombined(user,id,input){
+  const {fileId,name,section=1,templateDataset,constants,expectedVersion,proposal,apply=false}=input;
+  if(typeof fileId!=='string'||typeof apply!=='boolean'||(name!==undefined&&!validChartName(name))||
+     (templateDataset!==undefined&&!validChartName(templateDataset))||
+     (constants!==undefined&&(!constants||typeof constants!=='object'||Array.isArray(constants)))||
+     (apply&&(!name||!whole(expectedVersion,1,Number.MAX_SAFE_INTEGER)||typeof proposal!=='string')))
+   throw new Fault(400,'Choose a file and confirm the proposed target version before applying');
+  const state=await this.state(user,id,'edit'),file=this.file(state,fileId);
+  if(!['csv','xls','xlsx'].includes(file.format))
+   return {status:'needs_review',guidance:'This file needs its own extraction first. Review its source, save an extract, then extend the combined dataset using its existing matching fields.'};
+  const sections=await this.content(file);
+  if(!whole(section,1,sections.length))throw new Fault(400,'Choose a source section');
+  const source=sections[section-1].rows;
+  const targets=state.datasets.filter(item=>item.kind==='combined'&&(!name||item.name===name));
+  if(name&&!targets.length)throw new Fault(404,'Combined dataset unavailable');
+  if(name&&targets[0].fileIds.includes(fileId))return {status:'already_added',name,version:targets[0].version};
+  if(apply&&targets[0].version!==expectedVersion)throw new Fault(409,'Combined dataset changed. Preview the extension again.');
+  const options=targets.flatMap(target=>target.fileIds.includes(fileId)?[]:target.spec.inputs.flatMap(mapping=>{
+   const template=state.datasets.find(item=>item.name===mapping.dataset&&!item.kind);
+   const original=template?.spec;
+   if(!original?.headerRow||!original.columns.every(column=>column.header)||original.splitColumns||original.delimiter||
+      (templateDataset&&templateDataset!==target.name&&template.name!==templateDataset))return [];
+   const index=source.slice(0,30).findIndex(row=>original.columns.every(column=>String(row[column.column-1]??'').trim()===column.header.trim()));
+   if(index<0||index+1>=source.length)return [];
+   const spec={...original,section,headerRow:index+1,startRow:index+2,endRow:source.length};
+   return [{target,mapping,template,spec}];
+  }));
+  const distinct=[...new Map(options.map(option=>[JSON.stringify([option.target.name,option.spec,option.mapping.fields??null,option.mapping.constants??null]),option])).values()];
+  const choices=distinct.map(({target,template,mapping})=>({name:target.name,version:target.version,templateDataset:template.name,
+   keyFields:target.spec.keyFields,constantFields:Object.keys(mapping.constants??{})}));
+  if(distinct.length!==1)return {status:'needs_review',choices,guidance:distinct.length
+   ?'Ask which target dataset and recipe to use, then preview with its name and templateDataset.'
+   :'No compatible header-checked recipe matched. Ask how the new file should map or save a reviewed extract first.'};
+  const [{target,mapping,template,spec}]=distinct;
+  if(Object.keys(mapping.constants??{}).some(key=>!Object.hasOwn(constants??{},key)))
+   return {status:'needs_review',choices,guidance:'Confirm the new file’s identity or scope for the listed constant fields before merging.'};
+  const extraction=extractRows(sections,spec,file);
+  if(extraction.status!=='ready'||!extraction.rows.length)
+   return {status:'needs_review',warnings:extraction.warnings,guidance:'The source contains invalid or missing data. Review the extraction before merging.'};
+  const inputName='input_'+hash(JSON.stringify([target.name,fileId,template.name])).slice(0,24);
+  const staged={dataset:{name:inputName,fileId,spec,mode:'snapshot',capturedAt:new Date().toISOString()},extraction};
+  const added={dataset:inputName,...(mapping.fields?{fields:mapping.fields}:{}),...(constants?{constants}:{})};
+  const versions=target.spec.inputs.map(input=>[input.dataset,state.datasets.find(item=>item.name===input.dataset)?.version]);
+  const currentProposal=hash(JSON.stringify([fileId,target.name,target.version,versions,template.name,spec,added]));
+  if(apply&&proposal!==currentProposal)throw new Fault(409,'The extraction plan changed. Preview the extension again.');
+  const result=await this.compose(user,id,{name:target.name,expectedVersion:target.version,keyFields:target.spec.keyFields,
+   inputs:[...target.spec.inputs,added]},{staged,preview:!apply,expectedInputs:versions});
+  return {...result,templateDataset:template.name,...(!apply?{proposal:currentProposal}:{})};
+ }
+ async compose(user,id,input,{staged,preview=false,expectedInputs=[]}={}){
+  const {name,expectedVersion=0,keyFields,inputs}=input;
+  if(!validChartName(name)||!whole(expectedVersion,0,Number.MAX_SAFE_INTEGER)||!Array.isArray(inputs)||!whole(inputs.length,2,20)||
+     !Array.isArray(keyFields)||!whole(keyFields.length,1,6)||keyFields.some(key=>!combinedField(key))||new Set(keyFields).size!==keyFields.length||
+     inputs.some(item=>!validChartName(item?.dataset)||item.dataset===name)||new Set(inputs.map(item=>item.dataset)).size!==inputs.length)
+   throw new Fault(400,'Choose a name, matching fields and at least two distinct source datasets');
+  const state=await this.state(user,id,'edit');
+  const prior=state.datasets.find(item=>item.name===name);
+  if(expectedInputs.some(([source,version])=>state.datasets.find(item=>item.name===source)?.version!==version))
+   throw new Fault(409,'A source dataset changed. Preview the extension again.');
+  if((prior?.version??0)!==expectedVersion||(prior&&prior.kind!=='combined'))throw new Fault(409,'Dataset changed or name already in use');
+  const previous=prior?JSON.parse((await this.objects.get(prior.snapshot)).toString()):null;
+  if(prior&&JSON.stringify(prior.spec.keyFields)!==JSON.stringify(keyFields)&&
+     previous.rows.some(row=>Object.values(row.cells).some(cell=>cell.decision)))
+   throw new Fault(409,'Create a new dataset to change matching fields after review decisions have been saved');
+  const rows=new Map(),fileIds=new Set(),columns=new Set(keyFields);
+  const versions=new Map();
+  for(const input of inputs){
+   const temporary=staged?.dataset.name===input.dataset;
+   const dataset=temporary?staged.dataset:state.datasets.find(item=>item.name===input.dataset&&item.kind!=='combined');
+   if(!dataset)throw new Fault(404,'Source dataset unavailable: '+input.dataset);
+   const file=this.file(state,dataset.fileId);
+   fileIds.add(file.id);if(!temporary)versions.set(dataset.name,dataset.version);
+   const defaultColumns=dataset.spec.columns.filter(({key})=>dataset.kind!=='chart'||!['method','quality'].includes(key));
+   const fields=input.fields??Object.fromEntries(defaultColumns.map(({key})=>[key,key]));
+   const constants=input.constants??{};
+   if(!fields||Array.isArray(fields)||typeof fields!=='object'||!constants||Array.isArray(constants)||typeof constants!=='object'||
+      Object.entries(fields).some(([target,source])=>!combinedField(target)||!dataset.spec.columns.some(column=>column.key===source))||
+      Object.entries(constants).some(([key,value])=>!combinedField(key)||!combinedValue(value)||Object.hasOwn(fields,key)))
+    throw new Fault(400,'Invalid field mapping for '+input.dataset);
+   if(dataset.kind==='chart'){
+    const missingKey=Object.entries(fields).find(([target,source])=>['series','category'].includes(source)&&!keyFields.includes(target));
+    if(missingKey)throw new Fault(422,'Include '+missingKey[0]+' as a matching field to keep chart series and periods distinct');
+   }
+   for(const field of [...Object.keys(fields),...Object.keys(constants)])columns.add(field);
+   if(columns.size>30)throw new Fault(413,'A combined dataset supports up to 30 fields');
+   let offset=0;
+   do{
+    const page=temporary?{rows:staged.extraction.rows,totalRows:staged.extraction.rows.length,nextOffset:null}:
+     await this.query(user,id,{dataset:'uploaded-file',name:dataset.name,offset,limit:100},[dataset]);
+    if(page.totalRows>500)throw new Fault(413,'A combined input supports up to 500 rows');
+    for(const sourceRow of page.rows){
+     const values={...constants,...Object.fromEntries(Object.entries(fields).map(([key,source])=>[key,
+      source==='category'&&sourceRow.periodLabel?sourceRow.periodLabel:sourceRow[source]??null]))};
+     if(keyFields.some(key=>!combinedValue(values[key])))throw new Fault(422,'Missing matching field in '+input.dataset+' at row '+sourceRow.source?.row);
+     const key=JSON.stringify(keyFields.map(field=>values[field]));
+     if(!rows.has(key))rows.set(key,{id:hash(key),keys:Object.fromEntries(keyFields.map(field=>[field,values[field]])),cells:{}});
+     if(rows.size>2000)throw new Fault(413,'A combined dataset supports up to 2,000 rows');
+     const row=rows.get(key);
+     for(const [field,value] of Object.entries(values)){
+      if(!combinedValue(value))continue;
+      const sourceColumn=dataset.spec.columns.find(column=>column.key===fields[field]);
+      const measurement=dataset.kind==='chart'?(fields[field]==='value'?sourceRow.measurement:null):sourceColumn?.measurement;
+      const reported=dataset.kind==='chart'?(fields[field]==='value'?sourceRow.sourceValue:undefined):
+       measurement&&typeof value==='number'?value/measurement.scale:undefined;
+      const reading={value,measurement,reported,
+       label:(fields[field]==='value'?sourceRow.sourceLabel:undefined)??sourceColumn?.title??sourceColumn?.header??fields[field],dataset:dataset.name,
+       source:{...sourceRow.source,...(dataset.kind!=='chart'&&fields[field]?{column:sourceColumn?.column}:{})}};
+      const evidenceId=hash(JSON.stringify([dataset.name,sourceRow.id,field,value,measurement,sourceRow.source]));
+      const cell=row.cells[field]??={accepted:null,readings:[]};
+      if(!cell.readings.some(item=>item.id===evidenceId))cell.readings.push({id:evidenceId,...reading});
+      if(cell.readings.length>40)throw new Fault(413,'Too many readings for one cell');
+     }
+    }
+    if(page.nextOffset===offset)throw new Fault(413,'Source row exceeds combined dataset size limit');
+    offset=page.nextOffset;
+   }while(offset!==null);
+  }
+  if(fileIds.size<2)throw new Fault(400,'Choose extracts from at least two different files');
+  const oldRows=new Map((previous?.rows??[]).map(row=>[row.id,row]));
+  for(const row of rows.values())for(const [field,cell] of Object.entries(row.cells)){
+   const old=oldRows.get(row.id)?.cells[field];
+   const signature=reading=>JSON.stringify([reading.value,reading.measurement?.unit,reading.measurement?.currency,
+    reading.measurement?.unit==='number'?reading.measurement.sourceUnit?.trim().toLowerCase():undefined]);
+   const unified=new Set(cell.readings.map(signature));
+   const priorValues=new Set(old?.readings.map(signature)??[]);
+   cell.conflict=unified.size>1;
+   cell.accepted=cell.readings.some(item=>item.id===old?.accepted)?old.accepted:cell.conflict?null:cell.readings[0].id;
+   if(old?.decision&&cell.accepted===old.accepted&&[...unified].every(value=>priorValues.has(value)))cell.decision=old.decision;
+  }
+  const bytes=Buffer.from(JSON.stringify({rows:[...rows.values()]}));
+  if(bytes.length>8*1024*1024)throw new Fault(413,'Combined snapshot exceeds the evidence size limit');
+  const summary={name,version:expectedVersion,rows:rows.size,newRows:[...rows.keys()].filter(key=>!oldRows.has(hash(key))).length,
+   conflicts:[...rows.values()].reduce((count,row)=>count+Object.values(row.cells).filter(cell=>cell.conflict&&!cell.decision).length,0)};
+  if(preview)return {status:'preview',...summary,guidance:'Apply this version if the user requested the extension and the mapping is clear. Conflicts remain reviewable.'};
+  const snapshot=await this.objects.put(bytes,'application/json');
+  const inputSnapshot=staged?await this.objects.put(Buffer.from(JSON.stringify(staged.extraction)),'application/json'):null;
+  return this.store.recordTransaction(id,user,async c=>{
+   const current=await this.state(user,id,'edit',c);
+   if((current.datasets.find(item=>item.name===name)?.version??0)!==expectedVersion||
+      [...versions].some(([source,version])=>current.datasets.find(item=>item.name===source)?.version!==version))
+    throw new Fault(409,'A dataset changed. Reload before combining again.');
+   if(staged&&(current.datasets.some(item=>item.name===staged.dataset.name)||!current.files.some(file=>file.id===staged.dataset.fileId)))
+    throw new Fault(409,'The uploaded file or its extract changed. Preview again.');
+   if(current.datasets.length+Number(!prior)+Number(!!staged)>20)throw new Fault(413,'A Spark can hold up to 20 extracted datasets');
+   const inputDataset=staged?{...staged.dataset,version:nextDatasetVersion(current),snapshot:inputSnapshot}:null;
+   const dataset={name,kind:'combined',mode:'snapshot',fileIds:[...fileIds],version:inputDataset?inputDataset.version+1:nextDatasetVersion(current),
+    capturedAt:new Date().toISOString(),spec:{keyFields,inputs,columns:[...columns].map(key=>({key}))}};
+   await this.store.recordWrite('operation','',artefactFilesKey(id),{...current,datasetVersion:dataset.version,
+    datasets:[...current.datasets.filter(item=>item.name!==name),...(inputDataset?[inputDataset]:[]),{...dataset,snapshot}]},c);
+   return staged?{status:'saved',...summary,...dataset,guidance:'Query the same dataset name. Open Review combined data to inspect changes or resolve conflicts.'}:dataset;
+  });
+ }
+ async extractionPlan(user,id,input={}){
+  await this.state(user,id,input.action&&input.action!=='inspect'?'edit':'view');
+  const key='extraction-plan:'+id;
+  if(!input.action||input.action==='inspect')return await this.store.recordRead('operation','',key)??null;
+  return this.store.recordTransaction(id,user,async c=>{
+   const state=await this.state(user,id,'edit',c);
+   const prior=await this.store.recordRead('operation','',key,c);
+   if(input.expectedVersion!==(prior?.version??0))throw new Fault(409,'Extraction plan changed. Inspect it before updating.');
+   let plan=structuredClone(prior);
+   if(input.action==='start'){
+    if(typeof input.brief!=='string'||!input.brief.trim()||input.brief.length>3000||
+     !validChartName(input.target)||!Array.isArray(input.fields)||!whole(input.fields.length,1,12)||
+     input.fields.some(field=>!validChartName(field.id)||typeof field.label!=='string'||!field.label.trim()||field.label.length>160)||
+     new Set(input.fields.map(field=>field.id)).size!==input.fields.length||
+     !Array.isArray(input.sources)||!whole(input.sources.length,1,50)||new Set(input.sources.map(source=>source.fileId)).size!==input.sources.length||
+     input.sources.some(source=>!state.files.some(file=>file.id===source.fileId)||typeof source.subject!=='string'||!source.subject.trim()||source.subject.length>160))
+     throw new Fault(400,'Provide a brief, target dataset, distinct fields and uploaded sources with subject labels.');
+    plan={brief:input.brief,target:input.target,fields:input.fields.map(({id,label})=>({id,label})),
+     sources:input.sources.map(({fileId,subject})=>({fileId,subject})),coverage:input.fields.flatMap(field=>input.sources.map(source=>({
+      fieldId:field.id,fileId:source.fileId,status:'not-searched',searches:[],captures:[],reason:null
+     })))};
+   }else{
+    if(!plan)throw new Fault(409,'Start an extraction plan first.');
+    const cell=plan.coverage.find(cell=>cell.fieldId===input.fieldId&&cell.fileId===input.fileId);
+    if(!cell)throw new Fault(400,'Choose a planned field and source.');
+    if(input.action!=='resolve'||!['incompatible','unavailable'].includes(input.status)||
+      typeof input.reason!=='string'||!input.reason.trim()||input.reason.length>500)
+     throw new Fault(400,'Choose a coverage outcome and explain its evidence.');
+    if(!cell.searches.length)throw new Fault(409,'Search for this field before declaring a gap.');
+    if(cell.searches.some(search=>search.readable)&&!cell.captures.length)
+     throw new Fault(409,'Inspect the readable candidate before resolving this field as unavailable or incompatible.');
+    if(input.status==='unavailable'&&cell.captures.some(capture=>capture.saved))throw new Fault(409,'This field has a saved capture. Map it or explain an incompatibility.');
+    cell.status=input.status;cell.reason=input.reason;
+   }
+   plan.version=(prior?.version??0)+1;plan.updatedAt=new Date().toISOString();
+   await this.store.recordWrite('operation','',key,plan,c);
+   return plan;
+  });
+ }
+ async extractionEvidence(user,id,{fieldId,fileId,search,capture}){
+  if(!fieldId)return;
+  const key='extraction-plan:'+id;
+  return this.store.recordTransaction(id,user,async c=>{
+   await this.state(user,id,'edit',c);
+   const plan=await this.store.recordRead('operation','',key,c);
+   const cell=plan?.coverage.find(cell=>cell.fieldId===fieldId&&cell.fileId===fileId);
+   if(!cell)throw new Fault(400,'Choose a planned field and source.');
+   if(search){
+    cell.searches.push(search);cell.searches=cell.searches.slice(-10);
+    cell.status='searched';
+   }
+   if(capture){
+    cell.captures.push(capture);cell.captures=cell.captures.slice(-10);
+    cell.status=capture.saved?'captured':capture.readable?'candidate':'capture-failed';
+   }
+   cell.reason=null;plan.version++;plan.updatedAt=new Date().toISOString();
+   await this.store.recordWrite('operation','',key,plan,c);
+   return plan;
+  });
+ }
+ async saveComparison(user,id,{name='report_comparison',plan}){
+  if(!validChartName(name))throw new Fault(400,'Choose a valid comparison dataset name');
+  const state=await this.state(user,id,'edit');
+  const prior=state.datasets.find(dataset=>dataset.name===name);
+  if(prior&&(!prior.comparison||prior.kind!=='combined'))throw new Fault(409,'Choose another comparison dataset name');
+  const extraction=await this.extractionPlan(user,id);
+  const previous=prior?JSON.parse((await this.objects.get(prior.snapshot)).toString()):null;
+  const rows=[],versions=new Map(),fileIds=new Set();
+  for(const measure of plan.measures)for(const cell of measure.cells){
+   fileIds.add(cell.fileId);
+   const keys={measure:measure.label,period:measure.period,subject:extraction?.sources.find(source=>source.fileId===cell.fileId)?.subject??cell.fileId};
+   const values={...keys,basis:cell.basis,value:null,display:null,unit:cell.unit??null,currency:cell.currency??null};
+   let source={fileId:cell.fileId};
+   let measurement,denominatorSource;
+   if(!cell.gap){
+    const dataset=state.datasets.find(item=>item.name===cell.dataset&&item.version===cell.version&&!item.flagged);
+    if(!dataset)throw new Fault(409,'A comparison source changed. Verify the plan again.');
+    versions.set(dataset.name,dataset.version);
+    const page=await this.query(user,id,cell.query);
+    const point=page.rows[0];
+    if(!point)throw new Fault(409,'A comparison reading is unavailable. Verify the plan again.');
+    Object.assign(values,{value:point.value,display:point.display,unit:point.unit,currency:point.currency});
+    source=point.source;denominatorSource=point.denominatorSource;
+    measurement={unit:point.unit,currency:point.currency,scale:1,sourceUnit:point.unit};
+   }
+   const rowId=hash(JSON.stringify(keys));
+   rows.push({id:rowId,keys,cells:Object.fromEntries(Object.entries(values).filter(([key])=>!Object.hasOwn(keys,key)).map(([key,value])=>{
+    const reading={id:hash(JSON.stringify([rowId,key,value,source])),value,source,dataset:cell.dataset,
+     label:cell.series,...(key==='value'?{measurement,denominatorSource,derivation:cell.denominator?{operation:'ratio-percent',numerator:cell.series,denominator:cell.denominator,dataset:cell.dataset,version:cell.version}:null}:{}),basis:cell.basis};
+    const old=previous?.rows.find(row=>row.id===rowId)?.cells[key];
+    return [key,{accepted:reading.id,conflict:false,readings:[reading],
+     ...(old?.decision&&old.accepted===reading.id?{decision:old.decision}:{})}];
+   }))});
+  }
+  const snapshot=await this.objects.put(Buffer.from(JSON.stringify({rows})),'application/json');
+  return this.store.recordTransaction(id,user,async c=>{
+   const current=await this.state(user,id,'edit',c);
+   if((current.datasets.find(dataset=>dataset.name===name)?.version??0)!==(prior?.version??0)||
+      [...versions].some(([name,version])=>!current.datasets.some(dataset=>dataset.name===name&&dataset.version===version)))
+    throw new Fault(409,'A comparison source changed while saving.');
+   if(!prior&&current.datasets.length>=20)throw new Fault(413,'A Spark can hold up to 20 extracted datasets');
+   const dataset={name,kind:'combined',comparison:true,mode:'snapshot',version:nextDatasetVersion(current),
+    fileIds:[...fileIds],capturedAt:new Date().toISOString(),spec:{keyFields:['measure','period','subject'],
+     inputs:[...versions.keys()].map(dataset=>({dataset})),columns:Object.keys({...rows[0].keys,...rows[0].cells}).map(key=>({key}))},snapshot};
+   if(extraction&&extraction.target===name){
+    const key='extraction-plan:'+id;
+    const latest=await this.store.recordRead('operation','',key,c);
+    if(latest?.version!==extraction.version)throw new Fault(409,'Extraction plan changed during save.');
+    for(const measure of plan.measures)for(const cell of measure.cells){
+     const field=latest.fields.find(field=>field.id===measure.fieldId||field.label===measure.label);
+     const coverage=latest.coverage.find(item=>item.fieldId===field?.id&&item.fileId===cell.fileId);
+     if(coverage&&!cell.gap){
+      coverage.status='mapped';coverage.mapping={dataset:cell.dataset,version:cell.version,series:cell.series,period:measure.period,
+       ...(cell.denominator?{denominator:cell.denominator}:{})};
+     }
+    }
+    latest.version++;latest.datasetVersion=dataset.version;latest.updatedAt=dataset.capturedAt;
+    await this.store.recordWrite('operation','',key,latest,c);
+   }
+   await this.store.recordWrite('operation','',artefactFilesKey(id),{...current,datasetVersion:dataset.version,
+    datasets:[...current.datasets.filter(item=>item.name!==name),dataset]},c);
+   const {snapshot:_,...publicDataset}=dataset;
+   return publicDataset;
+  });
+ }
+ async reviewCombined(user,id,input){
+  const {name,offset=0,limit=15,fileId,conflicts=false,rowId,field,readingId,expectedVersion}=input;
+  if(!validChartName(name)||!whole(offset,0,2000)||!whole(limit,1,100)||typeof conflicts!=='boolean')throw new Fault(400,'Choose a combined dataset');
+  const state=await this.state(user,id,'edit');
+  const dataset=state.datasets.find(item=>item.name===name&&item.kind==='combined');
+  if(!dataset)throw new Fault(404,'Combined dataset unavailable');
+  for(const source of dataset.fileIds)this.file(state,source);
+  const result=JSON.parse((await this.objects.get(dataset.snapshot)).toString());
+  if(readingId!==undefined){
+   if(dataset.version!==expectedVersion)throw new Fault(409,'Dataset changed. Reload before applying a review decision.');
+   const cell=result.rows.find(row=>row.id===rowId)?.cells[field];
+   if(!cell?.readings?.some(item=>item.id===readingId))throw new Fault(400,'Choose a reading from this cell');
+   cell.accepted=readingId;cell.decision={user,at:new Date().toISOString()};
+   const snapshot=await this.objects.put(Buffer.from(JSON.stringify(result)),'application/json');
+   return this.store.recordTransaction(id,user,async c=>{
+    const current=await this.state(user,id,'edit',c);
+    if(current.datasets.find(item=>item.name===name)?.version!==expectedVersion)throw new Fault(409,'Dataset changed. Reload before applying a review decision.');
+    const version=nextDatasetVersion(current);
+    await this.store.recordWrite('operation','',artefactFilesKey(id),{...current,datasetVersion:version,
+     datasets:current.datasets.map(item=>item.name===name?{...item,version,snapshot}:item)},c);
+    return {version};
+   });
+  }
+  const filtered=result.rows.filter(row=>Object.values(row.cells).some(cell=>
+   (!conflicts||(cell.conflict&&!cell.decision))&&(!fileId||cell.readings.some(item=>item.source?.fileId===fileId))));
+  const rows=boundedPreview(filtered.slice(offset),limit,512*1024);
+  if(!rows.length&&offset<filtered.length)throw new Fault(413,'A row exceeds the review response limit');
+  return {name,version:dataset.version,columns:dataset.spec.columns,rows,totalRows:filtered.length,
+   nextOffset:offset+rows.length<filtered.length?offset+rows.length:null};
+ }
  async query(user,id,input,pinned) {
-  if(!inputKeys(input,['dataset','name','offset','limit','shape']) || (input.shape!==undefined&&input.shape!=='series') || typeof input.name !== 'string' ||
+  const comparison=input?.shape==='comparison';
+  const keys=comparison?['dataset','name','shape','series','period','denominator']:['dataset','name','offset','limit','shape'];
+  const label=value=>typeof value==='string'&&value.length>0&&value.length<=240;
+  if(!inputKeys(input,keys) || (input.shape!==undefined&&!['series','comparison'].includes(input.shape)) || typeof input.name !== 'string' ||
+     (comparison&&(!label(input.series)||!label(input.period)||(input.denominator!==undefined&&!label(input.denominator)))) ||
      !whole(input.offset??0,0,10000) || !whole(input.limit??25,1,100)) throw new Fault(400,'Invalid uploaded dataset query');
   const state = await this.state(user,id);
   const dataset = (pinned??state.datasets).find(item => item.name === input.name);
   if(!dataset) throw new Fault(404,'Uploaded dataset unavailable in this Spark');
+  if(dataset.kind==='combined'){
+   if(input.shape)throw new Fault(400,'Combined datasets return flat rows');
+   for(const fileId of dataset.fileIds)this.file(state,fileId,!!pinned);
+   const result=JSON.parse((await this.objects.get(dataset.snapshot)).toString());
+   if(!pinned&&(await this.state(user,id)).datasets.find(item=>item.name===dataset.name)?.version!==dataset.version)
+    throw new Fault(409,'Dataset changed during this read. Reload and try again.');
+   const offset=input.offset??0,totalRows=result.rows.length;
+   const limit=input.limit??25;
+   const rows=boundedPreview(result.rows.slice(offset,offset+limit).map(row=>({
+    id:row.id,...Object.fromEntries(dataset.spec.columns.map(({key})=>{
+     const cell=row.cells[key];return [key,row.keys[key]??cell?.readings.find(item=>item.id===cell.accepted)?.value??null];
+    }))
+   })),limit,512*1024);
+   if(!rows.length&&offset<totalRows)throw new Fault(413,'A row exceeds the query response limit');
+   return {rows,totalRows,complete:offset===0&&rows.length===totalRows,nextOffset:offset+rows.length<totalRows?offset+rows.length:null,
+    provenance:{type:'uploaded-file',recipeVersion:dataset.version,dataMode:'snapshot',capturedAt:dataset.capturedAt,status:'ready',warnings:[]}};
+  }
   const file = this.file(state,dataset.fileId,!!pinned);
   const result = dataset.snapshot ? JSON.parse((await this.objects.get(dataset.snapshot)).toString()) :
    extractRows(await this.content(file),dataset.spec,file);
   const current = await this.state(user,id);
   if(!pinned && current.datasets.find(item => item.name === input.name)?.version !== dataset.version)
    throw new Fault(409,'Dataset changed during this read. Reload and try again.');
-  if(input.shape==='series'&&dataset.kind!=='chart')throw new Fault(400,'Series queries require a chart snapshot');
+  if(input.shape&&dataset.kind!=='chart')throw new Fault(400,'Series queries require a chart snapshot');
   const periodLabel=period=>result.periodUnit==='year'&&/^\d{2}$/.test(period)?'20'+period:period;
   const series=dataset.kind==='chart'?(result.series??chartSeries(result.rows)).map(group=>({...group,entries:group.entries.map(point=>({
    ...point,periodLabel:periodLabel(point.period)
   }))})):null;
-  const entries=input.shape==='series'?series:result.rows
+  const entries=comparison?[comparisonReading(series,input)].filter(Boolean):input.shape==='series'?series:result.rows
    ?(series?result.rows.map(point=>({...point,periodLabel:periodLabel(point.category)})):result.rows)
    :series.flatMap(({label,entries})=>entries.map(({period,...point})=>({...point,series:label,category:period})));
   const offset=input.offset??0, rows=boundedPreview(entries.slice(offset),input.limit??25,512*1024);
   return {rows,totalRows:entries.length,complete:offset===0&&rows.length===entries.length,nextOffset:offset+rows.length<entries.length?offset+rows.length:null,
    provenance:{type:'uploaded-file',file:describe(file),recipeVersion:dataset.version,dataMode:dataset.mode,
-    capturedAt:dataset.capturedAt,status:result.status,warnings:result.warnings,
+    capturedAt:dataset.capturedAt,status:result.status,warnings:result.warnings,columns:dataset.spec.columns,
     ...(dataset.kind==='chart'?{footnotes:result.footnotes??[],noteRows:result.noteRows??[],periodUnit:result.periodUnit??null}:{} )}};
  }
+}
+
+export function preferredPdfTableRegion(region,regions){
+ const [x,y,w,h]=region;
+ const grid=regions.find(item=>{
+  if(item.signal!=='column-grid')return false;
+  const [left,top,width,height]=item.region;
+  return Math.abs(left-x)<=16&&Math.abs(top-y)<=16&&Math.abs(top+height-y-h)<=32&&left+width>x+w+12;
+ });
+ return grid?.region??region;
+}
+
+export function pdfTableContext(region,rows){
+ const [left,top,width,height]=region,right=left+width,bottom=top+height;
+ const lines=rows.flatMap(({cells})=>{
+  const enclosed=cells.filter(({box:[x,,w]})=>x>=left-12&&x+w<=right+12);
+  if(!enclosed.length)return [];
+  const label=enclosed.map(cell=>cell.text.trim()).filter(Boolean).join(' ');
+  const box=pdfCellBounds(enclosed.map(cell=>cell.box));
+  return box&&label?[{label,box}]:[];
+ }).sort((a,b)=>a.box[1]-b.box[1]);
+ const caption=lines.filter(({label,box:[x,y,,h]})=>{
+  const gap=top-y-h,letters=label.replace(/[^a-z]/gi,'');
+  return gap>=-3&&gap<=24&&x<=left+width*0.5&&label.length<=120&&letters.length>=5&&
+   (/^(?:table\b|schedule\b|consolidated statements\b)/i.test(label)||
+    (letters===letters.toUpperCase()&&label.split(/\s+/).length<=12));
+ }).at(-1);
+ const notes=[];
+ let noteBottom=bottom;
+ for(const line of lines){
+  const [,y,,h]=line.box;
+  if(y<bottom-3)continue;
+  if(y-noteBottom>(notes.length?15:38))break;
+  if(!/^(?:\([a-z0-9]{1,3}\)|\[[a-z0-9]{1,3}\]|[*†‡]|notes?:|see accompanying notes\b)\s*/i.test(line.label))continue;
+  notes.push(line);noteBottom=y+h;
+  if(notes.length>=6)break;
+ }
+ const expanded=pdfCellBounds([region,...(caption?[caption.box]:[]),...notes.map(line=>line.box)]);
+ return {region:caption||notes.length?expanded??region:region,captureRegion:region,
+  ...(caption?{caption:caption.label}:{}),...(notes.length?{footnotes:notes.map(line=>line.label)}:{})};
 }
 
 const pdfTextKey=value=>value.trim().replace(/\s+/g,' ');
@@ -760,6 +1406,63 @@ function pdfHeader(pageRows,row,width,minimum){
  return null;
 }
 
+function alignedPdfRegions(rows){
+ const groups=[];
+ let group=[];
+ const numeric=cell=>/^(?:[$£€]\s*)?[-(]?\d[\d,.]*\)?%?$/.test(cell.text.trim());
+ const flush=()=>{
+  if(group.length>=3){
+   const region=pdfCellBounds(group.flatMap(row=>row.cells.map(cell=>cell.box)));
+   if(region)groups.push({signal:'aligned-columns',region});
+  }
+  group=[];
+ };
+ for(const row of rows){
+  const values=row.cells.filter(numeric);
+  if(values.length<2||row.cells.every(numeric)){flush();continue}
+  const positions=values.map(({box:[x,,width]})=>x+width);
+  const top=values[0].box[1],prior=group.at(-1);
+  if(prior&&(top-prior.top<2||top-prior.top>55||positions.length!==prior.positions.length||
+    positions.some((position,index)=>Math.abs(position-prior.positions[index])>12)))flush();
+  group.push({cells:row.cells,positions,top});
+ }
+ flush();
+ return groups.slice(0,12);
+}
+
+function pdfCellBounds(boxes){
+ if(!boxes.length)return null;
+ const left=Math.max(0,Math.floor(Math.min(...boxes.map(box=>box[0])))-2);
+ const top=Math.max(0,Math.floor(Math.min(...boxes.map(box=>box[1])))-2);
+ const right=Math.min(1600,Math.ceil(Math.max(...boxes.map(([x,,width])=>x+width)))+2);
+ const bottom=Math.min(1600,Math.ceil(Math.max(...boxes.map(([,y,,height])=>y+height)))+2);
+ return right-left>=8&&bottom-top>=8?[left,top,right-left,bottom-top]:null;
+}
+
+function fullPdfTableCells(header,yearCells,rows,end){
+ const left=Math.min(...yearCells.map(cell=>cell.box[0]))-12;
+ const headerTop=Math.min(...yearCells.map(cell=>cell.box[1]));
+ let last=headerTop;
+ const seen=[];
+ const minimumValues=Math.min(3,yearCells.flatMap(cell=>cell.text.trim().split(/\s+/)).length);
+ for(const row of rows.slice(0,50)){
+  const cells=row.cells.filter(({box:[x,y]})=>x<end&&y>headerTop);
+  if(!cells.length)continue;
+  const top=Math.min(...cells.map(cell=>cell.box[1]));
+  if(top-last>52)break;
+  const values=cells.filter(cell=>cell.box[0]>=left).flatMap(cell=>cell.text.trim().split(/\s+/));
+  if(values.length>=2&&values.every(pdfPeriod))break;
+  if(values.filter(value=>/^[$£€]?[-\d,.]+%?$/.test(value)).length>=minimumValues)last=Math.max(last,top);
+  seen.push(...cells);
+ }
+ return seen.filter(cell=>cell.box[1]<=last+12);
+}
+
+function pdfCaptureAssessment(rows){
+ const numericValues=rows.filter(row=>Number.isFinite(row.value)).length;
+ return {status:numericValues?'readable':'rejected',numericValues,missingValues:rows.length-numericValues,
+  series:[...new Set(rows.map(row=>row.series))],periods:[...new Set(rows.map(row=>row.category))]};
+}
 export function selectedPdfTable(pageRows,picks){
  const selected=[...new Map(picks.map(pick=>[pick.row,[...new Set(pick.columns)].sort((a,b)=>a-b)])).entries()]
   .sort((a,b)=>a[0]-b[0]).map(([row,picked])=>({row,picked,line:text(pageRows[row-1])}));
@@ -768,8 +1471,9 @@ export function selectedPdfTable(pageRows,picks){
   const minimum=Math.max(1,item.row-120,Math.min(selected[0].row,item.row-35));
   for(let header=item.row-1;header>=minimum;header--){
    const periods=pdfPeriodCells(text(pageRows[header-1]));
-   if(!whole(periods.length,2,30)||!periods.every((period,i)=>pdfPeriod(period.value)&&
-    (!i||Number(period.value)>Number(periods[i-1].value))))continue;
+   if(!whole(periods.length,2,30)||!periods.every(period=>pdfPeriod(period.value)))continue;
+   const direction=Math.sign(Number(periods.at(-1).value)-Number(periods[0].value));
+   if(!direction||!periods.every((period,i)=>!i||(Number(period.value)-Number(periods[i-1].value))*direction>0))continue;
    const aligned=alignPdfRow(item.line,periods);
    if(!aligned)continue;
    const columns=item.picked.flatMap(column=>aligned.indices.has(column)?[aligned.indices.get(column)]:[]);
@@ -821,6 +1525,11 @@ export function matchPdfTextRegion(pageRows,lines){
   if(exact.length===1)return {row:exact[0],text:line,complete:true};
   const partial=exact.length===0&&cropped.includes(' ')?page.reduce((matches,value,index)=>
    (' '+value+' ').includes(' '+cropped+' ')?[...matches,index+1]:matches,[]):[];
+  if(exact.length===0&&partial.length===0&&cropped.includes(' ')){
+   const clipped=page.flatMap((value,index)=>value.startsWith(cropped)&&value.length>cropped.length&&
+    value[cropped.length]!==' '?[index+1]:[]);
+   if(clipped.length===1)return {row:clipped[0],text:line,complete:false,clippedRight:true};
+  }
   return {row:partial.length===1?partial[0]:null,text:line,complete:false};
  });
  const candidates=rows.filter(item=>{
@@ -838,6 +1547,69 @@ export function matchPdfTextRegion(pageRows,lines){
   if(header)suggestion={header:header.header,start,end};
  }
  return {rows,suggestion};
+}
+
+// Poppler can merge neighboring columns in layout text. Recover complete
+// numeric rows from the spatial crop, where adjacent charts have been removed.
+export function croppedPdfTable(pageRows,lines){
+ lines=lines.map(line=>line.clippedRight?{...line,text:line.text.trimEnd().replace(/\s+\S+$/,'')}:line);
+ const headers=lines.flatMap((line,index)=>{
+  if(!line.row)return [];
+  const trailing=line.text.match(/(?:^|\s)((?:19|20)\d{2}(?:\s+(?:19|20)\d{2})+)\s*$/)?.[1];
+  if(!trailing)return [];
+  const years=trailing.split(/\s+/),direction=Math.sign(Number(years[1])-Number(years[0]));
+  return direction&&years.every((year,i)=>!i||(Number(year)-Number(years[i-1]))*direction>0)?[{index,line,years}]:[];
+ });
+ if(headers.length!==1)return [];
+ const [{index,line,years}]=headers;
+ const caption=pageRows.slice(Math.max(0,line.row-5),line.row-1).map(text)
+  .findLast(value=>/\bamounts in (?:thousands|millions|billions)\b/i.test(value))??'';
+ const statedScale=caption.match(/\b(thousands|millions|billions)\b/i)?.[1].toLowerCase();
+ const numeric=/^(?:([$€£])\s*)?(-?\d[\d,]*(?:\.\d+)?)(%)?$/;
+ const continuation=/^(?:per\b|attributable to\b|common share\b)/i;
+ const width=years.length>2&&lines.slice(index+1).some(item=>{
+  if(!item.clippedRight)return false;
+  const tokens=item.text.trim().split(/\s+/),remaining=years.length-1;
+  return tokens.length>=remaining&&tokens.slice(-remaining).every(token=>numeric.test(token))&&
+   !numeric.test(tokens.at(-years.length)??'');
+ })?years.length-1:years.length;
+ const rows=[];
+ const labels=new Set();
+ for(let i=index+1;i<lines.length;i++){
+  const item=lines[i],tokens=item.text.trim().split(/\s+/);
+  const count=width<years.length&&item.clippedRight?width:years.length;
+  let firstValue=tokens.length;
+  while(firstValue&&numeric.test(tokens[firstValue-1]))firstValue--;
+  const values=tokens.slice(firstValue).map(token=>numeric.exec(token));
+  const extra=line.clippedRight&&!item.clippedRight?1:0;
+  if(values.length<count||values.length>count+extra||!item.row)continue;
+  let label=tokens.slice(0,firstValue).join(' ');
+  if(!label&&i>index+1){
+   const previous=lines[i-1];
+   const nearby=previous.row?item.row-previous.row>0&&item.row-previous.row<=2:
+    pageRows.slice(Math.max(0,item.row-3),item.row-1).some(row=>pdfTextKey(text(row)).startsWith(pdfTextKey(previous.text)+' '));
+   if(!/\d/.test(previous.text)&&nearby){
+    const next=lines[i+1],following=next?.row===item.row+1?next.text:text(pageRows[item.row]??[]).trim();
+    label=[previous.text,continuation.test(following)?following:''].filter(Boolean).join(' ');
+   }
+  }
+  label=label.replace(/\s+\d{1,2}$/,'').trim();
+  if(!/[a-z]/i.test(label)||label.length>120||labels.has(label))return [];
+  labels.add(label);
+  const unit=values[0][3]??values[0][1]??'';
+  if(values.some(value=>(value[3]??value[1]??'')!==unit))return [];
+  const perShare=/\bper (?:common )?share\b/i.test(label);
+  const scale=unit==='%'||perShare||!statedScale?1:scales[statedScale.slice(0,-1)];
+  const method='text',quality='exact';
+  const measurement=unit?{unit:unit==='%'?'percent':perShare?'currency-per-share':'currency',
+   currency:currencyNames[unit]??null,scale,sourceUnit:[unit,perShare?'per share':scale>1?statedScale:''].filter(Boolean).join(' ')}:undefined;
+  rows.push(...values.slice(0,width).map((matched,column)=>{
+   const sourceValue=Number(matched[2].replaceAll(',','')),category=years[column];
+   return {series:label,category,value:sourceValue*scale,method,quality,sourceRow:item.row,
+    sourceLabel:label,sourcePeriod:category,sourceValue,...(measurement?{measurement}:{})};
+  }));
+ }
+ return rows.length>=width*2&&rows.length<=150?rows:[];
 }
 
 function nextDatasetVersion(state){

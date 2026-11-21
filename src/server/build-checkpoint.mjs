@@ -18,4 +18,4 @@ export function sourceBuildBudget({maxEdits=40,maxFailures=4}={}){
   get remainingRepairs(){return Math.max(0,maxFailures-failures)}
  };
 }
-export function publicTurn({checkpoint,...turn}){return {...turn,...(checkpoint?.sourceRepairPaused?{sourceRepairPaused:true}:{}),...(checkpoint?.presentationDraft?{preparedPresentation:true}:{}),...(checkpoint?.presentationSources?{capturedPresentationResearch:true}:{}),...(checkpoint?.presentationDecision?{layoutDecision:checkpoint.presentationDecision}:{})}}
+export function publicTurn({checkpoint,...turn}){return {...turn,...(checkpoint?.sourceRepairPaused?{sourceRepairPaused:true}:{}),...(checkpoint?.modelRequestPaused?{modelRequestPaused:true}:{}),...(checkpoint?.presentationDraft?{preparedPresentation:true}:{}),...(checkpoint?.presentationSources?{capturedPresentationResearch:true}:{}),...(checkpoint?.presentationDecision?{layoutDecision:checkpoint.presentationDecision}:{})}}

@@ -16,7 +16,12 @@ export async function proxyModel(body,res,context,requestHeaders={},{fetcher=fet
  const model=context.model??await selectedModel();
  if(model.provider!=='openrouter'||!['openai-completions','anthropic-messages'].includes(model.api)||new URL(model.baseUrl).origin!=='https://openrouter.ai')throw Error('Container model gateway currently supports the selected configured OpenRouter endpoint only');
  if(body.model!==model.id)throw Error('Model differs from configured route');
- const count=(context.modelRequests??0)+1;context.modelRequests=count;if(count>32)throw Error('Build model request budget exhausted');
+ const count=(context.modelRequests??0)+1;context.modelRequests=count;
+ if(count>(context.modelRequestLimit??32)){
+  const error=Object.assign(Error('The build reached its model request limit. Work is saved for resume.'),{code:'BUILD_MODEL_REQUEST_PAUSED'});
+  context.onModelBudget?.(error);
+  throw error;
+ }
  const key=await keyProvider(model.provider),reasoning=authoringReasoningPolicy(model),outputTokens=Math.min(Number(body.max_tokens)||modelOutputLimit(model),modelOutputLimit(model));
  await context.onModelRequest?.({model:model.id,request:count,reasoningMode:reasoning.mode,maxOutputTokens:outputTokens,...(reasoning.effort?{reasoningEffort:reasoning.effort}:{})});
  const upstream=await fetcher(`${model.baseUrl.replace(/\/$/,'')}${model.api==='anthropic-messages'?'/v1/messages':'/chat/completions'}`,{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${key}`,...(model.api==='anthropic-messages'?{'x-api-key':key,'anthropic-version':requestHeaders['anthropic-version']??'2023-06-01',...(requestHeaders['anthropic-beta']?{'anthropic-beta':requestHeaders['anthropic-beta']}:{} )}:{})},body:JSON.stringify({...body,...(reasoning.request?{reasoning:reasoning.request,reasoning_effort:undefined,include_reasoning:undefined}:{}),max_tokens:outputTokens,max_completion_tokens:undefined}),signal:context.controller.signal,redirect:'error'});

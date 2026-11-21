@@ -1,7 +1,7 @@
 import React,{useEffect,useId,useLayoutEffect,useRef,useState} from 'react';
 import {ChevronLeft,ChevronRight,CircleHelp,FileText,GripVertical,Hand,Minus,Plus,Search,Trash2,X} from 'lucide-react';
 
-type Measurement={unit:string;currency:string|null;scale:number;sourceUnit:string};
+export type Measurement={unit:string;currency:string|null;scale:number;sourceUnit:string};
 type Point={draftKey?:string;series:string;category:string;value:number|null;method:'vision'|'manual'|'text';quality:'estimated'|'exact'|'unresolved';sourceRow?:number;sourceLabel?:string;sourceHeading?:string;sourcePeriod?:string;sourceValue?:number;measurement?:Measurement;sourceMeasurement?:Measurement};
 type PickPoint={value:number|null;measurement?:Measurement};
 type Region=[number,number,number,number];
@@ -18,6 +18,7 @@ type Footnote={marker:string;text:string|null;sourceRows:number[];complete:boole
  references:{row:number;label:string;seriesRows:number[]}[]};
 type TableSelection={
  suggestion:{header:number;start:number;end:number;columns?:number[];seriesRows?:number[]}|null;
+ points?:Point[];
  noteRows?:number[];
  footnotes?:Footnote[];
 };
@@ -26,7 +27,7 @@ type Api=(path:string,body?:unknown,signal?:AbortSignal)=>Promise<any>;
 type LabelSuggestion={row:number;label:string;status:'review'|'suggested'};
 type SavedChart={name:string;version:number;page:number;region?:Region|null;textRegion?:Region|null;partitioned?:boolean};
 
-const unitOptions=[['','—'],['number','Number'],['percent','Percent'],['index-points','Index points'],
+export const unitOptions=[['','—'],['number','Number'],['percent','Percent'],['index-points','Index points'],
  ['currency:','Currency (unspecified)'],['currency-per-share:','Currency per share (unspecified)'],
  ...['EUR','GBP','USD','CAD','AUD','JPY','CHF'].flatMap(code=>[
   ['currency:'+code,code],['currency-per-share:'+code,code+' / share']
@@ -39,7 +40,7 @@ const columnMinimums={series:110,unit:84,value:72};
 const columnMaximum=700;
 type ColumnKind=keyof typeof columnDefaults;
 export const scaleOptions=[[1,'Ones'],[1000,'Thousands'],[1000000,'Millions'],[1000000000,'Billions']] as const;
-function unitOption(measurement?:Measurement){
+export function unitOption(measurement?:Measurement){
  if(!measurement)return '';
  return measurement.unit.startsWith('currency')?measurement.unit+':'+(measurement.currency??''):measurement.unit;
 }
@@ -103,7 +104,7 @@ function Footnotes({notes}:{notes:Footnote[]}){
  </section>;
 }
 
-export function ChartReview({artefact,fileId,fileName,pageNumbers,existing,reservedNames,openDraft,api,onClose,onSaved}:{artefact:string;fileId:string;fileName:string;existing:SavedChart|null;reservedNames:string[];openDraft?:boolean;pageNumbers:number[];api:Api;onClose:()=>void;onSaved:(datasets:any[])=>void}){
+export function ChartReview({artefact,fileId,fileName,pageNumbers,existing,reextract,reservedNames,openDraft,api,onClose,onSaved}:{artefact:string;fileId:string;fileName:string;existing:SavedChart|null;reextract?:{name:string;page:number};reservedNames:string[];openDraft?:boolean;pageNumbers:number[];api:Api;onClose:()=>void;onSaved:(datasets:any[])=>void}){
  const image=useRef<HTMLImageElement>(null);
  const documentPane=useRef<HTMLDivElement>(null),splitPane=useRef<HTMLDivElement>(null);
  const searchMark=useRef<HTMLSpanElement>(null);
@@ -139,7 +140,7 @@ export function ChartReview({artefact,fileId,fileName,pageNumbers,existing,reser
  }
  useEffect(()=>()=>{cancelTable();pendingSearch.current?.abort()},[]);
 
- const [page,setPage]=useState(existing?.page??pageNumbers[0]??1),[png,setPng]=useState(''),[region,setRegion]=useState<Region|null>(null);
+ const [page,setPage]=useState(existing?.page??reextract?.page??pageNumbers[0]??1),[png,setPng]=useState(''),[region,setRegion]=useState<Region|null>(null);
  const [draft,setDraft]=useState<Point[]>([]),[proposed,setProposed]=useState<Point[]>([]);
  const [periodUnit,setPeriodUnit]=useState<PeriodUnit>('');
  const [excludedRows,setExcludedRows]=useState<string[]>([]);
@@ -457,7 +458,7 @@ export function ChartReview({artefact,fileId,fileName,pageNumbers,existing,reser
    const result=await api('/api/file-chart-text-region',{artefact,fileId,page,region:rect,...(picks.length?{picks}:{})});
    if(regionRequest.current!==request)return;
    setSelection(result);
-   if(result.suggestion)queueTableRead(result.suggestion,result,request);
+   if(result.suggestion||result.points?.length)queueTableRead(result.suggestion,result,request);
    else clearTablePreview();
   }catch(error){if(regionRequest.current===request){setError((error as Error).message);clearTablePreview()}}
   finally{if(regionRequest.current===request)setMapping(false)}
@@ -467,13 +468,13 @@ export function ChartReview({artefact,fileId,fileName,pageNumbers,existing,reser
   try{setSource(await api('/api/artefact-file-read',{artefact,fileId,section,startRow,limit:15}))}
   catch(error){setError((error as Error).message)}
  }
- async function queueTableRead(range:NonNullable<TableSelection['suggestion']>,picked:TableSelection|null,request=regionRequest.current){
+ async function queueTableRead(range:TableSelection['suggestion'],picked:TableSelection|null,request=regionRequest.current){
   setWaiting(true);setLabelStatus('');
   const controller=new AbortController();
   pendingTable.current=controller;
   const input={artefact,fileId,page,...range};
   try{
-   const {rows}=await api('/api/file-chart-text',input,controller.signal);
+   const rows=picked?.points??(await api('/api/file-chart-text',input,controller.signal)).rows;
    if(regionRequest.current!==request)return;
    setDraft(current=>[...rows.map((point:Point)=>{
     const saved=edits.current.get(pointKey(point));
@@ -485,6 +486,7 @@ export function ChartReview({artefact,fileId,fileName,pageNumbers,existing,reser
    setNoteRows(picked?.noteRows??[]);
    setNotes(picked?.footnotes??[]);
    setWaiting(false);
+   if(!range){pendingTable.current=null;return}
    const key=JSON.stringify([page,range.header,range.start,range.end,range.seriesRows??null]);
    function apply(answers:LabelSuggestion[]){
     const labels=new Map(answers.map(answer=>[answer.row,answer]));
@@ -677,8 +679,8 @@ export function ChartReview({artefact,fileId,fileName,pageNumbers,existing,reser
  return <section className="chart-review" aria-label="Inspect PDF chart">
   <header className="artefact-files-header"><div className="chart-review-title">
    <button type="button" disabled={busy} onClick={onClose}>← Datasets</button>
-   <div><h2>{existing?'Edit dataset':'New dataset'}</h2><div className="chart-review-filename">{fileName}</div></div>
-  </div></header>
+   <div><h2>{existing?'Edit dataset':reextract?'Re-extract '+reextract.name:'New dataset'}</h2><div className="chart-review-filename">{fileName}</div></div>
+  </div>{reextract&&<p>Choose the table on the report page and save it under a new dataset name.</p>}</header>
   <div ref={splitPane} className="chart-review-columns" style={{'--chart-document-split':split+'%'} as React.CSSProperties}>
    <section className="chart-review-source" aria-label="Report viewer">
     <div className="chart-viewer-toolbar">
@@ -803,7 +805,7 @@ export function ChartReview({artefact,fileId,fileName,pageNumbers,existing,reser
     {error&&<p role="alert">{error}</p>}
     {method==='text'?<div className="chart-label-status" role="status">
      {mapping?'Finding table cells…':waiting?'Reading table cells…':labelStatus||
-      (selection&&!selection.suggestion?'Adjust the box to include matching table columns.':!draft.length?'Select table cells on the PDF.':'')}
+      (selection&&!selection.suggestion&&!selection.points?.length?'Adjust the box to include matching table columns.':!draft.length?'Select table cells on the PDF.':'')}
     </div>:<button type="button" disabled={busy||!region||region[2]<8||region[3]<8} onClick={()=>void readVision()}>{busy?'Reading region…':'Read selected region with vision'}</button>}
     {!!proposed.length&&<div><h3>Vision proposal</h3>
      {group(proposed).map(([label,entries])=><details key={label} open>

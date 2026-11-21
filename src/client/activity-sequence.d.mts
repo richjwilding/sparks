@@ -1,1 +1,2 @@
 export function activitySequence<S extends {id:string;order?:number},N extends {id:string;order?:number}>(notes:N[],steps:S[]):{key:string;steps:S[];note?:N}[];
+export function chatTimeline<M extends {id:string;role:string;text?:string;turnId?:string},T extends {id:string;status:string;kind?:string;prompt?:string;progress?:unknown}>(messages:M[],turns:T[],sharedMessages?:{id:string}[]):({kind:'message';message:M}|{kind:'turn';turn:T})[];

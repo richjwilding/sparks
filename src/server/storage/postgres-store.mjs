@@ -152,7 +152,7 @@ export class PostgresStore{
    if(activeTurns.length>=2||activeTurns.some(t=>t.artefact===artefact))throw new Fault(429,'An agent turn is already active for this Spark or your turn limit is reached');
    const parent=resumeOf?await this.read('turn',user,resumeOf,c):null,checkpoint=resumeOf?resumeCheckpoint(parent,{user,artefact,base,dataVersion:(await this.artefact(artefact,c))?.dataVersion??0}):null;
    const turn={...(checkpoint?{checkpoint,resumeOf}:{}),id:randomUUID(),user,artefact,prompt,requestId,kind,...(inputHash?{inputHash}:{}),...(modelSelection?{model:modelSelection.model,modelPreferenceVersion:modelSelection.version}:{}),base,worker:this.worker,status:'running',events:[],started:Date.now()};
-   if(parent){parent.resumedBy=turn.id;await this.write('turn',user,parent.id,parent,c)}await this.write('turn',user,turn.id,turn,c);kind!=='manual'&&await this.message(user,artefact,{role:'user',text:prompt,revision:turn.base},c);return {turn,duplicate:false};
+   if(parent){parent.resumedBy=turn.id;await this.write('turn',user,parent.id,parent,c)}await this.write('turn',user,turn.id,turn,c);kind!=='manual'&&await this.message(user,artefact,{role:'user',text:prompt,turnId:turn.id,revision:turn.base},c);return {turn,duplicate:false};
   });
  }
  async updateProgress(turn,progress){await this.pool.query("UPDATE documents SET data=jsonb_set(data,'{progress}',$1::jsonb) WHERE kind='turn' AND owner=$2 AND key=$3",[JSON.stringify(progress),turn.user,turn.id])}

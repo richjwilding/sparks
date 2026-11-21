@@ -24,3 +24,13 @@ test('OpenRouter native workers send ordinary top-level effort and retain the ad
  const descriptor=workerModelDescriptor(model);assert.equal(descriptor.compat.supportsMidConvoEffort,false);assert.equal(descriptor.compat.forceAdaptiveThinking,true);assert.deepEqual(descriptor.thinkingLevelMap,map);assert.equal(model.compat.supportsMidConvoEffort,true);
  assert.equal(workerModelDescriptor({...model,provider:'anthropic'}).compat.supportsMidConvoEffort,true);assert.equal(workerModelDescriptor({...model,api:'openai-completions'}).compat.supportsMidConvoEffort,true);
 });
+
+test('model request exhaustion signals a resumable pause before contacting the provider',async()=>{
+ const model=catalogModels([glm])[0];let paused;
+ const context={model,modelRequests:48,modelRequestLimit:48,onModelBudget:error=>{paused=error}};
+ await assert.rejects(proxyModel({model:model.id},null,context,{}, {
+  keyProvider:async()=>assert.fail('request should never get a key'),
+  fetcher:async()=>assert.fail('request should never reach the provider')
+ }),{code:'BUILD_MODEL_REQUEST_PAUSED'});
+ assert.equal(paused?.code,'BUILD_MODEL_REQUEST_PAUSED');
+});
