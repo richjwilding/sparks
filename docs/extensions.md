@@ -24,6 +24,8 @@ The provider joins the existing registry. Administrators configure application c
 query({dataset:'mcp',connector:'example-notes',tool:'list_notes',arguments:{}})
 ```
 
+An optional `chatQuery({text,limit,signal})` maps a published-chat question to `{tool,arguments}` within that provider. It uses the viewer’s account, approved read-tool schemas and conservative fresh-evidence checks. Without it, chat uses owner-loaded queries pinned at publication. See [published-chat setup](connect-a-knowledge-service.md#6-enable-private-chat-on-published-sparks).
+
 Raw MCP results retain their native text/content-block semantics and explicit coverage. Tool-specific pages belong inside `arguments`; no universal exhaustive inventory or typed table is inferred. The browser/model never receives the provider token. The registry checks membership, Spark access, enabled connector/tool, reviewed schema and connection generations before/after dispatch. Unknown tools and writes remain blocked.
 
 The example requires your own compatible notes service; it is not a deployed service or a working credential. Its tests use invented MCP responses. Protected raw results declare `snapshotSupport:false`: a viewer's consent alone cannot prove access to retained records. Do not turn this flag on without an approved verifier at the source's actual scope. Tenant-scoped adapters may implement the existing reviewed organisation/tool verifier; record-level ACL sources need their corresponding capability binding.

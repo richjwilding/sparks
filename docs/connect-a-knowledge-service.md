@@ -92,3 +92,13 @@ Render live SDK results or explicit managed inputs rather than embedding fetched
 The example declares `snapshotSupport:false` and `resourceSelection:'none'`: raw queries are live-only. It does not include a source-specific snapshot or derived-output permission verifier. Do not flip this flag or promise protected saved/shared analysis merely because an account connected successfully.
 
 If your connector adds retention, integrate the common Data settings/storage and implement checks at the actual source permission scope. See the [retention requirements](connector-interface-contract.md#live-reads-snapshots-and-sharing) and [acceptance checklist](knowledge-mcp-profile.md#provider-acceptance-checklist). This remains separate from ordinary MCP registration and does not require adapting unrelated MCPs.
+
+## 6. Enable private chat on published Sparks
+
+A registration may supply `chatQuery({text,limit,signal})`, returning only `{tool,arguments}` for one of its approved read tools. This is trusted operator code that maps a question into the provider's actual query contract. It cannot select a different connector, credentials or endpoint. The example maps a bounded question to `search_items`; replace that mapping for your own service.
+
+Without that hook, published chat uses the owner-loaded native queries frozen into that published release. Load the intended view before publishing. Subsequent draft queries do not enter an existing release; republish to change its scope. If neither source exists, chat reports how to configure it instead of claiming it has no connected data.
+
+Every read uses the current viewer's source account and approved tool/schema policy. Before answering, after answering and when an old answer is reopened, Sparks re-reads the exact native queries and compares their returned evidence. Changed or inaccessible evidence hides the old answer; a denial during answering prevents the answer from being saved. This conservative private-chat check is separate from general snapshot or derived-dataset eligibility. Raw registrations remain live-only. The effective common data policy and snapshot sharing checks still apply to a source with a supported retained-access binding.
+
+Use the [team handoff checklist](team-handoff.md) and `npm run test:knowledge` to exercise the public HTTPS/OAuth registration and private-chat path with invented data before integrating a real service.

@@ -12,3 +12,6 @@ playwright-report/
 *.log
 
 .local/
+
+# Generated receipt belongs to each standalone export, not the maintained source tree.
+/PUBLIC_EXPORT.json

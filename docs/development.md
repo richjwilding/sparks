@@ -53,3 +53,9 @@ Saving an extraction or review decision while Snapshot is active advances the dr
 `tests/uploaded-data.test.mjs` covers accepted edits in Snapshot mode, dependent combined datasets, publication pinning and file access. Set `UPLOADED_DATA_TEST_EXCEL=1`, `CONTAINER_ENGINE=docker` and `DOCUMENT_WORKER_IMAGE` to a locally built approved document worker to include real XLS/XLSX parsing. These two checks are skipped without that flag. Build the document worker with `npm run build:office`. Set `DOCUMENT_WORKER_IMAGE` on the native app to use that reader with local file storage too. Without a configured image, local development uses `UPLOAD_PYTHON` (default `/usr/bin/python3`) and requires the appropriate reader libraries in that interpreter.
 
 For isolated durable-store coverage, also set `UPLOADED_DATA_TEST_STORAGE_CONFIG` to a protected storage configuration file. An optional `UPLOADED_DATA_TEST_HOST` override supports services exposed on localhost. The test creates and drops its own metadata schema.
+
+## Source handoff and export receipts
+
+Use the [team handoff checks](team-handoff.md) for standalone installation and an independent knowledge provider. The tracked source tree contains no `PUBLIC_EXPORT.json`: `scripts/export-public.mjs` creates a new hash receipt for each allowlisted export. Never reuse an old export receipt to validate a newer Git checkout.
+
+The ExcelJS subtree pins `uuid` 11.1.1 through a scoped override to address GHSA-w5hq-g745-h8pq while preserving its CommonJS `v4` API. Workbook import/export, charts and conditional-formatting regressions verify the supported behavior; rerun those checks before changing the override.

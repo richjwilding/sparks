@@ -23,7 +23,8 @@
     "build:app": "node scripts/build-app.mjs",
     "app:up": "node scripts/app-container.mjs up",
     "app:stop": "node scripts/app-container.mjs stop",
-    "app:status": "node scripts/app-container.mjs status"
+    "app:status": "node scripts/app-container.mjs status",
+    "test:knowledge": "node scripts/check-knowledge-provider.mjs"
   },
   "dependencies": {
     "@aiden0z/pptx-renderer": "1.4.0",
@@ -73,6 +74,9 @@
   "overrides": {
     "@xeroapi/xero-mcp-server": {
       "zod": "4.6.6"
+    },
+    "exceljs": {
+      "uuid": "11.1.1"
     }
   },
   "description": "Self-hosted AI workspace for interactive tools, presentations and workbooks",

@@ -23,7 +23,7 @@ export class McpDataCache{
   const result=await this.registry.fetchQuery(user,a,q,{signal}),manifest={connector:q.connector,query:q,schemaHash:grant.tool.schemaHash,provenance:result.provenance};
   while(this.cache.size&&(this.cache.size>=128||[...this.cache.values()].reduce((n,x)=>n+bytes(x.result),0)+bytes(result)>16*1024*1024))this.cache.delete(this.cache.keys().next().value);this.cache.set(k,{spark:a.id,expires:this.now()+this.ttl,result:structuredClone(result),manifest});return result;
  }
- async query(user,a,q,{signal,readScope}={}){
+ async query(user,a,q,{signal,readScope,fresh=false}={}){
   this.registry.validateQuery(a,q);await this.store.authorize(user,a.id);
   const p=await this.policy(a);
   if(p.mode==='snapshot'&&this.registry.providers.get(q.connector)?.snapshotSupport!==false){
@@ -38,7 +38,7 @@ export class McpDataCache{
    return structuredClone({...entry.result,provenance:{...entry.result.provenance,dataMode:'snapshot',capturedAt:s.capturedAt,sourceAccessCheckedAt:proof?.checkedAt??new Date(this.now()).toISOString(),sharing:p.sharing,coverage:'Captured tool response; only the explicitly loaded query/page is included.'}});
   }
   q=this.registry.providers.get(q.connector)?.normalizeQuery?.(q)??q;
-  const result=await this.live(user,a,q,signal);if((await this.policy(a)).version!==p.version)throw new Fault(409,'Connector data mode changed during the read; reload');await this.remember(user,a,q);return result;
+  const result=await this.live(user,a,q,signal,{fresh});if((await this.policy(a)).version!==p.version)throw new Fault(409,'Connector data mode changed during the read; reload');await this.remember(user,a,q);return result;
  }
  verificationKey(entry){const p=this.registry.providers.get(entry.manifest.connector);return p?.snapshotAccessScope==='organisation-tool'?canonical({connector:entry.manifest.connector,tool:entry.query.tool,organisation:entry.manifest.provenance.organisation,schema:entry.schemaHash}):key(entry.query)}
  async verifyEntries(user,id,entries){const checked=new Set();for(const e of entries){const k=this.verificationKey(e);if(!checked.has(k)){await this.registry.verify(user,id,e.manifest,{snapshot:true});checked.add(k)}}}

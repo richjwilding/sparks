@@ -91,14 +91,15 @@ npm run dev
 
 Use an actual eligible OpenRouter model ID in `PI_MODEL`; the example is a placeholder. Do not commit your key. You can select supported models and authoring limits in the studio. Model calls and connected searches can incur provider charges.
 
-Open [localhost:4310](http://localhost:4310). This default development mode uses synthetic local identities and file-backed state in `.phase0`; it is for a local developer, not a shared deployment. Create a Spark with **No data** to start from a brief. An isolated preview uses `*.localhost:4311`.
+Open [127.0.0.1:4310](http://127.0.0.1:4310). This default development mode uses synthetic local identities and file-backed state in `.phase0`; it is for a local developer, not a shared deployment. Create a Spark with **No data** to start from a brief. An isolated preview uses `*.localhost:4311`.
 
 For Podman, set `CONTAINER_ENGINE=podman` and start your rootless engine/machine before building. Container isolation is required for agent work; the process compiler fallback is a debugging option, not an equivalent security boundary.
 
-Native PowerPoint generation additionally needs the document worker:
+Uploaded Excel/PDF reading and native PowerPoint generation can use the document worker:
 
 ```sh
 CONTAINER_ENGINE=docker npm run build:office
+export DOCUMENT_WORKER_IMAGE=localhost/sparks-native-worker:1
 ```
 
 The normal slide preview renders in the browser. The native worker uses python-pptx, Pillow and three pinned native PPTX helpers; see [worker details](docs/native-worker.md) and [credits](docs/open-source.md). Spreadsheet viewing/editing uses the built JavaScript bundle.
@@ -159,6 +160,8 @@ The application image contains the public core. Optional private packages and pr
 PostgreSQL holds durable metadata, conversations and managed records. S3-compatible storage holds immutable source/native files and retained objects; Redis provides transient caching. Storage can instead use managed external services. Browser previews remain isolated from Studio, and data access passes through the permission-checking backend. Containers on one host share its kernel; this is not a separate-VM boundary.
 
 See [architecture details](docs/architecture.md) and the [container deployment runbook](docs/app-container.md) for networking, mounts, persistence and rollback. Native-host startup and the lightweight file store remain available for development.
+
+For another team bringing its own knowledge service, use the [supported-feature matrix and acceptance checklist](docs/team-handoff.md). The native MCP connection path and published chat work without a private package; source-specific typed APIs and general retained-data verifiers have separate contracts.
 
 ## Configure a shared deployment
 

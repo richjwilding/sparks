@@ -9,3 +9,15 @@ test('workbook bounds, external formulas, unauthorized reads and orphan candidat
 test('source verification survives manual edits and fails closed on revocation',()=>setup(async ctx=>{let allowed=true;ctx.service.dataAccess={verify:async()=>{if(!allowed)throw Error('Source revoked')},merge:async(a,b)=>b??a};const firstBase=await ctx.service.build('full',ctx.a.id,null,{operation:'create',name:'Source',starter:'blank'},{research:{owner:'full',manifest:'test'}});const {turn}=await ctx.store.turn('full',ctx.a.id,'Create','source-workbook');const r=await ctx.store.commit(ctx.a.id,null,firstBase.candidate.source,firstBase.candidate.build,turn.id);allowed=false;await assert.rejects(ctx.service.asset('full',ctx.a.id,r.id,r.project.primaryFile,'download'),/revoked/)}));
 
 test('parallel workbook operations are ordered and failed edits do not break the queue',async()=>{const {serialTools}=await import('../src/server/serial-tools.mjs');let count=0,max=0,active=0;const call=serialTools(async op=>{active++;max=Math.max(max,active);try{await new Promise(r=>setTimeout(r,2));if(op==='workbook-edit')throw Error('Rejected');return ++count}finally{active--}});const result=await Promise.allSettled([call('workbook-create'),call('workbook-inspect'),call('workbook-edit'),call('source')]);assert.equal(max,1);assert.equal(result[2].status,'rejected');assert.equal(result[3].value,3)});
+
+test('ExcelJS extended conditional formats round-trip with the patched UUID dependency',async()=>{
+ const {default:ExcelJS}=await import('exceljs');
+ const book=new ExcelJS.Workbook(),sheet=book.addWorksheet('Conditional formatting');
+ sheet.addRows([[1],[2]]);
+ sheet.addConditionalFormatting({ref:'A1:A2',rules:[{type:'dataBar',cfvo:[{type:'min'},{type:'max'}],
+  color:{argb:'FF00AA00'},gradient:false}]});
+ const bytes=await book.xlsx.writeBuffer(),reopened=new ExcelJS.Workbook();
+ await reopened.xlsx.load(bytes);
+ assert.equal(reopened.worksheets[0].getCell('A2').value,2);
+ assert.equal(reopened.worksheets[0].conditionalFormattings[0].rules[0].type,'dataBar');
+});

@@ -6,6 +6,7 @@
 - [Native PowerPoint worker](native-worker.md)
 - [Installed connectors and content packs](extensions.md)
 - [Connect your own knowledge service](connect-a-knowledge-service.md)
+- [Team handoff and provider acceptance](team-handoff.md)
 - [Knowledge MCP service profile](knowledge-mcp-profile.md)
 - [Data connector interface contract](connector-interface-contract.md)
 - [Open-source credits](open-source.md)

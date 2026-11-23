@@ -14,12 +14,12 @@ export async function checkPublishedSchemas(store,artefact,definitions,c){
  for(const [type,def]of Object.entries(r.recordSchemas??{})){const next=definitions[type];if(!next||next.version!==def.version||schemaHash(next.schema)!==schemaHash(def.schema))throw new Fault(409,'A published version uses this saved-data format. Unpublish before an incompatible schema change; migrations are not available yet.')}
 }
 export class Publications{
- constructor(base,{allowMember=()=>true}={}){
-  this.base=base;this.allowMember=allowMember;this.scope=new AsyncLocalStorage();const self=this;
+ constructor(base,{allowMember=()=>true,connectorQueries=async()=>[]}={}){
+  this.base=base;this.allowMember=allowMember;this.connectorQueries=connectorQueries;this.scope=new AsyncLocalStorage();const self=this;
   this.store=new Proxy(base,{get(target,name){
    if(name==='authorize')return (...args)=>self.authorize(...args);
    if(name==='head')return (id,...rest)=>{const r=self.scope.getStore();return r?.artefact===id?r.revision:target.head(id,...rest)};
-   if(name==='artefact')return async(id,...rest)=>{const a=await target.artefact(id,...rest),r=self.scope.getStore();return r?.artefact===id?{...a,...r.data,mcpSources:r.data.mcpSources??[],mcpTenants:r.data.mcpTenants??{},exa:r.data.exa??{enabled:false,searchTypes:['auto']},releaseId:r.id}:a};
+   if(name==='artefact')return async(id,...rest)=>{const a=await target.artefact(id,...rest),r=self.scope.getStore();return r?.artefact===id?{...a,...r.data,mcpSources:r.data.mcpSources??[],connectorQueryPlans:r.data.connectorQueryPlans??[],mcpTenants:r.data.mcpTenants??{},exa:r.data.exa??{enabled:false,searchTypes:['auto']},releaseId:r.id}:a};
    if(name==='dataSnapshot')return (user,id,ref)=>{const r=self.scope.getStore();return target.dataSnapshot(r?.artefact===id?r.snapshotOwner:user,id,ref)};
    const value=Reflect.get(target,name);return typeof value==='function'?value.bind(self.store):value;
   }});
@@ -46,7 +46,7 @@ export class Publications{
    if(input.action==='publish'){
     const head=await this.base.head(a,c);if(!head||head!==input.expectedRevision||(data.dataVersion??0)!==input.expectedDataVersion)throw new Fault(409,'Draft or data selection changed; review the current version before publishing');
     const r=await this.base.revision(head);if(!r?.runtime?.id||!r.code)throw new Fault(409,'A validated build is required');if(data.sourceArtefact==='knowledge'&&!connectedSourcePolicy(r.source).ok)throw new Fault(409,'Connect this Spark to managed runtime data before publishing');await this.base.checkRecordSchemas(a,r.recordSchemas??{},c);
-    const pinned={sourceArtefact:data.sourceArtefact,mcpSources:data.mcpSources??[],mcpTenants:data.mcpTenants??{},exa:data.exa??{enabled:false,searchTypes:['auto']},documents:data.documents??[],queries:data.queries??[],dataMode:data.dataMode??'live',snapshot:data.snapshot??null,dataVersion:data.dataVersion??0,sourceEpoch:data.sourceEpoch??0,connectorDataPolicy:await this.base.recordRead('operation',data.owner,'mcp-data-policy:'+a,c)};if(pinned.dataMode==='snapshot'&&!await this.base.dataSnapshot(user,a,pinned.snapshot?.id))throw new Fault(409,'Captured source data is unavailable');
+    const pinned={sourceArtefact:data.sourceArtefact,mcpSources:data.mcpSources??[],mcpTenants:data.mcpTenants??{},exa:data.exa??{enabled:false,searchTypes:['auto']},documents:data.documents??[],queries:data.queries??[],dataMode:data.dataMode??'live',snapshot:data.snapshot??null,dataVersion:data.dataVersion??0,sourceEpoch:data.sourceEpoch??0,connectorDataPolicy:await this.base.recordRead('operation',data.owner,'mcp-data-policy:'+a,c),connectorQueryPlans:await this.connectorQueries(data,c)};if(pinned.dataMode==='snapshot'&&!await this.base.dataSnapshot(user,a,pinned.snapshot?.id))throw new Fault(409,'Captured source data is unavailable');
     const uploaded=await this.base.recordRead('operation','',artefactFilesKey(a),c);
     // Preserve the release recipe and snapshot. File access still requires the underlying Spark grant.
     if(uploaded?.datasets.length){
