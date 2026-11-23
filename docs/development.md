@@ -59,3 +59,7 @@ For isolated durable-store coverage, also set `UPLOADED_DATA_TEST_STORAGE_CONFIG
 Use the [team handoff checks](team-handoff.md) for standalone installation and an independent knowledge provider. The tracked source tree contains no `PUBLIC_EXPORT.json`: `scripts/export-public.mjs` creates a new hash receipt for each allowlisted export. Never reuse an old export receipt to validate a newer Git checkout.
 
 The ExcelJS subtree pins `uuid` 11.1.1 through a scoped override to address GHSA-w5hq-g745-h8pq while preserving its CommonJS `v4` API. Workbook import/export, charts and conditional-formatting regressions verify the supported behavior; rerun those checks before changing the override.
+
+## Managed Python analysis
+
+Build the isolated runtime with `CONTAINER_ENGINE=docker npm run build:analysis` and set `ANALYSIS_WORKER_IMAGE` on the application. PI and Datasets can configure versioned scripts over saved data; completed outputs use the normal dataset/Snapshot/sharing lifecycle. See [Python analysis](python-analysis.md) for the script contract, limits, permissions and regression commands.

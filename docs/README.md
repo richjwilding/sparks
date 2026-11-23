@@ -4,6 +4,7 @@
 - [Architecture](architecture.md)
 - [Application container deployment](app-container.md)
 - [Native PowerPoint worker](native-worker.md)
+- [Managed Python analysis](python-analysis.md)
 - [Installed connectors and content packs](extensions.md)
 - [Connect your own knowledge service](connect-a-knowledge-service.md)
 - [Team handoff and provider acceptance](team-handoff.md)

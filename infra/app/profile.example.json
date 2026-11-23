@@ -10,6 +10,7 @@
     "DOCKER_HOST": "unix:///var/run/docker.sock",
     "WORKER_IMAGE": "localhost/builder-worker:phase0",
     "DOCUMENT_WORKER_IMAGE": "localhost/sparks-native-worker:1",
+    "ANALYSIS_WORKER_IMAGE": "localhost/sparks-analysis-worker:1",
     "PI_MODEL": "openrouter/anthropic/claude-haiku-5.5",
     "IDENTITY_MODE": "oidc",
     "IDENTITY_CONFIG": "/srv/sparks/private/identity.json",

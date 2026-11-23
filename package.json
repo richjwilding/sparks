@@ -24,7 +24,12 @@
     "app:up": "node scripts/app-container.mjs up",
     "app:stop": "node scripts/app-container.mjs stop",
     "app:status": "node scripts/app-container.mjs status",
-    "test:knowledge": "node scripts/check-knowledge-provider.mjs"
+    "test:knowledge": "node scripts/check-knowledge-provider.mjs",
+    "build:analysis": "node scripts/build-analysis-worker.mjs",
+    "test:python:browser": "node tests/python-analysis-browser.mjs",
+    "test:python:live": "node tests/python-analysis-live.mjs",
+    "test:python:live:variations": "node tests/python-analysis-live-variations.mjs",
+    "test:python:checks:live": "node tests/python-checks-live.mjs"
   },
   "dependencies": {
     "@aiden0z/pptx-renderer": "1.4.0",

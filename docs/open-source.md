@@ -40,3 +40,7 @@ A complete transitive notice distribution and a user-facing About/Credits surfac
 ## Application container components
 
 The application image uses digest-pinned [Node.js](https://github.com/nodejs/node) and [Docker CLI](https://github.com/docker/cli) images, Pi 1.4.0 and the Chromium headless-shell build selected by Playwright 1.56.1. These are runtime dependencies, not experiment tooling. Node.js/Pi retain their MIT notices; Docker CLI is Apache-2.0 and Chromium carries its upstream third-party notices. The adapted [Playwright seccomp profile](../infra/app/chromium-seccomp.json) retains its [Apache-2.0 licence](../infra/app/LICENSE.playwright); its origin and scoped change are documented in the [deployment runbook](app-container.md). Complete transitive/binary notice aggregation remains the separately tracked release gate.
+
+## Python analysis runtime
+
+The optional isolated analysis image pins pandas 2.3.3, NumPy 2.3.4, python-dateutil 2.9.0.post0, pytz 2025.2, six 1.17.0 and tzdata 2025.2 in `infra/analysis-worker/requirements.txt`, on the digest-pinned Python base in its Containerfile. pandas/NumPy use BSD licences; python-dateutil preserves its dual Apache-2.0/BSD notice, pytz/six use MIT and tzdata retains its Apache/IANA notices. Installed wheels preserve their licence files inside the image. Include those installed package/base-image notices in binary/image distribution. These are separate from the npm dependency inventory.

@@ -1,3 +1,4 @@
+import {uploadedQueryError} from './uploaded-query.mjs';
 import {AsyncLocalStorage} from 'node:async_hooks';
 import {comparisonReading,formatComparisonValue} from './report-comparison.mjs';
 import {spawn} from 'node:child_process';
@@ -238,7 +239,18 @@ export class ArtefactFiles {
  async version(user,id){return (await this.state(user,id)).datasetVersion??0}
  async list(user,id,{includeDrafts=false}={}) {
   const state = await this.state(user,id);
-  const result={extractionPlan:await this.extractionPlan(user,id),files:state.files.map(describe),datasets:state.datasets.map(({snapshot,...dataset}) => dataset)};
+  const datasets=[];
+  for(const dataset of state.datasets){
+   if(dataset.kind==='analysis'){
+    let editor=false;try{await this.store.authorize(user,id,'source');editor=true}catch(error){if(error.status!==403)throw error}
+    if(!editor)try{await this.analyses.verify(user,id,dataset.manifest,state)}catch(error){if([401,403,404].includes(error.status))continue;throw error}
+    const {snapshot,inputSnapshot,manifest,recipe,acceptance,...summary}=dataset;datasets.push({...summary,analysisVersion:recipe.version,acceptanceStatus:acceptance?.status??'unchecked',checksCount:acceptance?.results?.length??0});
+   }else{
+    if(dataset.analysisDependencies)try{for(const manifest of dataset.analysisDependencies)await this.analyses.verify(user,id,manifest,state)}catch(error){if([401,403,404].includes(error.status))continue;throw error}
+    const {snapshot,analysisDependencies,...summary}=dataset;datasets.push(summary)
+   }
+  }
+  const result={extractionPlan:await this.extractionPlan(user,id),files:state.files.map(describe),datasets};
   if(!includeDrafts)return result;
   try{await this.store.authorize(user,id,'edit')}catch(error){if(error.status===403)return result;throw error}
   const drafts=await Promise.all(state.files.filter(file=>file.format==='pdf').map(file=>
@@ -838,16 +850,25 @@ export class ArtefactFiles {
  }
  // Accepted edits create a new draft data revision. Published descriptors remain immutable.
  async writeDatasets(user,id,previous,next,c){
+  this.analyses?.validateGraph(next.datasets);
   if(previous.dataPolicy?.mode==='snapshot'){
    const changed=new Set(next.datasets.filter(dataset=>{
     const old=previous.datasets.find(item=>item.name===dataset.name);
     return !old||old.version!==dataset.version;
    }).map(dataset=>dataset.name));
    for(const dataset of previous.datasets)if(!next.datasets.some(item=>item.name===dataset.name))changed.add(dataset.name);
-   for(let index=0;index<next.datasets.length;index++){
+   const order=[],visited=new Set();
+   const visit=dataset=>{if(visited.has(dataset.name))return;visited.add(dataset.name);
+    const inputs=dataset.kind==='analysis'?dataset.recipe.inputs.filter(input=>input.query?.dataset==='uploaded-file').map(input=>input.query.name):dataset.kind==='combined'?dataset.spec.inputs.map(input=>input.dataset):[];
+    for(const name of inputs){const input=next.datasets.find(item=>item.name===name);if(input)visit(input)}
+    order.push(next.datasets.indexOf(dataset));
+   };
+   next.datasets.forEach(visit);
+   for(const index of order){
     let dataset=next.datasets[index];
-    if(dataset.kind==='combined'&&!changed.has(dataset.name)&&dataset.spec.inputs.some(input=>changed.has(input.dataset))){
-     if(dataset.comparisonPlan){
+    if(['combined','analysis'].includes(dataset.kind)&&!changed.has(dataset.name)&&(dataset.kind==='analysis'?dataset.recipe.inputs.filter(input=>input.query?.dataset==='uploaded-file').map(input=>input.query.name):dataset.spec.inputs.map(input=>input.dataset)).some(name=>changed.has(name))){
+     if(dataset.kind==='analysis')dataset=await this.analyses.materialize(user,id,dataset,next,{acceptedOnly:true});
+     else if(dataset.comparisonPlan){
       const plan=structuredClone(dataset.comparisonPlan);
       for(const measure of plan.measures)for(const cell of measure.cells)if(!cell.gap)
        cell.version=next.datasets.find(item=>item.name===cell.dataset)?.version;
@@ -921,8 +942,8 @@ export class ArtefactFiles {
    const dataset=state.datasets.find(item=>item.name===input.name);
    if(!dataset)throw new Fault(404,'Dataset no longer exists');
    if(dataset.version!==input.expectedVersion)throw new Fault(409,'Dataset changed. Reload before removing.');
-   if(state.datasets.some(item=>item.kind==='combined'&&item.spec.inputs.some(source=>source.dataset===input.name)))
-    throw new Fault(409,'Remove dependent combined datasets before removing this source dataset.');
+   if(state.datasets.some(item=>item.kind==='combined'&&(item.spec.inputs??[]).some(source=>source.dataset===input.name)||item.kind==='analysis'&&item.recipe.inputs.some(source=>source.query?.dataset==='uploaded-file'&&source.query.name===input.name)))
+    throw new Fault(409,'Remove dependent combined or analysis datasets before removing this source dataset.');
    await this.writeDatasets(user,id,state,{
     ...state,datasetVersion:nextDatasetVersion(state),datasets:state.datasets.filter(item=>item.name!==input.name)
    },c);
@@ -1011,14 +1032,15 @@ export class ArtefactFiles {
   if(prior&&JSON.stringify(prior.spec.keyFields)!==JSON.stringify(keyFields)&&
      previous.rows.some(row=>Object.values(row.cells).some(cell=>cell.decision)))
    throw new Fault(409,'Create a new dataset to change matching fields after review decisions have been saved');
-  const rows=new Map(),fileIds=new Set(),columns=new Set(keyFields);
+  const rows=new Map(),fileIds=new Set(),columns=new Set(keyFields),analysisDependencies=[];
   const versions=new Map();
   for(const input of inputs){
    const temporary=staged?.dataset.name===input.dataset;
    const dataset=temporary?staged.dataset:state.datasets.find(item=>item.name===input.dataset&&item.kind!=='combined');
    if(!dataset)throw new Fault(404,'Source dataset unavailable: '+input.dataset);
-   const file=this.file(state,dataset.fileId);
-   fileIds.add(file.id);if(!temporary)versions.set(dataset.name,dataset.version);
+   if(dataset.kind==='analysis')analysisDependencies.push(dataset.manifest);
+   for(const fileId of dataset.kind==='analysis'?dataset.fileIds:[dataset.fileId])fileIds.add(this.file(state,fileId).id);
+   if(!temporary)versions.set(dataset.name,dataset.version);
    const defaultColumns=dataset.spec.columns.filter(({key})=>dataset.kind!=='chart'||!['method','quality'].includes(key));
    const fields=input.fields??Object.fromEntries(defaultColumns.map(({key})=>[key,key]));
    const constants=input.constants??{};
@@ -1035,7 +1057,7 @@ export class ArtefactFiles {
    let offset=0;
    do{
     const page=temporary?{rows:staged.extraction.rows,totalRows:staged.extraction.rows.length,nextOffset:null}:
-     await this.query(user,id,{dataset:'uploaded-file',name:dataset.name,offset,limit:100},[materialize&&!acceptedOnly?await this.replay(user,id,dataset,state):dataset],acceptedOnly?state:undefined);
+     await this.query(user,id,{dataset:'uploaded-file',name:dataset.name,offset,limit:100},[materialize&&!acceptedOnly?await this.replay(user,id,dataset,state):dataset],materialize?state:undefined);
     if(page.totalRows>500)throw new Fault(413,'A combined input supports up to 500 rows');
     for(const sourceRow of page.rows){
      const values={...constants,...Object.fromEntries(Object.entries(fields).map(([key,source])=>[key,
@@ -1082,7 +1104,7 @@ export class ArtefactFiles {
    conflicts:[...rows.values()].reduce((count,row)=>count+Object.values(row.cells).filter(cell=>cell.conflict&&!cell.decision).length,0)};
   if(preview)return {status:'preview',...summary,guidance:'Apply this version if the user requested the extension and the mapping is clear. Conflicts remain reviewable.'};
   const snapshot=await this.objects.put(bytes,'application/json');
-  if(materialize)return {...prior,snapshot,capturedAt:new Date().toISOString()};
+  if(materialize)return {...prior,snapshot,analysisDependencies,capturedAt:new Date().toISOString()};
   const inputSnapshot=staged?await this.objects.put(Buffer.from(JSON.stringify(staged.extraction)),'application/json'):null;
   return this.store.recordTransaction(id,user,async c=>{
    const current=await this.state(user,id,'edit',c);
@@ -1093,7 +1115,7 @@ export class ArtefactFiles {
     throw new Fault(409,'The uploaded file or its extract changed. Preview again.');
    if(current.datasets.length+Number(!prior)+Number(!!staged)>20)throw new Fault(413,'A Spark can hold up to 20 extracted datasets');
    const inputDataset=staged?{...staged.dataset,version:nextDatasetVersion(current),snapshot:inputSnapshot}:null;
-   const dataset={name,kind:'combined',mode:'snapshot',fileIds:[...fileIds],version:inputDataset?inputDataset.version+1:nextDatasetVersion(current),
+   const dataset={name,kind:'combined',mode:'snapshot',fileIds:[...fileIds],analysisDependencies,version:inputDataset?inputDataset.version+1:nextDatasetVersion(current),
     capturedAt:new Date().toISOString(),spec:{keyFields,inputs,columns:[...columns].map(key=>({key}))}};
    await this.writeDatasets(user,id,current,{...current,datasetVersion:dataset.version,
     datasets:[...current.datasets.filter(item=>item.name!==name),...(inputDataset?[inputDataset]:[]),{...dataset,snapshot}]},c);
@@ -1300,24 +1322,27 @@ export class ArtefactFiles {
   return {...inventory,datasets};
  }
  replayable(dataset,datasets){
+  if(dataset.kind==='analysis')return !!this.analyses&&!!dataset.recipe?.file;
   if(dataset.kind==='combined')return !!dataset.comparisonPlan||!dataset.comparison&&dataset.spec.inputs.every(input=>{
    const source=datasets.find(item=>item.name===input.dataset&&item.kind!=='combined');
    return source&&this.replayable(source,datasets);
   });
   return dataset.kind!=='chart'||!!dataset.recipe||!!dataset.textRegion;
  }
- async replay(user,id,dataset,inventory){
+ async replay(user,id,dataset,inventory,{acceptedOnly=false}={}){
   if(!this.replayable(dataset,inventory.datasets))throw new Fault(409,'Review the extraction recipe for '+dataset.name+' before using Live.');
-  const key=hash(JSON.stringify([id,dataset,inventory.files.map(file=>[file.id,file.original.sha256]),dataset.kind==='combined'?inventory.datasets.map(input=>[input.name,input.version,input.snapshot]):null]));
+  if(dataset.kind==='analysis')return this.analyses.materialize(user,id,dataset,inventory,{acceptedOnly});
+  if(dataset.kind==='combined'&&dataset.spec.inputs.some(input=>inventory.datasets.find(item=>item.name===input.dataset)?.kind==='analysis'))return this.replayDataset(user,id,dataset,inventory,{acceptedOnly});
+  const key=hash(JSON.stringify([user,id,acceptedOnly,dataset,inventory.files.map(file=>[file.id,file.original.sha256]),dataset.kind==='combined'?inventory.datasets.map(input=>[input.name,input.version,input.snapshot]):null]));
   if(this.replays.has(key))return this.replays.get(key);
-  const pending=this.replayDataset(user,id,dataset,inventory);
+  const pending=this.replayDataset(user,id,dataset,inventory,{acceptedOnly});
   this.replays.set(key,pending);
   try{return await pending}catch(error){this.replays.delete(key);throw error}
   finally{if(this.replays.size>100)this.replays.delete(this.replays.keys().next().value)}
  }
- async replayDataset(user,id,dataset,inventory){
+ async replayDataset(user,id,dataset,inventory,{acceptedOnly=false}={}){
   if(dataset.kind==='combined'){
-   for(const input of dataset.spec.inputs){
+   for(const input of acceptedOnly?[]:dataset.spec.inputs){
     const source=inventory.datasets.find(item=>item.name===input.dataset);
     if(!source)throw new Fault(409,'Missing combined dataset input '+input.dataset);
     await this.replay(user,id,source,inventory);
@@ -1327,9 +1352,9 @@ export class ArtefactFiles {
     for(const measure of plan.measures)for(const cell of measure.cells){
      if(!cell.gap)cell.version=inventory.datasets.find(input=>input.name===cell.dataset)?.version;
     }
-    return this.saveComparison(user,id,{name:dataset.name,plan,materialize:true,inventory});
+    return this.saveComparison(user,id,{name:dataset.name,plan,materialize:true,inventory,acceptedOnly});
    }
-   return this.compose(user,id,{name:dataset.name,expectedVersion:dataset.version,...dataset.spec},{materialize:true,inventory});
+   return this.compose(user,id,{name:dataset.name,expectedVersion:dataset.version,...dataset.spec},{materialize:true,inventory,acceptedOnly});
   }
   const file=this.file(inventory,dataset.fileId);
   if(dataset.recipe?.fileHash&&dataset.recipe.fileHash!==file.original.sha256)
@@ -1359,7 +1384,7 @@ export class ArtefactFiles {
   const upgraded=await this.upgradeRecipes(user,id,{...state,datasets});
   const catalogue=[];
   for(const dataset of datasets.filter(dataset=>!dataset.flagged)){
-   const page=await this.query(user,id,{dataset:'uploaded-file',name:dataset.name,limit:1},pinned);
+   let page;try{page=await this.query(user,id,{dataset:'uploaded-file',name:dataset.name,limit:1},pinned)}catch(error){if(['analysis','combined'].includes(dataset.kind)&&[401,403,404].includes(error.status))continue;throw error}
    const sample=page.rows[0]??{};
    const columns=new Map(dataset.spec.columns.map(column=>[column.key,column]));
    for(const key of Object.keys(sample))if(!columns.has(key))columns.set(key,{key});
@@ -1381,11 +1406,7 @@ export class ArtefactFiles {
  }
  async query(user,id,input,pinned,acceptedInventory) {
   const comparison=input?.shape==='comparison';
-  const keys=comparison?['dataset','name','shape','series','period','denominator']:['dataset','name','offset','limit','shape'];
-  const label=value=>typeof value==='string'&&value.length>0&&value.length<=240;
-  if(!inputKeys(input,keys) || (input.shape!==undefined&&!['series','comparison'].includes(input.shape)) || typeof input.name !== 'string' ||
-     (comparison&&(!label(input.series)||!label(input.period)||(input.denominator!==undefined&&!label(input.denominator)))) ||
-     !whole(input.offset??0,0,10000) || !whole(input.limit??25,1,100)) throw new Fault(400,'Invalid uploaded dataset query');
+  const queryError=uploadedQueryError(input);if(queryError)throw new Fault(400,queryError);
   const authorizedState = await this.state(user,id);
   const state=acceptedInventory??authorizedState;
   const artefact=await this.store.artefact(id);
@@ -1397,8 +1418,20 @@ export class ArtefactFiles {
   if(!dataset) throw new Fault(404,'Uploaded dataset unavailable in this Spark');
   if(policy?.mode==='live'&&!acceptedInventory)dataset=await this.replay(user,id,dataset,{...state,
    files:artefact?.releaseId?artefact.uploadedFiles??state.files:state.files,datasets:definitions});
+  if(dataset.kind==='analysis'){
+   if(input.shape)throw new Fault(400,'Analysis datasets return flat rows.');
+   await this.analyses.verify(user,id,dataset.manifest,state);
+   const result=JSON.parse((await this.objects.get(dataset.snapshot)).toString()),offset=input.offset??0;
+   const rows=boundedPreview(result.rows.slice(offset),input.limit??25,512*1024);
+   if(!rows.length&&offset<result.rows.length)throw new Fault(413,'Analysis row exceeds the response limit.');
+   return {rows,totalRows:result.rows.length,complete:offset===0&&rows.length===result.rows.length,nextOffset:offset+rows.length<result.rows.length?offset+rows.length:null,
+    provenance:{type:'python-analysis',recipeVersion:dataset.recipe.version,dataRevision:policy?.version??dataset.version,dataMode:policy?.mode??dataset.mode,
+     capturedAt:policy?.capturedAt??dataset.capturedAt,status:'ready',warnings:[],columns:dataset.spec.columns,
+     acceptance:{status:dataset.acceptance?.status??'unchecked',passed:dataset.acceptance?.results?.filter(result=>result.passed).length??0,total:dataset.acceptance?.results?.length??0},analysis:{name:dataset.name,version:dataset.recipe.version,path:dataset.recipe.path,runtime:dataset.recipe.runtime,inputNames:dataset.recipe.inputs.map(input=>input.name)}}};
+  }
   if(dataset.kind==='combined'){
    if(input.shape)throw new Fault(400,'Combined datasets return flat rows');
+   for(const manifest of dataset.analysisDependencies??[])await this.analyses.verify(user,id,manifest,state);
    for(const fileId of dataset.fileIds)this.file(policy?.files&&!acceptedInventory?{...state,files:policy.files}:state,fileId,!!pinned);
    const result=JSON.parse((await this.objects.get(dataset.snapshot)).toString());
    if(!pinned&&!policy&&(await this.state(user,id)).datasets.find(item=>item.name===dataset.name)?.version!==dataset.version)

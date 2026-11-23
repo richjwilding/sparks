@@ -1,4 +1,5 @@
 import ts from 'typescript';
+import {uploadedQueryError} from './uploaded-query.mjs';
 import {sourceDeclarations} from './primary-source.mjs';
 import {containerEngine} from './deployment.mjs';
 import { spawn } from 'node:child_process';
@@ -30,20 +31,49 @@ export function literalUploadedQueries(source){
    if(['query','useQuery'].includes((item.propertyName??item.name).text))bindings.add(item.name.text);
  }
  const queries=[];
+ // Resolve visible const aliases without executing JavaScript. Parameters and
+ // mutable declarations stop lookup so an outer constant cannot mask a dynamic value.
+ function binds(node,name){return ts.isIdentifier(node)?node.text===name:(ts.isObjectBindingPattern(node)||ts.isArrayBindingPattern(node))&&node.elements.some(element=>ts.isBindingElement(element)&&binds(element.name,name))}
+ function resolve(node,seen=new Set()){
+  while(node&&(ts.isParenthesizedExpression(node)||ts.isAsExpression(node)||ts.isSatisfiesExpression(node)))node=node.expression;
+  if(!node||!ts.isIdentifier(node)||seen.has(node))return node;
+  seen.add(node);const name=node.text;
+  for(let scope=node.parent;scope;scope=scope.parent){
+   if(ts.isFunctionLike(scope)&&scope.parameters.some(parameter=>binds(parameter.name,name)))return undefined;
+   if(ts.isBlock(scope)||ts.isSourceFile(scope))for(const statement of scope.statements){
+    if(!ts.isVariableStatement(statement))continue;
+    for(const declaration of statement.declarationList.declarations)if(binds(declaration.name,name))return ts.isIdentifier(declaration.name)&&statement.declarationList.flags&ts.NodeFlags.Const?resolve(declaration.initializer,seen):undefined;
+   }
+  }
+  return undefined;
+ }
+ function literal(node,seen=new Set()){
+  node=resolve(node);if(!node||seen.has(node))return undefined;seen.add(node);
+  if(ts.isStringLiteralLike(node))return node.text;
+  if(ts.isNumericLiteral(node))return Number(node.text);
+  if(ts.isPrefixUnaryExpression(node)&&[ts.SyntaxKind.MinusToken,ts.SyntaxKind.PlusToken].includes(node.operator)){const value=literal(node.operand,seen);return typeof value==='number'?(node.operator===ts.SyntaxKind.MinusToken?-value:value):undefined}
+  return node.kind===ts.SyntaxKind.TrueKeyword?true:node.kind===ts.SyntaxKind.FalseKeyword?false:node.kind===ts.SyntaxKind.NullKeyword?null:undefined;
+ }
+ function propertiesOf(node,seen=new Set()){
+  node=resolve(node);if(!node||!ts.isObjectLiteralExpression(node)||seen.has(node))return null;seen.add(node);const properties=new Map();
+  for(const property of node.properties){
+   if(ts.isSpreadAssignment(property)){const spread=propertiesOf(property.expression,seen);if(spread)for(const [key,value]of spread)properties.set(key,value);else properties.clear()}
+   else if(ts.isPropertyAssignment(property)&&(ts.isIdentifier(property.name)||ts.isStringLiteral(property.name)))properties.set(property.name.text,literal(property.initializer));
+   else if(ts.isShorthandPropertyAssignment(property))properties.set(property.name.text,literal(property.name));
+  }
+  seen.delete(node);return properties;
+ }
  function visit(node){
-  if(ts.isCallExpression(node)&&ts.isIdentifier(node.expression)&&bindings.has(node.expression.text)&&
-     node.arguments.length&&ts.isObjectLiteralExpression(node.arguments[0])){
-   const properties=new Map(node.arguments[0].properties.filter(property=>ts.isPropertyAssignment(property)&&
-    (ts.isIdentifier(property.name)||ts.isStringLiteral(property.name))).map(property=>[property.name.text,property.initializer]));
-   const dataset=properties.get('dataset'),name=properties.get('name');
-   if(dataset&&name&&ts.isStringLiteralLike(dataset)&&dataset.text==='uploaded-file'&&ts.isStringLiteralLike(name))queries.push(Object.fromEntries([...properties].filter(([,value])=>ts.isStringLiteralLike(value))
-    .map(([key,value])=>[key,value.text])));
+  if(ts.isCallExpression(node)&&ts.isIdentifier(node.expression)&&bindings.has(node.expression.text)&&node.arguments.length){
+   const properties=propertiesOf(node.arguments[0]);
+   if(properties?.get('dataset')==='uploaded-file'&&typeof properties.get('name')==='string')queries.push(Object.fromEntries(properties));
   }
   ts.forEachChild(node,visit);
  }
  if(bindings.size)visit(file);
  return queries;
 }
+export function uploadedQueryDiagnostics(source){return [...new Set(literalUploadedQueries(source).map(query=>{const error=uploadedQueryError(query,{partial:true});return error?'Uploaded dataset '+JSON.stringify(query.name)+': '+error:null}).filter(Boolean))]}
 export function literalUploadedDatasetNames(source){
  return [...new Set(literalUploadedQueries(source).map(query=>query.name))];
 }
@@ -73,11 +103,13 @@ export function uploadedDatasetDiagnostics(names,priorNames,requiredFiles,{files
  const prior=new Set(priorNames);
  const sourceIds=dataset=>dataset?.fileIds??(dataset?.fileId?[dataset.fileId]:[]);
  const covered=new Set(names.flatMap(name=>sourceIds(byName.get(name))));
- const reviewedSources=dataset=>dataset.kind==='chart'&&dataset.textRegion?sourceIds(dataset):
-  dataset.kind==='combined'?dataset.spec.inputs.flatMap(input=>{
-   const extract=byName.get(input.dataset);
-   return extract?.kind==='chart'&&extract.textRegion?sourceIds(extract):[];
-  }):[];
+ const reviewedSources=dataset=>{
+  const visit=(item,seen)=>{if(!item||seen.has(item.name))return [];seen.add(item.name);
+   if(item.kind==='chart'&&item.textRegion)return sourceIds(item);
+   const names=item.kind==='combined'?item.spec.inputs.map(input=>input.dataset):item.kind==='analysis'?item.recipe?.inputs?.filter(input=>input.query?.dataset==='uploaded-file').map(input=>input.query.name)??[]:[];
+   return names.flatMap(name=>visit(byName.get(name),seen));
+  };return visit(dataset,new Set());
+ };
  const reviewBindings=new Set(datasets.filter(dataset=>names.includes(dataset.name)).flatMap(reviewedSources));
  const queryExample=dataset=>'useQuery({dataset:"uploaded-file",name:'+JSON.stringify(dataset)+'})';
  return [
@@ -124,6 +156,7 @@ export function embeddedUploadedObservations(source){
  return embedded;
 }
 export async function compileCandidate(source, {signal, mode='light', executor=process.env.BUILD_EXECUTOR??containerEngine().engine}={}) {
+  const queryDiagnostics=uploadedQueryDiagnostics(source);if(queryDiagnostics.length)return {ok:false,diagnostics:queryDiagnostics,timings:{},executor};
   if(!['podman','docker','process'].includes(executor))throw new Error('Unknown build executor');
   if(running>=4)throw new Error('Build capacity reached');running++;
   const name=`builder-check-${crypto.randomUUID()}`;

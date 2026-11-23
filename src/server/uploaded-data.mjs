@@ -32,14 +32,19 @@ export class UploadedData {
   const datasets=inventory.datasets;
   if(input.mode==='live'&&datasets.some(dataset=>!this.files.replayable(dataset,inventory.datasets)))
    throw new Fault(409,'Some saved extracts need recipe review before Live can be enabled.');
-  const refreshed=[];
-  for(const dataset of datasets){
+  const working={...inventory,datasets:[...datasets]},visited=new Set();
+  const refresh=async dataset=>{
+   if(visited.has(dataset.name))return;visited.add(dataset.name);
+   const inputs=dataset.kind==='analysis'?dataset.recipe.inputs.filter(input=>input.query?.dataset==='uploaded-file').map(input=>input.query.name):dataset.kind==='combined'?dataset.spec.inputs.map(input=>input.dataset):[];
+   for(const name of inputs){const source=working.datasets.find(item=>item.name===name);if(source)await refresh(source)}
    if(signal?.aborted)throw new Fault(409,'File extraction cancelled.');
-   refreshed.push(input.refresh||input.mode==='live'?await this.files.replay(user,id,dataset,inventory):dataset);
-  }
+   if(input.refresh||input.mode==='live')working.datasets[working.datasets.findIndex(item=>item.name===dataset.name)]=await this.files.replay(user,id,dataset,working,{acceptedOnly:true});
+  };
+  for(const dataset of datasets)await refresh(dataset);
+  const refreshed=working.datasets;
   const current=await this.state(user,id);
   if(current.version!==version)throw new Fault(409,'File datasets changed during capture.');
-  return {version,inventory:{...inventory,dataPolicy:{version:(inventory.dataPolicy?.version??0)+1,mode:input.mode,
+  return {version,inventory:{...inventory,datasets:refreshed,dataPolicy:{version:(inventory.dataPolicy?.version??0)+1,mode:input.mode,
    sharing:input.sharing,capturedAt:new Date().toISOString(),datasets:refreshed,files:inventory.files}}};
  }
  async validate(user,id,prepared,c){

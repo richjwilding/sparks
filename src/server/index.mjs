@@ -60,6 +60,7 @@ import {IdentityAdministration,activeIdentityConfiguration} from './identity-adm
 import {assertOidcActivation} from './oidc-settings.mjs';
 import {captureSnapshot,modeInfo} from './data-modes.mjs';
 import {UploadedData} from './uploaded-data.mjs';
+import {PythonAnalysis} from './python-analysis.mjs';
 import {RetainedDataService} from './retained-data.mjs';
 import {connectedSourcePolicy} from './source-data-policy.mjs';
 import {ExperimentGateway,availableSources,pendingDataMode} from './experiments.mjs';
@@ -110,6 +111,8 @@ const artefactFiles=new ArtefactFiles(store,storage.objects??localFileObjects((p
  {isolated:!!storage.objects||!!process.env.DOCUMENT_WORKER_IMAGE});
 gateway.files=artefactFiles;
 retainedData.uploads=new UploadedData(artefactFiles);
+const pythonAnalysis=new PythonAnalysis({store,files:artefactFiles,gateway,analytics,explainer:analytics.model,checkModel:process.env.ANALYTICS_FIXTURE==='1'?undefined:async(user,id,pinned)=>{const preference=pinned?{modelId:pinned.id,settings:pinned.settings}:await store.recordRead('authoring-model',user,id)??{modelId:null};return authoringModels.configured(preference.modelId,preference.settings)}});
+artefactFiles.analyses=pythonAnalysis;
 const chartReaders=new Set();
 const frames=new FrameAssociations({store,checkAccess:scopeForCheck,framePort,frameOrigin:deploy.frameOrigin,runRelease:(u,a,id,fn)=>publications.run(u,a,id,fn)}),controllers=new Map(),toolContexts=new Map(),processing=new Set(),eventQueues=new Map();
 const authentication=new IdentityAdministration({store,admin:administration,operatorConfig:operatorIdentityConfig,adminConfig,origin,sessions,idle:async()=>{for(const a of await store.artefactList())if(await store.experimentBusy(a.id))return false;return !analytics.running.size&&!viewerChat.running.size}});
@@ -299,6 +302,7 @@ async function processTurn(turn,mode){
    const result=await artefactFiles.compose(turn.user,turn.artefact,payload);
    turn.uploadedDataChanged=true;return result;
   }
+  if(operation==='python-analysis'){const result=await pythonAnalysis.invoke(turn.user,turn.artefact,payload,{intent:turn.checkpoint?.originalPrompt??turn.prompt,waitForRun:true,signal:controllers.get(turn.id)?.signal});if(payload.action==='get'&&result.status==='completed')turn.uploadedDataChanged=true;return result;}
   if(operation==='suggest-file-dataset')return artefactFiles.suggestDataset(turn.user,turn.artefact,payload);
   if(operation==='configure-file-dataset'){
    const result=await artefactFiles.configure(turn.user,turn.artefact,payload);
@@ -368,8 +372,10 @@ async function processTurn(turn,mode){
     ?'The current source embeds reported values. These are not verified dataset results. For an upload dashboard request, replace them with values read from saved datasets before reporting completion.':undefined;
    const extractionPlan=await artefactFiles.extractionPlan(turn.user,turn.artefact);
    const {files:uploadedFiles}=await artefactFiles.list(turn.user,turn.artefact);
+   const project=await pythonAnalysis.inspect(turn.user,turn.artefact);
+   const analysisProject={format:project.format,version:project.version,files:project.files.map(({path,version})=>({path,version})),recipes:project.recipes.map(({name,version,path})=>({name,version,path}))};
    const comparison=comparisonPlan??(comparisonRequired?{required:true,files:pdfFiles.map(({id,name})=>({id,name})),next:'Start or inspect plan_file_extraction, then use prepare_report_comparison to inspect saved extracts and validate matching measures before update_artefact.'}:undefined);
-   return {source,uploadedFiles,uploadedFileGuidance:uploadedFiles.length?'These files are already uploaded. Inspect them with read_artefact_files before asking for another upload. Extract requested spreadsheet data using suggest_file_dataset and configure_file_dataset; use select_pdf_table for PDFs.':undefined,uploadedDataWarning,comparison,extractionPlan,chartGuidance:extractionPlan?'For comparison graphs preserve the mapped measures for every subject, the same chart type and common periods. Use separate labelled panels for distinct currencies. Read data guidance before editing graphs.':undefined,pending:editingSource!==null,baseRevision:turn.base,recordPolicies:await authoringRecordPolicies(store,turn.user,turn.artefact,turn.base),artefact:{id:turn.artefact,title:(await store.artefact(turn.artefact)).title},dataSources:sourceDescription(await store.artefact(turn.artefact)),sdk:SDK_OVERVIEW,latestReview:(await store.messages(turn.user,turn.artefact)).findLast(m=>m.outcome==='review')?.review??null};;
+   return {source,analysisProject,uploadedFiles,uploadedFileGuidance:uploadedFiles.length?'These files are already uploaded. Inspect them with read_artefact_files before asking for another upload. Extract requested spreadsheet data using suggest_file_dataset and configure_file_dataset; use select_pdf_table for PDFs.':undefined,uploadedDataWarning,comparison,extractionPlan,chartGuidance:extractionPlan?'For comparison graphs preserve the mapped measures for every subject, the same chart type and common periods. Use separate labelled panels for distinct currencies. Read data guidance before editing graphs.':undefined,pending:editingSource!==null,baseRevision:turn.base,recordPolicies:await authoringRecordPolicies(store,turn.user,turn.artefact,turn.base),artefact:{id:turn.artefact,title:(await store.artefact(turn.artefact)).title},dataSources:sourceDescription(await store.artefact(turn.artefact)),sdk:SDK_OVERVIEW,latestReview:(await store.messages(turn.user,turn.artefact)).findLast(m=>m.outcome==='review')?.review??null};;
   }
   if(operation==='datasets'){const result=await gateway.inspectDataset(turn.user,turn.artefact,payload,controller.signal);return research?research.capture({dataset:'ccbrain-metadata',...(payload?.name?{name:payload.name}:{})},{...result,guidance:'Use the named typed dataset to research this native document. Capture the relevant values in its saved contents with source/as-of notes; do not build runtime React queries.'}):result}
   if(operation==='schema')return gateway.schema(turn.user,turn.artefact,turn.dataSelection?.documents,turn.dataSelection?.queries);
@@ -622,6 +628,7 @@ const server=http.createServer((req,res)=>identityRequests.run({epoch:identityEp
   }
   if(path.startsWith('/api/')){
    const session=await auth(req),user=session.user;await store.principal(user);if(req.method!=='GET')mutation(req);
+   if(path==='/api/python-analysis'&&req.method==='POST'){const {artefact,...input}=await readBody(req,160000);return json(res,200,await pythonAnalysis.invoke(user,artefact,input))}
    if(path==='/api/artefact-files'&&req.method==='GET')return json(res,200,await artefactFiles.list(user,url.searchParams.get('artefact'),{includeDrafts:true}));
    if(path==='/api/artefact-files'&&req.method==='POST'){
     await editor(session);
@@ -920,5 +927,5 @@ server.listen(port,deploy.bindHost,()=>console.log(`Workspace ${origin} · ${pro
 frameServer.listen(framePort,deploy.bindHost,()=>console.log(`Isolated frames ${deploy.previewBase} (one hostname per Spark)`));
 const cancellationPoll=setInterval(()=>{for(const [id,controller]of controllers)store.getTurn(id).then(t=>{if(t?.status!=='running')controller.abort()}).catch(()=>{})},2000);cancellationPoll.unref();
 let stopping=false;
-async function shutdown(){if(stopping)return;stopping=true;clearInterval(cancellationPoll);for(const stop of streamStops)stop();server.close();frameServer.close();for(const c of controllers.values())c.abort();analytics.close();await documentCoherence.close();viewerChat.close();pool.close();await Promise.allSettled([...processing]);server.closeAllConnections();frameServer.closeAllConnections();await gateway.base.client?.close?.();await mcpRunner.close();await storage.close();}
+async function shutdown(){if(stopping)return;stopping=true;clearInterval(cancellationPoll);for(const stop of streamStops)stop();server.close();frameServer.close();for(const c of controllers.values())c.abort();analytics.close();await pythonAnalysis.close();await documentCoherence.close();viewerChat.close();pool.close();await Promise.allSettled([...processing]);server.closeAllConnections();frameServer.closeAllConnections();await gateway.base.client?.close?.();await mcpRunner.close();await storage.close();}
 process.on('SIGINT',()=>shutdown().catch(()=>process.exitCode=1));process.on('SIGTERM',()=>shutdown().catch(()=>process.exitCode=1));
