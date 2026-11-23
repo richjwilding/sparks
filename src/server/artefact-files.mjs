@@ -1,4 +1,5 @@
-import {comparisonReading} from './report-comparison.mjs';
+import {AsyncLocalStorage} from 'node:async_hooks';
+import {comparisonReading,formatComparisonValue} from './report-comparison.mjs';
 import {spawn} from 'node:child_process';
 import {createHash,randomUUID} from 'node:crypto';
 import {mkdir, readFile, writeFile, link, unlink} from 'node:fs/promises';
@@ -218,11 +219,21 @@ export class ArtefactFiles {
   this.objects = objects;
   this.isolated = isolated;
   this.parsing = 0;
+  this.replays=new Map();
+  this.readScope=new AsyncLocalStorage();
  }
  async state(user, id, action='view', c) {
   if(typeof id !== 'string' || id === 'none') throw new Fault(400,'Choose a Spark');
+  if(this.readScope.getStore()&&action==='edit')action='view';
   await this.store.authorize(user,id,action,c);
-  return await this.store.recordRead('operation','',artefactFilesKey(id),c) ?? {files:[],datasets:[]};
+  const state=await this.store.recordRead('operation','',artefactFilesKey(id),c)??{files:[],datasets:[]};
+  const artefact=await this.store.artefact(id,c);
+  const policy=artefact?.releaseId?artefact.uploadedDataPolicy:state.dataPolicy;
+  if(action==='view'&&policy?.sharing==='personal'&&artefact?.owner&&artefact.owner!==user)
+   return {...state,files:[],datasets:[],removedFiles:[]};
+  if(artefact?.releaseId&&action==='view')return {...state,files:artefact.uploadedFiles??state.files,
+   datasets:artefact.uploadedDatasets??state.datasets,dataPolicy:artefact.uploadedDataPolicy};
+  return state;
  }
  async version(user,id){return (await this.state(user,id)).datasetVersion??0}
  async list(user,id,{includeDrafts=false}={}) {
@@ -350,6 +361,18 @@ export class ArtefactFiles {
   const rows = [];
   for(let i=start;i<=Math.min(totalRows,start+limit-1);i++) rows.push(entry(input.section,i));
   return {file:describe(file),rows,totalRows,nextRow:start+rows.length<=totalRows?start+rows.length:null};
+ }
+ async visionCache(user,id,{fileId,page,region},result){
+  const file=this.file(await this.state(user,id,'edit'),fileId);
+  const promptVersion='chart-vision-v1';
+  const key='vision-cache:'+id+':'+hash(JSON.stringify([file.original.sha256,page,region,promptVersion]));
+  if(!result)return await this.store.recordRead('operation','',key);
+  const value={...result,promptVersion,fileHash:file.original.sha256,page,region,capturedAt:new Date().toISOString()};
+  await this.store.recordTransaction(id,user,async c=>{
+   this.file(await this.state(user,id,'edit',c),fileId);
+   await this.store.recordWrite('operation','',key,value,c);
+  });
+  return value;
  }
  async pdfImage(user,id,{fileId,page,region}={}) {
   if(!whole(page,1,500) || (region!==undefined && (!Array.isArray(region) || region.length!==4 ||
@@ -771,6 +794,7 @@ export class ArtefactFiles {
    });
    return {name,expectedVersion,points};
   });
+  const vision=region?await this.visionCache(user,id,{fileId,page,region}):null;
   const capturedAt=new Date().toISOString();
   const sharedRows=section?noteRows.filter(row=>{
    const cells=pdfPositionedCells(text(section.rows[row-1]));
@@ -801,13 +825,46 @@ export class ArtefactFiles {
     return {name,fileId,mode:'snapshot',version:version+index,capturedAt,kind:'chart',region:region??null,...(reviewSource?{reviewSource:true}:{}),
      ...(textRegion&&sourceRows.length?{textRegion}:{}),
      ...(partitioned||prepared.length>1||prior?.partitioned?{partitioned:true,sourceRows}:{}),
+     recipe:{format:1,method:parsed.find(item=>item.name===name).points.some(point=>point.method==='vision')?'vision-cache':'pdf-text',
+      fileHash:file.original.sha256,page,region:region??null,textRegion:textRegion??null,sourceRows,periodUnit,
+      parserVersion:'pdf-table-v1',reviewed:snapshot,...(vision?{model:vision.model,promptVersion:vision.promptVersion}:{})},
      spec:{section:page,columns:[
       {key:'series',type:'text'},{key:'category',type:'text'},{key:'value',type:'number'},
       {key:'method',type:'text'},{key:'quality',type:'text'}]},snapshot};
    });
-   await this.store.recordWrite('operation','',artefactFilesKey(id),{...state,datasetVersion:version+saved.length-1,datasets:[...retained,...saved]},c);
+   await this.writeDatasets(user,id,state,{...state,datasetVersion:version+saved.length-1,datasets:[...retained,...saved]},c);
    return saved.map(({snapshot,...dataset})=>dataset);
   });
+ }
+ // Accepted edits create a new draft data revision. Published descriptors remain immutable.
+ async writeDatasets(user,id,previous,next,c){
+  if(previous.dataPolicy?.mode==='snapshot'){
+   const changed=new Set(next.datasets.filter(dataset=>{
+    const old=previous.datasets.find(item=>item.name===dataset.name);
+    return !old||old.version!==dataset.version;
+   }).map(dataset=>dataset.name));
+   for(const dataset of previous.datasets)if(!next.datasets.some(item=>item.name===dataset.name))changed.add(dataset.name);
+   for(let index=0;index<next.datasets.length;index++){
+    let dataset=next.datasets[index];
+    if(dataset.kind==='combined'&&!changed.has(dataset.name)&&dataset.spec.inputs.some(input=>changed.has(input.dataset))){
+     if(dataset.comparisonPlan){
+      const plan=structuredClone(dataset.comparisonPlan);
+      for(const measure of plan.measures)for(const cell of measure.cells)if(!cell.gap)
+       cell.version=next.datasets.find(item=>item.name===cell.dataset)?.version;
+      dataset=await this.saveComparison(user,id,{name:dataset.name,plan,materialize:true,inventory:next,acceptedOnly:true});
+     }else dataset=await this.compose(user,id,{name:dataset.name,expectedVersion:dataset.version,...dataset.spec},
+      {materialize:true,inventory:next,acceptedOnly:true});
+     dataset={...dataset,version:nextDatasetVersion(next)};
+     next.datasetVersion=dataset.version;
+     changed.add(dataset.name);
+    }
+    if(!dataset.snapshot)dataset=await this.replay(user,id,dataset,next);
+    next.datasets[index]=dataset;
+   }
+   next.dataPolicy={...previous.dataPolicy,version:previous.dataPolicy.version+1,capturedAt:new Date().toISOString(),
+    datasets:next.datasets,files:next.files};
+  }
+  await this.store.recordWrite('operation','',artefactFilesKey(id),next,c);
  }
  async verify(user,id,fileId,sha256) {
   const file = this.file(await this.state(user,id),fileId,true);
@@ -819,6 +876,11 @@ export class ArtefactFiles {
   const sections=await this.content(file);
   if(!whole(section,1,sections.length))throw new Fault(400,'Choose a source section');
   return suggestTabularRecipe(sections[section-1].rows,section);
+ }
+ async suggestDataset(user,id,input){
+  const spec=await this.suggestRecipe(user,id,input);
+  const preview=await this.configure(user,id,{name:'detected_table',fileId:input.fileId,spec,mode:'snapshot',expectedVersion:0,preview:true});
+  return {spec,...preview,datasetSaved:false,guidance:'Check the preview and units, then save with configure_file_dataset using this spec and a stable dataset name. Use compose_uploaded_dataset to combine saved extracts.'};
  }
  async configure(user,id,input) {
   if(!inputKeys(input,['artefact','name','fileId','spec','mode','expectedVersion','preview']) ||
@@ -845,9 +907,9 @@ export class ArtefactFiles {
    const prior = state.datasets.find(dataset => dataset.name === input.name);
    if((prior?.version??0) !== input.expectedVersion) throw new Fault(409,'Dataset changed. Reload and try again.');
    if(!prior && state.datasets.length >= 20) throw new Fault(413,'A Spark can hold up to 20 extracted datasets');
-   const dataset = {name:input.name,fileId:file.id,spec:input.spec,mode:input.mode,version:nextDatasetVersion(state),capturedAt};
+   const dataset = {name:input.name,fileId:file.id,spec:input.spec,recipe:{format:1,method:'grid',fileHash:file.original.sha256,parserVersion:'grid-v1'},mode:input.mode,version:nextDatasetVersion(state),capturedAt};
    const datasets = state.datasets.filter(item => item.name !== input.name);
-   await this.store.recordWrite('operation','',artefactFilesKey(id),{...state,datasetVersion:dataset.version,datasets:[...datasets,{...dataset,snapshot}]},c);
+   await this.writeDatasets(user,id,state,{...state,datasetVersion:dataset.version,datasets:[...datasets,{...dataset,snapshot}]},c);
    return {...dataset,...quality,totalRows:rows.length,rows:boundedPreview(rows)};
   });
  }
@@ -859,7 +921,9 @@ export class ArtefactFiles {
    const dataset=state.datasets.find(item=>item.name===input.name);
    if(!dataset)throw new Fault(404,'Dataset no longer exists');
    if(dataset.version!==input.expectedVersion)throw new Fault(409,'Dataset changed. Reload before removing.');
-   await this.store.recordWrite('operation','',artefactFilesKey(id),{
+   if(state.datasets.some(item=>item.kind==='combined'&&item.spec.inputs.some(source=>source.dataset===input.name)))
+    throw new Fault(409,'Remove dependent combined datasets before removing this source dataset.');
+   await this.writeDatasets(user,id,state,{
     ...state,datasetVersion:nextDatasetVersion(state),datasets:state.datasets.filter(item=>item.name!==input.name)
    },c);
    return {removed:dataset.name};
@@ -876,7 +940,7 @@ export class ArtefactFiles {
    if(!current)throw new Fault(404,'Dataset no longer exists');
    if(current.version!==expectedVersion)throw new Fault(409,'Dataset changed. Reload before changing its review status.');
    const dataset={...current,flagged};
-   await this.store.recordWrite('operation','',artefactFilesKey(id),{
+   await this.writeDatasets(user,id,state,{
     ...state,datasets:state.datasets.map(item=>item.name===name?dataset:item)
    },c);
    const {snapshot,...summary}=dataset;
@@ -932,13 +996,13 @@ export class ArtefactFiles {
    inputs:[...target.spec.inputs,added]},{staged,preview:!apply,expectedInputs:versions});
   return {...result,templateDataset:template.name,...(!apply?{proposal:currentProposal}:{})};
  }
- async compose(user,id,input,{staged,preview=false,expectedInputs=[]}={}){
+ async compose(user,id,input,{staged,preview=false,expectedInputs=[],materialize=false,inventory,acceptedOnly=false}={}){
   const {name,expectedVersion=0,keyFields,inputs}=input;
   if(!validChartName(name)||!whole(expectedVersion,0,Number.MAX_SAFE_INTEGER)||!Array.isArray(inputs)||!whole(inputs.length,2,20)||
      !Array.isArray(keyFields)||!whole(keyFields.length,1,6)||keyFields.some(key=>!combinedField(key))||new Set(keyFields).size!==keyFields.length||
      inputs.some(item=>!validChartName(item?.dataset)||item.dataset===name)||new Set(inputs.map(item=>item.dataset)).size!==inputs.length)
    throw new Fault(400,'Choose a name, matching fields and at least two distinct source datasets');
-  const state=await this.state(user,id,'edit');
+  const state=inventory??await this.state(user,id,materialize?'view':'edit');
   const prior=state.datasets.find(item=>item.name===name);
   if(expectedInputs.some(([source,version])=>state.datasets.find(item=>item.name===source)?.version!==version))
    throw new Fault(409,'A source dataset changed. Preview the extension again.');
@@ -971,7 +1035,7 @@ export class ArtefactFiles {
    let offset=0;
    do{
     const page=temporary?{rows:staged.extraction.rows,totalRows:staged.extraction.rows.length,nextOffset:null}:
-     await this.query(user,id,{dataset:'uploaded-file',name:dataset.name,offset,limit:100},[dataset]);
+     await this.query(user,id,{dataset:'uploaded-file',name:dataset.name,offset,limit:100},[materialize&&!acceptedOnly?await this.replay(user,id,dataset,state):dataset],acceptedOnly?state:undefined);
     if(page.totalRows>500)throw new Fault(413,'A combined input supports up to 500 rows');
     for(const sourceRow of page.rows){
      const values={...constants,...Object.fromEntries(Object.entries(fields).map(([key,source])=>[key,
@@ -1018,6 +1082,7 @@ export class ArtefactFiles {
    conflicts:[...rows.values()].reduce((count,row)=>count+Object.values(row.cells).filter(cell=>cell.conflict&&!cell.decision).length,0)};
   if(preview)return {status:'preview',...summary,guidance:'Apply this version if the user requested the extension and the mapping is clear. Conflicts remain reviewable.'};
   const snapshot=await this.objects.put(bytes,'application/json');
+  if(materialize)return {...prior,snapshot,capturedAt:new Date().toISOString()};
   const inputSnapshot=staged?await this.objects.put(Buffer.from(JSON.stringify(staged.extraction)),'application/json'):null;
   return this.store.recordTransaction(id,user,async c=>{
    const current=await this.state(user,id,'edit',c);
@@ -1030,7 +1095,7 @@ export class ArtefactFiles {
    const inputDataset=staged?{...staged.dataset,version:nextDatasetVersion(current),snapshot:inputSnapshot}:null;
    const dataset={name,kind:'combined',mode:'snapshot',fileIds:[...fileIds],version:inputDataset?inputDataset.version+1:nextDatasetVersion(current),
     capturedAt:new Date().toISOString(),spec:{keyFields,inputs,columns:[...columns].map(key=>({key}))}};
-   await this.store.recordWrite('operation','',artefactFilesKey(id),{...current,datasetVersion:dataset.version,
+   await this.writeDatasets(user,id,current,{...current,datasetVersion:dataset.version,
     datasets:[...current.datasets.filter(item=>item.name!==name),...(inputDataset?[inputDataset]:[]),{...dataset,snapshot}]},c);
    return staged?{status:'saved',...summary,...dataset,guidance:'Query the same dataset name. Open Review combined data to inspect changes or resolve conflicts.'}:dataset;
   });
@@ -1038,7 +1103,11 @@ export class ArtefactFiles {
  async extractionPlan(user,id,input={}){
   await this.state(user,id,input.action&&input.action!=='inspect'?'edit':'view');
   const key='extraction-plan:'+id;
-  if(!input.action||input.action==='inspect')return await this.store.recordRead('operation','',key)??null;
+  if(!input.action||input.action==='inspect'){
+   const visible=await this.state(user,id);
+   if(!visible.files.length)return null;
+   return await this.store.recordRead('operation','',key)??null;
+  }
   return this.store.recordTransaction(id,user,async c=>{
    const state=await this.state(user,id,'edit',c);
    const prior=await this.store.recordRead('operation','',key,c);
@@ -1095,41 +1164,43 @@ export class ArtefactFiles {
    return plan;
   });
  }
- async saveComparison(user,id,{name='report_comparison',plan}){
+ async saveComparison(user,id,{name='report_comparison',plan,materialize=false,inventory,acceptedOnly=false}){
   if(!validChartName(name))throw new Fault(400,'Choose a valid comparison dataset name');
-  const state=await this.state(user,id,'edit');
+  const state=inventory??await this.state(user,id,materialize?'view':'edit');
   const prior=state.datasets.find(dataset=>dataset.name===name);
   if(prior&&(!prior.comparison||prior.kind!=='combined'))throw new Fault(409,'Choose another comparison dataset name');
-  const extraction=await this.extractionPlan(user,id);
+  const extraction=materialize?null:await this.extractionPlan(user,id);
   const previous=prior?JSON.parse((await this.objects.get(prior.snapshot)).toString()):null;
   const rows=[],versions=new Map(),fileIds=new Set();
   for(const measure of plan.measures)for(const cell of measure.cells){
    fileIds.add(cell.fileId);
-   const keys={measure:measure.label,period:measure.period,subject:extraction?.sources.find(source=>source.fileId===cell.fileId)?.subject??cell.fileId};
+   const keys={measure:measure.label,period:measure.period,subject:(plan.sourceSubjects??extraction?.sources)?.find(source=>source.fileId===cell.fileId)?.subject??cell.fileId};
    const values={...keys,basis:cell.basis,value:null,display:null,unit:cell.unit??null,currency:cell.currency??null};
    let source={fileId:cell.fileId};
-   let measurement,denominatorSource;
+   let measurement,denominatorSource,reported;
    if(!cell.gap){
     const dataset=state.datasets.find(item=>item.name===cell.dataset&&item.version===cell.version&&!item.flagged);
     if(!dataset)throw new Fault(409,'A comparison source changed. Verify the plan again.');
     versions.set(dataset.name,dataset.version);
-    const page=await this.query(user,id,cell.query);
+    const sourceDataset=materialize&&!acceptedOnly?await this.replay(user,id,dataset,state):dataset;
+    const page=await this.query(user,id,cell.query,[sourceDataset],acceptedOnly?state:undefined);
     const point=page.rows[0];
     if(!point)throw new Fault(409,'A comparison reading is unavailable. Verify the plan again.');
     Object.assign(values,{value:point.value,display:point.display,unit:point.unit,currency:point.currency});
-    source=point.source;denominatorSource=point.denominatorSource;
-    measurement={unit:point.unit,currency:point.currency,scale:1,sourceUnit:point.unit};
+    source=point.source;denominatorSource=point.denominatorSource;reported=point.sourceValue;
+    measurement=point.measurement??{unit:point.unit,currency:point.currency,scale:1,sourceUnit:point.unit};
    }
    const rowId=hash(JSON.stringify(keys));
    rows.push({id:rowId,keys,cells:Object.fromEntries(Object.entries(values).filter(([key])=>!Object.hasOwn(keys,key)).map(([key,value])=>{
     const reading={id:hash(JSON.stringify([rowId,key,value,source])),value,source,dataset:cell.dataset,
-     label:cell.series,...(key==='value'?{measurement,denominatorSource,derivation:cell.denominator?{operation:'ratio-percent',numerator:cell.series,denominator:cell.denominator,dataset:cell.dataset,version:cell.version}:null}:{}),basis:cell.basis};
+     label:cell.series,...(key==='value'?{measurement,reported,denominatorSource,derivation:cell.denominator?{operation:'ratio-percent',numerator:cell.series,denominator:cell.denominator,dataset:cell.dataset,version:cell.version}:null}:{}),basis:cell.basis};
     const old=previous?.rows.find(row=>row.id===rowId)?.cells[key];
     return [key,{accepted:reading.id,conflict:false,readings:[reading],
      ...(old?.decision&&old.accepted===reading.id?{decision:old.decision}:{})}];
    }))});
   }
   const snapshot=await this.objects.put(Buffer.from(JSON.stringify({rows})),'application/json');
+  if(materialize)return {...prior,snapshot,comparisonPlan:{...plan,sourceSubjects:plan.sourceSubjects??extraction?.sources},capturedAt:new Date().toISOString()};
   return this.store.recordTransaction(id,user,async c=>{
    const current=await this.state(user,id,'edit',c);
    if((current.datasets.find(dataset=>dataset.name===name)?.version??0)!==(prior?.version??0)||
@@ -1137,7 +1208,7 @@ export class ArtefactFiles {
     throw new Fault(409,'A comparison source changed while saving.');
    if(!prior&&current.datasets.length>=20)throw new Fault(413,'A Spark can hold up to 20 extracted datasets');
    const dataset={name,kind:'combined',comparison:true,mode:'snapshot',version:nextDatasetVersion(current),
-    fileIds:[...fileIds],capturedAt:new Date().toISOString(),spec:{keyFields:['measure','period','subject'],
+    fileIds:[...fileIds],comparisonPlan:{...plan,sourceSubjects:plan.sourceSubjects??extraction?.sources},capturedAt:new Date().toISOString(),spec:{keyFields:['measure','period','subject'],
      inputs:[...versions.keys()].map(dataset=>({dataset})),columns:Object.keys({...rows[0].keys,...rows[0].cells}).map(key=>({key}))},snapshot};
    if(extraction&&extraction.target===name){
     const key='extraction-plan:'+id;
@@ -1154,7 +1225,7 @@ export class ArtefactFiles {
     latest.version++;latest.datasetVersion=dataset.version;latest.updatedAt=dataset.capturedAt;
     await this.store.recordWrite('operation','',key,latest,c);
    }
-   await this.store.recordWrite('operation','',artefactFilesKey(id),{...current,datasetVersion:dataset.version,
+   await this.writeDatasets(user,id,current,{...current,datasetVersion:dataset.version,
     datasets:[...current.datasets.filter(item=>item.name!==name),dataset]},c);
    const {snapshot:_,...publicDataset}=dataset;
    return publicDataset;
@@ -1178,7 +1249,7 @@ export class ArtefactFiles {
     const current=await this.state(user,id,'edit',c);
     if(current.datasets.find(item=>item.name===name)?.version!==expectedVersion)throw new Fault(409,'Dataset changed. Reload before applying a review decision.');
     const version=nextDatasetVersion(current);
-    await this.store.recordWrite('operation','',artefactFilesKey(id),{...current,datasetVersion:version,
+    await this.writeDatasets(user,id,current,{...current,datasetVersion:version,
      datasets:current.datasets.map(item=>item.name===name?{...item,version,snapshot}:item)},c);
     return {version};
    });
@@ -1190,38 +1261,177 @@ export class ArtefactFiles {
   return {name,version:dataset.version,columns:dataset.spec.columns,rows,totalRows:filtered.length,
    nextOffset:offset+rows.length<filtered.length?offset+rows.length:null};
  }
- async query(user,id,input,pinned) {
+ async upgradeRecipes(user,id,inventory){
+  const datasets=[];
+  for(const dataset of inventory.datasets){
+   const file=inventory.files.find(file=>file.id===dataset.fileId);
+   if(dataset.kind==='chart'&&!dataset.recipe&&dataset.textRegion&&file){
+    datasets.push({...dataset,recipe:{format:1,method:'pdf-text',fileHash:file.original.sha256,
+     page:dataset.spec.section,textRegion:dataset.textRegion,parserVersion:'pdf-table-v1',reviewed:dataset.snapshot}});
+   }else datasets.push(dataset);
+  }
+  for(let index=0;index<datasets.length;index++){
+   const dataset=datasets[index];
+   if(!dataset.comparison||dataset.comparisonPlan)continue;
+   const stored=JSON.parse((await this.objects.get(dataset.snapshot)).toString());
+   const measures=new Map(),sourceIds=new Set(),sourceSubjects=new Map();
+   let valid=true;
+   for(const row of stored.rows){
+    const valueCell=row.cells.value,reading=valueCell?.readings.find(reading=>reading.id===valueCell.accepted);
+    const fileId=reading?.source?.fileId;
+    if(!fileId){valid=false;break}
+    sourceIds.add(fileId);sourceSubjects.set(fileId,{fileId,subject:row.keys.subject});
+    const key=JSON.stringify([row.keys.measure,row.keys.period]);
+    if(!measures.has(key))measures.set(key,{label:row.keys.measure,period:row.keys.period,cells:[]});
+    const basis=row.cells.basis?.readings.find(reading=>reading.id===row.cells.basis.accepted)?.value??'Retained reviewed mapping';
+    if(reading.value===null){measures.get(key).cells.push({fileId,basis,gap:true});continue}
+    const source=datasets.find(source=>source.name===reading.dataset&&source.kind==='chart');
+    if(!source||reading.derivation){valid=false;break}
+    const snapshot=JSON.parse((await this.objects.get(source.snapshot)).toString());
+    const groups=snapshot.series??chartSeries(snapshot.rows);
+    const match=groups.find(group=>group.label===reading.label)?.entries.find(point=>
+     (snapshot.periodUnit==='year'&&/^\d{2}$/.test(point.period)?'20'+point.period:point.period)===row.keys.period);
+    if(match?.value!==reading.value){valid=false;break}
+    measures.get(key).cells.push({fileId,basis,dataset:source.name,version:source.version,series:reading.label,
+     query:{dataset:'uploaded-file',name:source.name,shape:'comparison',series:reading.label,period:row.keys.period}});
+   }
+   if(valid&&sourceIds.size>1)datasets[index]={...dataset,comparisonPlan:{sourceIds:[...sourceIds],sourceSubjects:[...sourceSubjects.values()],measures:[...measures.values()]}};
+  }
+  return {...inventory,datasets};
+ }
+ replayable(dataset,datasets){
+  if(dataset.kind==='combined')return !!dataset.comparisonPlan||!dataset.comparison&&dataset.spec.inputs.every(input=>{
+   const source=datasets.find(item=>item.name===input.dataset&&item.kind!=='combined');
+   return source&&this.replayable(source,datasets);
+  });
+  return dataset.kind!=='chart'||!!dataset.recipe||!!dataset.textRegion;
+ }
+ async replay(user,id,dataset,inventory){
+  if(!this.replayable(dataset,inventory.datasets))throw new Fault(409,'Review the extraction recipe for '+dataset.name+' before using Live.');
+  const key=hash(JSON.stringify([id,dataset,inventory.files.map(file=>[file.id,file.original.sha256]),dataset.kind==='combined'?inventory.datasets.map(input=>[input.name,input.version,input.snapshot]):null]));
+  if(this.replays.has(key))return this.replays.get(key);
+  const pending=this.replayDataset(user,id,dataset,inventory);
+  this.replays.set(key,pending);
+  try{return await pending}catch(error){this.replays.delete(key);throw error}
+  finally{if(this.replays.size>100)this.replays.delete(this.replays.keys().next().value)}
+ }
+ async replayDataset(user,id,dataset,inventory){
+  if(dataset.kind==='combined'){
+   for(const input of dataset.spec.inputs){
+    const source=inventory.datasets.find(item=>item.name===input.dataset);
+    if(!source)throw new Fault(409,'Missing combined dataset input '+input.dataset);
+    await this.replay(user,id,source,inventory);
+   }
+   if(dataset.comparisonPlan){
+    const plan=structuredClone(dataset.comparisonPlan);
+    for(const measure of plan.measures)for(const cell of measure.cells){
+     if(!cell.gap)cell.version=inventory.datasets.find(input=>input.name===cell.dataset)?.version;
+    }
+    return this.saveComparison(user,id,{name:dataset.name,plan,materialize:true,inventory});
+   }
+   return this.compose(user,id,{name:dataset.name,expectedVersion:dataset.version,...dataset.spec},{materialize:true,inventory});
+  }
+  const file=this.file(inventory,dataset.fileId);
+  if(dataset.recipe?.fileHash&&dataset.recipe.fileHash!==file.original.sha256)
+   throw new Fault(409,'The source binding changed. Review the extraction recipe.');
+  if(dataset.kind!=='chart'){
+   const result=extractRows(await this.content(file),dataset.spec,file);
+   if(result.status!=='ready')throw new Fault(422,'Extraction needs review for '+dataset.name);
+   return {...dataset,snapshot:await this.objects.put(Buffer.from(JSON.stringify(result)),'application/json')};
+  }
+  if(dataset.recipe?.method==='vision-cache'){
+   await this.objects.get(dataset.recipe.reviewed);
+   return dataset;
+  }
+  const selection=await this.readScope.run(true,()=>this.selectPdfTable(user,id,{
+   fileId:dataset.fileId,page:dataset.spec.section,region:dataset.textRegion??dataset.recipe?.textRegion}));
+  if(selection.assessment?.status!=='readable')throw new Fault(422,'The saved PDF selection is no longer readable.');
+  // Reviewed labels, unit choices and cell edits are the accepted overlay for this immutable file/recipe revision.
+  await this.objects.get(dataset.snapshot);
+  return dataset;
+ }
+ async catalogue(user,id,pinned){
+  const state=await this.state(user,id);
+  const artefact=await this.store.artefact(id);
+  const policy=artefact?.releaseId?artefact.uploadedDataPolicy:state.dataPolicy;
+  if(policy?.sharing==='personal'&&artefact?.owner&&artefact.owner!==user)return [];
+  const datasets=pinned??(policy?.mode==='snapshot'?policy.datasets:state.datasets)??state.datasets;
+  const upgraded=await this.upgradeRecipes(user,id,{...state,datasets});
+  const catalogue=[];
+  for(const dataset of datasets.filter(dataset=>!dataset.flagged)){
+   const page=await this.query(user,id,{dataset:'uploaded-file',name:dataset.name,limit:1},pinned);
+   const sample=page.rows[0]??{};
+   const columns=new Map(dataset.spec.columns.map(column=>[column.key,column]));
+   for(const key of Object.keys(sample))if(!columns.has(key))columns.set(key,{key});
+   const properties=Object.fromEntries([...columns.values()].map(column=>{
+    const value=sample[column.key];
+    const inferred=value!==null?typeof value:'string';
+    const type=column.type??(dataset.kind==='combined'&&column.key==='value'?'number':
+     ['number','boolean','object'].includes(inferred)?inferred:'string');
+    return [column.key,{type,...(column.title?{description:column.title}:{})}];
+   }));
+   const schema={type:'object',properties};
+
+   catalogue.push({id:hash(id+'|'+dataset.name),name:dataset.name,type:'@file:'+dataset.name,origin:dataset.kind??'file',
+    schema,schemaVersion:dataset.recipe?.format??1,version:dataset.version,mode:policy?.mode??dataset.mode,
+    scope:policy?.sharing??'shared',recordCount:page.totalRows,dataBytes:dataset.snapshot?.bytes??0,
+    capturedAt:policy?.capturedAt??dataset.capturedAt,dataRevision:policy?.version??dataset.version,canLive:this.replayable(upgraded.datasets.find(item=>item.name===dataset.name),upgraded.datasets),sources:dataset.fileIds??[dataset.fileId]});
+  }
+  return catalogue;
+ }
+ async query(user,id,input,pinned,acceptedInventory) {
   const comparison=input?.shape==='comparison';
   const keys=comparison?['dataset','name','shape','series','period','denominator']:['dataset','name','offset','limit','shape'];
   const label=value=>typeof value==='string'&&value.length>0&&value.length<=240;
   if(!inputKeys(input,keys) || (input.shape!==undefined&&!['series','comparison'].includes(input.shape)) || typeof input.name !== 'string' ||
      (comparison&&(!label(input.series)||!label(input.period)||(input.denominator!==undefined&&!label(input.denominator)))) ||
      !whole(input.offset??0,0,10000) || !whole(input.limit??25,1,100)) throw new Fault(400,'Invalid uploaded dataset query');
-  const state = await this.state(user,id);
-  const dataset = (pinned??state.datasets).find(item => item.name === input.name);
+  const authorizedState = await this.state(user,id);
+  const state=acceptedInventory??authorizedState;
+  const artefact=await this.store.artefact(id);
+  const policy=artefact?.releaseId?artefact.uploadedDataPolicy:state.dataPolicy;
+  if(policy?.sharing==='personal'&&artefact?.owner&&artefact.owner!==user)
+   throw new Fault(403,'This Spark’s uploaded datasets are private to its owner.');
+  const definitions=pinned??(policy?.mode==='snapshot'?policy.datasets:state.datasets)??state.datasets;
+  let dataset = definitions.find(item => item.name === input.name);
   if(!dataset) throw new Fault(404,'Uploaded dataset unavailable in this Spark');
+  if(policy?.mode==='live'&&!acceptedInventory)dataset=await this.replay(user,id,dataset,{...state,
+   files:artefact?.releaseId?artefact.uploadedFiles??state.files:state.files,datasets:definitions});
   if(dataset.kind==='combined'){
    if(input.shape)throw new Fault(400,'Combined datasets return flat rows');
-   for(const fileId of dataset.fileIds)this.file(state,fileId,!!pinned);
+   for(const fileId of dataset.fileIds)this.file(policy?.files&&!acceptedInventory?{...state,files:policy.files}:state,fileId,!!pinned);
    const result=JSON.parse((await this.objects.get(dataset.snapshot)).toString());
-   if(!pinned&&(await this.state(user,id)).datasets.find(item=>item.name===dataset.name)?.version!==dataset.version)
+   if(!pinned&&!policy&&(await this.state(user,id)).datasets.find(item=>item.name===dataset.name)?.version!==dataset.version)
     throw new Fault(409,'Dataset changed during this read. Reload and try again.');
    const offset=input.offset??0,totalRows=result.rows.length;
    const limit=input.limit??25;
-   const rows=boundedPreview(result.rows.slice(offset,offset+limit).map(row=>({
-    id:row.id,...Object.fromEntries(dataset.spec.columns.map(({key})=>{
+   const rows=boundedPreview(result.rows.slice(offset,offset+limit).map(row=>{
+    const accepted={id:row.id,...Object.fromEntries(dataset.spec.columns.map(({key})=>{
      const cell=row.cells[key];return [key,row.keys[key]??cell?.readings.find(item=>item.id===cell.accepted)?.value??null];
-    }))
-   })),limit,512*1024);
+    }))};
+    if(dataset.comparison){
+     const valueCell=row.cells.value;
+     const reading=valueCell?.readings.find(item=>item.id===valueCell.accepted);
+     const measurement={...(reading?.measurement??{unit:accepted.unit,currency:accepted.currency})};
+     if(!measurement.currency&&!measurement.sourceUnit?.match(/[$€£¥]/)){
+      const symbol=typeof accepted.display==='string'?accepted.display.match(/[$€£¥]/)?.[0]:null;
+      if(symbol)measurement.sourceUnit=(measurement.sourceUnit??'')+' '+symbol;
+     }
+     accepted.display=formatComparisonValue(accepted.value,measurement);
+    }
+    return accepted;
+   }),limit,512*1024);
    if(!rows.length&&offset<totalRows)throw new Fault(413,'A row exceeds the query response limit');
+   if(!pinned&&policy?.mode==='live'&&(await this.state(user,id)).datasetVersion!==state.datasetVersion)
+    throw new Fault(409,'File datasets changed during this read. Reload and try again.');
    return {rows,totalRows,complete:offset===0&&rows.length===totalRows,nextOffset:offset+rows.length<totalRows?offset+rows.length:null,
-    provenance:{type:'uploaded-file',recipeVersion:dataset.version,dataMode:'snapshot',capturedAt:dataset.capturedAt,status:'ready',warnings:[]}};
+    provenance:{type:'uploaded-file',recipeVersion:dataset.version,dataRevision:policy?.version??dataset.version,dataMode:policy?.mode??'snapshot',capturedAt:policy?.capturedAt??dataset.capturedAt,status:'ready',warnings:[]}};
   }
-  const file = this.file(state,dataset.fileId,!!pinned);
+  const file = this.file(policy?.files&&!acceptedInventory?{...state,files:policy.files}:state,dataset.fileId,!!pinned);
   const result = dataset.snapshot ? JSON.parse((await this.objects.get(dataset.snapshot)).toString()) :
    extractRows(await this.content(file),dataset.spec,file);
   const current = await this.state(user,id);
-  if(!pinned && current.datasets.find(item => item.name === input.name)?.version !== dataset.version)
+  if(!pinned && !policy && current.datasets.find(item => item.name === input.name)?.version !== dataset.version)
    throw new Fault(409,'Dataset changed during this read. Reload and try again.');
   if(input.shape&&dataset.kind!=='chart')throw new Fault(400,'Series queries require a chart snapshot');
   const periodLabel=period=>result.periodUnit==='year'&&/^\d{2}$/.test(period)?'20'+period:period;
@@ -1232,9 +1442,11 @@ export class ArtefactFiles {
    ?(series?result.rows.map(point=>({...point,periodLabel:periodLabel(point.category)})):result.rows)
    :series.flatMap(({label,entries})=>entries.map(({period,...point})=>({...point,series:label,category:period})));
   const offset=input.offset??0, rows=boundedPreview(entries.slice(offset),input.limit??25,512*1024);
+  if(!pinned&&policy?.mode==='live'&&(await this.state(user,id)).datasetVersion!==state.datasetVersion)
+   throw new Fault(409,'File datasets changed during this read. Reload and try again.');
   return {rows,totalRows:entries.length,complete:offset===0&&rows.length===entries.length,nextOffset:offset+rows.length<entries.length?offset+rows.length:null,
-   provenance:{type:'uploaded-file',file:describe(file),recipeVersion:dataset.version,dataMode:dataset.mode,
-    capturedAt:dataset.capturedAt,status:result.status,warnings:result.warnings,columns:dataset.spec.columns,
+   provenance:{type:'uploaded-file',file:describe(file),recipeVersion:dataset.version,dataMode:policy?.mode??dataset.mode,
+    capturedAt:policy?.capturedAt??dataset.capturedAt,dataRevision:policy?.version??dataset.version,status:result.status,warnings:result.warnings,columns:dataset.spec.columns,
     ...(dataset.kind==='chart'?{footnotes:result.footnotes??[],noteRows:result.noteRows??[],periodUnit:result.periodUnit??null}:{} )}};
  }
 }

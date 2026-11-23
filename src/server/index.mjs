@@ -59,6 +59,7 @@ import {identityRequests} from './identity-epoch.mjs';
 import {IdentityAdministration,activeIdentityConfiguration} from './identity-administration.mjs';
 import {assertOidcActivation} from './oidc-settings.mjs';
 import {captureSnapshot,modeInfo} from './data-modes.mjs';
+import {UploadedData} from './uploaded-data.mjs';
 import {RetainedDataService} from './retained-data.mjs';
 import {connectedSourcePolicy} from './source-data-policy.mjs';
 import {ExperimentGateway,availableSources,pendingDataMode} from './experiments.mjs';
@@ -104,8 +105,11 @@ if(process.env.PUBLICATION_FIXTURE==='1'&&!/^\.phase0\/browser-test-/.test(proce
 const viewerChat=new PublishedChat({publications,gateway,model:process.env.CHAT_STREAM_FIXTURE==='1'||process.env.PUBLICATION_FIXTURE==='1'?async({input})=>({output:'Private answer for '+input.question+' · '+input.coverage.records+' records'}):analyseWithModel});
 const initialDataIdentity=registeredBrain&&(identityConfig?.adapter==='oidc'||brainRegistryManaged)?registeredBrain:brainIdentity;let discovery=initialDataIdentity?new BrainDiscovery(randomBytes(32),initialDataIdentity,store,gateway.base.client):null;
 const collaborationOptions={allowMember:p=>workspaceMember(identityConfig,p)};
-const artefactFiles=new ArtefactFiles(storage.store,storage.objects??localFileObjects((process.env.STATE_DIR??'.phase0')+'/uploaded-objects'),{isolated:!!storage.objects});
+// A configured document worker also serves native development with local file storage.
+const artefactFiles=new ArtefactFiles(store,storage.objects??localFileObjects((process.env.STATE_DIR??'.phase0')+'/uploaded-objects'),
+ {isolated:!!storage.objects||!!process.env.DOCUMENT_WORKER_IMAGE});
 gateway.files=artefactFiles;
+retainedData.uploads=new UploadedData(artefactFiles);
 const chartReaders=new Set();
 const frames=new FrameAssociations({store,checkAccess:scopeForCheck,framePort,frameOrigin:deploy.frameOrigin,runRelease:(u,a,id,fn)=>publications.run(u,a,id,fn)}),controllers=new Map(),toolContexts=new Map(),processing=new Set(),eventQueues=new Map();
 const authentication=new IdentityAdministration({store,admin:administration,operatorConfig:operatorIdentityConfig,adminConfig,origin,sessions,idle:async()=>{for(const a of await store.artefactList())if(await store.experimentBusy(a.id))return false;return !analytics.running.size&&!viewerChat.running.size}});
@@ -295,6 +299,7 @@ async function processTurn(turn,mode){
    const result=await artefactFiles.compose(turn.user,turn.artefact,payload);
    turn.uploadedDataChanged=true;return result;
   }
+  if(operation==='suggest-file-dataset')return artefactFiles.suggestDataset(turn.user,turn.artefact,payload);
   if(operation==='configure-file-dataset'){
    const result=await artefactFiles.configure(turn.user,turn.artefact,payload);
    if(sparkKind==='web')uploadedSourceFiles.add(payload.fileId);
@@ -361,8 +366,10 @@ async function processTurn(turn,mode){
    const source=editingSource??(await store.revision(turn.base))?.source??EMPTY_SOURCE;
    const uploadedDataWarning=literalUploadedDatasetNames(source).length&&embeddedUploadedObservations(source)
     ?'The current source embeds reported values. These are not verified dataset results. For an upload dashboard request, replace them with values read from saved datasets before reporting completion.':undefined;
+   const extractionPlan=await artefactFiles.extractionPlan(turn.user,turn.artefact);
+   const {files:uploadedFiles}=await artefactFiles.list(turn.user,turn.artefact);
    const comparison=comparisonPlan??(comparisonRequired?{required:true,files:pdfFiles.map(({id,name})=>({id,name})),next:'Start or inspect plan_file_extraction, then use prepare_report_comparison to inspect saved extracts and validate matching measures before update_artefact.'}:undefined);
-   return {source,uploadedDataWarning,comparison,pending:editingSource!==null,baseRevision:turn.base,recordPolicies:await authoringRecordPolicies(store,turn.user,turn.artefact,turn.base),artefact:{id:turn.artefact,title:(await store.artefact(turn.artefact)).title},dataSources:sourceDescription(await store.artefact(turn.artefact)),sdk:SDK_OVERVIEW,latestReview:(await store.messages(turn.user,turn.artefact)).findLast(m=>m.outcome==='review')?.review??null};;
+   return {source,uploadedFiles,uploadedFileGuidance:uploadedFiles.length?'These files are already uploaded. Inspect them with read_artefact_files before asking for another upload. Extract requested spreadsheet data using suggest_file_dataset and configure_file_dataset; use select_pdf_table for PDFs.':undefined,uploadedDataWarning,comparison,extractionPlan,chartGuidance:extractionPlan?'For comparison graphs preserve the mapped measures for every subject, the same chart type and common periods. Use separate labelled panels for distinct currencies. Read data guidance before editing graphs.':undefined,pending:editingSource!==null,baseRevision:turn.base,recordPolicies:await authoringRecordPolicies(store,turn.user,turn.artefact,turn.base),artefact:{id:turn.artefact,title:(await store.artefact(turn.artefact)).title},dataSources:sourceDescription(await store.artefact(turn.artefact)),sdk:SDK_OVERVIEW,latestReview:(await store.messages(turn.user,turn.artefact)).findLast(m=>m.outcome==='review')?.review??null};;
   }
   if(operation==='datasets'){const result=await gateway.inspectDataset(turn.user,turn.artefact,payload,controller.signal);return research?research.capture({dataset:'ccbrain-metadata',...(payload?.name?{name:payload.name}:{})},{...result,guidance:'Use the named typed dataset to research this native document. Capture the relevant values in its saved contents with source/as-of notes; do not build runtime React queries.'}):result}
   if(operation==='schema')return gateway.schema(turn.user,turn.artefact,turn.dataSelection?.documents,turn.dataSelection?.queries);
@@ -683,6 +690,8 @@ const server=http.createServer((req,res)=>identityRequests.run({epoch:identityEp
    if(path==='/api/file-chart-vision'&&req.method==='POST'){
     const input=await readBody(req);
     if(!Array.isArray(input.region))throw new Fault(400,'Select a chart crop first');
+    const cached=await artefactFiles.visionCache(user,input.artefact,input);
+    if(cached)return json(res,200,cached);
     if(chartReaders.has(user)||chartReaders.size>=2)throw new Fault(429,'A chart vision request is already running');
     chartReaders.add(user);
     try{
@@ -691,7 +700,7 @@ const server=http.createServer((req,res)=>identityRequests.run({epoch:identityEp
       outputSchema:{type:'object',properties:{rows:{type:'array',items:{type:'object',properties:{series:{type:'string'},category:{type:'string'},value:{type:['number','null']}},required:['series','category','value'],additionalProperties:false}}},required:['rows'],additionalProperties:false}});
      await scopeForCheck(user,input.artefact);
      await store.authorize(user,input.artefact,'edit');
-     return json(res,200,{rows:chartRows(result.output?.rows),model:result.model});
+     return json(res,200,await artefactFiles.visionCache(user,input.artefact,input,{rows:chartRows(result.output?.rows),model:result.model}));
     }finally{chartReaders.delete(user)}
    }
    if(path==='/api/file-chart-save'&&req.method==='POST'){
@@ -742,7 +751,7 @@ const server=http.createServer((req,res)=>identityRequests.run({epoch:identityEp
    if(path==='/api/connectors'&&req.method==='POST'){const b=await readBody(req);if(!b||Object.keys(b).some(k=>!['action','connectorId','tenantId'].includes(k)))throw new Fault(400,'Invalid connector request');const id=b.connectorId;if(connectorRegistry.services.has(id))throw new Fault(400,'This connector uses an administrator-managed service key; no personal connection is required');if(b.action==='disconnect'){const r=await oauthBroker.disconnect(user,id);await administration.recordAudit(user,id,'source-disconnected');return json(res,200,r)}await connectorRegistry.access(user,id);if(b.action==='start')return json(res,200,await oauthBroker.start(user,session.id,id));if(b.action==='tenants')return json(res,200,{tenants:await oauthBroker.tenants(user,id),allowedTenantIds:(await connectorRegistry.access(user,id)).tenantIds});if(b.action==='select'){const r=await oauthBroker.selectTenant(user,id,b.tenantId);await administration.recordAudit(user,id,'source-organisation');return json(res,200,r)}throw new Fault(400,'Unknown connector action')}
    if(path==='/api/admin/audit'&&req.method==='GET')return json(res,200,await adminAudit(store,administration,user,Object.fromEntries(url.searchParams)));
    if(['/api/admin/sparks','/api/admin/artefacts'].includes(path)&&req.method==='GET')return json(res,200,await adminInspection(store,administration,user,Object.fromEntries(url.searchParams)));
-   if(path==='/api/database'&&req.method==='GET'){const input=Object.fromEntries(url.searchParams),inspect=async()=>{await scopeForCheck(user,input.artefact);const result=await databaseInspection(store,user,input);if(await administration.isAdmin(user))await administration.recordAudit(user,input.artefact,'inspect-database');return json(res,200,result)};return input.published==='1'?await publications.run(user,input.artefact,null,inspect):await inspect();}
+   if(path==='/api/database'&&req.method==='GET'){const input=Object.fromEntries(url.searchParams),inspect=async()=>{await scopeForCheck(user,input.artefact);const result=await databaseInspection(store,user,input,artefactFiles);if(await administration.isAdmin(user))await administration.recordAudit(user,input.artefact,'inspect-database');return json(res,200,result)};return input.published==='1'?await publications.run(user,input.artefact,null,inspect):await inspect();}
    if(path==='/api/admin'&&req.method==='GET')return json(res,200,await administration.view(user));
    if(path==='/api/admin'&&req.method==='POST'){const input=await readBody(req),result=await administration.update(user,input);if(input.action==='user'&&input.disabled){for(const [id,controller]of controllers){const t=await store.getTurn(id);if(t?.user===input.userId)controller.abort()}for(const j of await store.analysisJobs(input.userId))analytics.running.get(j.id)?.abort();for(const [key,controller]of viewerChat.running)if(key.startsWith(input.userId+':'))controller.abort()}return json(res,200,result)}
    if(path==='/api/authoring-model'&&req.method==='GET'){const a=url.searchParams.get('artefact'),preference=await authoringModels.preference(store,user,a),catalog=url.searchParams.get('catalog')==='1'?await authoringModels.catalog():{},defaultModel=await authoringModels.defaultInfo();try{const model=await authoringModels.resolve(preference.modelId),effective=await authoringModels.configured(preference.modelId,preference.settings);return json(res,200,{preference,...catalog,defaultModel,buildSettings:{limits:AUTHORING_LIMITS,reasoningOptions:reasoningOptions(model),reasoningRequired:!!model.reasoningConfig?.mandatory,timeoutSeconds:authoringTurnBudget(effective)/1000,maxOutputTokens:modelOutputLimit(effective),reasoningEffort:authoringReasoningPolicy(effective).effort??null}})}catch(e){if(![400,409].includes(e.status))throw e;return json(res,200,{preference,...catalog,defaultModel,buildSettings:null,warning:e.message})}}

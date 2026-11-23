@@ -84,7 +84,7 @@ def extract(data, kind):
     elif kind == "xls":
         import xlrd
 
-        book = xlrd.open_workbook(file_contents=data, on_demand=True)
+        book = xlrd.open_workbook(file_contents=data, on_demand=True, logfile=sys.stderr)
         for sheet in book.sheets():
             def grid():
                 for index in range(sheet.nrows):

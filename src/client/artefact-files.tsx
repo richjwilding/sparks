@@ -463,7 +463,7 @@ function PdfFileViewer({artefact,file,section,onSection,api}:{artefact:string;fi
  </div>;
 }
 
-export function ArtefactFilePanel({artefact,api,disabled,pane,paneMode,onFiles,onBusy}:{artefact:string;api:Api;disabled:boolean;pane:HTMLDivElement|null;paneMode:'dataset'|'files';onFiles:()=>void;onBusy:(busy:boolean)=>void}){
+export function ArtefactFilePanel({artefact,api,disabled,pane,paneMode,onFiles,onBusy,reviewName,onReviewOpened}:{artefact:string;api:Api;disabled:boolean;pane:HTMLDivElement|null;paneMode:'dataset'|'files';reviewName?:string|null;onReviewOpened?:()=>void;onFiles:()=>void;onBusy:(busy:boolean)=>void}){
  const picker=useRef<HTMLInputElement>(null);
  const toolbar=useRef<HTMLDivElement>(null);
  const uploadCurrent=useRef<(files:File[])=>Promise<void>>(async()=>{});
@@ -503,6 +503,14 @@ export function ArtefactFilePanel({artefact,api,disabled,pane,paneMode,onFiles,o
  const [selectedRecipe,setSelectedRecipe]=useState<{name:string;version:number}|null>(null);
  const version=selectedRecipe?.name===name?selectedRecipe.version:0;
  const nameIssue=datasetNameIssue(name)||(!version&&inventory.datasets.some(dataset=>dataset.name===name)?'That dataset name is already in use.':'');
+ useEffect(()=>{
+  if(!reviewName||!pane||paneMode!=='dataset')return;
+  const dataset=inventory.datasets.find(dataset=>dataset.name===reviewName);
+  if(!dataset)return;
+  if(dataset.kind==='combined')setCombined(dataset);
+  else editDataset(dataset);
+  onReviewOpened?.();
+ },[reviewName,pane,paneMode,inventory.datasets]);
  const refresh=async()=>{
   const result=await api('/api/artefact-files?artefact='+encodeURIComponent(artefact));
   if(mounted.current)setInventory(result);

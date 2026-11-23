@@ -31,14 +31,33 @@ export async function adminInspection(store,admin,user,input={}){
  else result={head,...page(index.map(r=>({id:r.id,base:r.base,created:r.created,name:r.name??'',current:r.id===head,published:!!publication?.releaseId&&publication.revision===r.id})),input,[user,a.id,head,fingerprint(index)])};
  await admin.require(user);await admin.recordAudit(user,a.id,input.revision?'inspect-source':'inspect-history');return result;
 }
-export async function databaseInspection(store,user,input={}){
+export async function databaseInspection(store,user,input={},files){
  const id=input.artefact;await store.authorize(user,id,'view');
- const revision=await store.head(id);if(!revision)return {revision:null,types:[],stats:{tableCount:0,recordCount:0,dataBytes:0},notice:'No saved schema yet. Current managed records only; historical database snapshots are not available here.'};
- const defs=await store.recordDefinitions(id,revision),types=[];
+ const artefact=await store.artefact(id);
+ const uploaded=files?await files.catalogue(user,id,artefact?.releaseId?artefact.uploadedDatasets:undefined):[];
+ const revision=await store.head(id);if(!revision&&!uploaded.length)return {revision:null,types:[],stats:{tableCount:0,recordCount:0,dataBytes:0},notice:'No saved schema yet. Current managed records only; historical database snapshots are not available here.'};
+ const defs=revision?await store.recordDefinitions(id,revision):{},types=[];
  for(const type of Object.keys(defs)){const x=await recordContext(store,user,id,revision,type);const stats=await store.recordStats(x.kind,x.owner,id,type);types.push({type,...stats,schema:x.def.schema,schemaVersion:x.def.version,scope:x.policy.scope,policyVersion:x.policy.version});}
+ types.push(...uploaded.map(dataset=>({...dataset,scope:dataset.scope==='personal'?'personal':'shared',policyVersion:dataset.version})));
  const stats=types.reduce((total,t)=>({tableCount:total.tableCount+1,recordCount:total.recordCount+t.recordCount,dataBytes:total.dataBytes+t.dataBytes}),{tableCount:0,recordCount:0,dataBytes:0});
- const result={revision,types,stats,notice:'Current managed records only. Personal rows belong to you. Historical database snapshots and connector caches are not exposed here.'};
- if(input.type){
+ const result={revision,types,stats,notice:'Stored Spark datasets and managed records under your current permissions.'};
+ if(input.type?.startsWith('@file:')){
+  const dataset=uploaded.find(dataset=>dataset.type===input.type);
+  if(!dataset)throw new Fault(404,'Dataset unavailable.');
+  const query=input.search??'';
+  if(query.length>200||!['asc','desc',undefined].includes(input.order))throw new Fault(400,'Invalid inspection filter or order');
+  let offset=0,rows=[];
+  do{
+   const result=await files.query(user,id,{dataset:'uploaded-file',name:dataset.name,offset,limit:100},
+    artefact?.releaseId?artefact.uploadedDatasets:undefined);
+   rows.push(...result.rows.map(row=>({id:row.id,value:row,version:dataset.version,schemaVersion:dataset.schemaVersion,scope:dataset.scope})));
+   offset=result.nextOffset;
+   if(rows.length>10000)throw new Fault(413,'Dataset inspection exceeds the supported row window.');
+  }while(offset!==null);
+  rows=rows.filter(row=>JSON.stringify(row).toLowerCase().includes(query.toLowerCase()))
+   .sort((a,b)=>a.id.localeCompare(b.id)*(input.order==='desc'?-1:1));
+  Object.assign(result,page(rows,input,[user,id,dataset.id,dataset.version,query,input.order??'asc',fingerprint(rows)]));
+ }else if(input.type){
   const x=await recordContext(store,user,id,revision,input.type),query=input.search??'';
   if(query.length>200||!['asc','desc',undefined].includes(input.order))throw new Fault(400,'Invalid inspection filter or order');
   let rows=(await store.recordList(x.kind,x.owner,id,input.type)).map(r=>savedRecord(r,x.def));
@@ -47,6 +66,6 @@ export async function databaseInspection(store,user,input={}){
   Object.assign(result,page(rows,input,[user,id,revision,input.type,x.policy,query,input.order??'asc',fingerprint(rows)]));
   await recordContext(store,user,id,revision,input.type,{policyVersion:x.policy.version});
  }
- for(const t of types)await recordContext(store,user,id,revision,t.type,{policyVersion:t.policyVersion});
+ for(const t of types.filter(type=>!type.type.startsWith('@file:')))await recordContext(store,user,id,revision,t.type,{policyVersion:t.policyVersion});
  await store.authorize(user,id,'view');if(await store.head(id)!==revision)throw new Fault(409,'Schema changed; reload inspection');return result;
 }

@@ -427,7 +427,7 @@ test('PDF amounts separate display labels from currency and scale while preservi
   ['Dividend'],['Cash dividend paid (€ million)    3,609    (4,453)'],
   ['Share price versus market index'],['Market index (AEX)    182    197']
  ]}];
- const store={authorize:async()=>{},recordRead:async()=>({files:[file]})};
+ const store={authorize:async()=>{},artefact:async()=>({}),recordRead:async()=>({files:[file]})};
  const files=new ArtefactFiles(store,{get:async()=>Buffer.from(JSON.stringify(page))});
  const input={fileId:'pdf',page:1,header:1,start:3,end:7,seriesRows:[3,5,7]};
  const {rows}=await files.pdfTable('full','dashboard',input);

@@ -9,6 +9,16 @@ function comparisonPoint(groups,series,selectedPeriod){
  return points?.length===1?points[0]:null;
 }
 
+export function formatComparisonValue(value,{unit,currency,sourceUnit}){
+ if(!Number.isFinite(value))return null;
+ const compact=unit==='currency';
+ const symbol=unit?.startsWith('currency')?sourceUnit?.match(/[$€£¥]/)?.[0]:'';
+ const number=new Intl.NumberFormat('en-GB',{maximumFractionDigits:2,...(compact?{notation:'compact'}:{})}).format(value);
+ if(currency)return new Intl.NumberFormat('en-GB',{style:'currency',currency,maximumFractionDigits:2,
+  ...(compact?{notation:'compact'}:{})}).format(value);
+ return (symbol??'')+number+(unit==='percent'?'%':'');
+}
+
 export function comparisonReading(groups,{series,period:selectedPeriod,denominator}){
  const point=comparisonPoint(groups,series,selectedPeriod);
  const divisor=denominator?comparisonPoint(groups,denominator,selectedPeriod):null;
@@ -18,12 +28,10 @@ export function comparisonReading(groups,{series,period:selectedPeriod,denominat
      ['percent','index-points'].includes(unit)))return null;
  const value=divisor?100*point.value/divisor.value:point.value;
  const outputUnit=divisor?'percent':unit,outputCurrency=divisor?null:currency;
- const compact=outputUnit==='currency',symbol=outputUnit.startsWith('currency')?point.measurement?.sourceUnit?.match(/[$€£¥]/)?.[0]:'';
- const number=new Intl.NumberFormat('en-GB',{maximumFractionDigits:2,...(compact?{notation:'compact'}:{})}).format(value);
- const display=outputCurrency?new Intl.NumberFormat('en-GB',{style:'currency',currency:outputCurrency,
-  maximumFractionDigits:2,...(compact?{notation:'compact'}:{})}).format(value):
-  (symbol??'')+number+(outputUnit==='percent'?'%':'');
+ const display=formatComparisonValue(value,{unit:outputUnit,currency:outputCurrency,sourceUnit:point.measurement?.sourceUnit});
  return {id:point.id,series,period:selectedPeriod,value,display,unit:outputUnit,currency:outputCurrency,source:point.source,
+  measurement:divisor?{unit:'percent',currency:null,scale:1,sourceUnit:'%'}:point.measurement,
+  ...(!divisor&&point.sourceValue!==undefined?{sourceValue:point.sourceValue}:{}),
   ...(divisor?{denominatorSource:divisor.source}:{})};
 }
 
@@ -134,8 +142,8 @@ export function comparisonBindings(plan,datasets,queries,sourceStrings){
  const extras=datasets.filter(dataset=>dataset.kind==='chart'&&plan.sourceIds.includes(dataset.fileId)&&
   queryNames.includes(dataset.name)&&!chosenDatasets.has(dataset.name));
  if(extras.length)diagnostics.push('Keep supporting extracts in Datasets until their readings are verified for the dashboard. Remove these queries or verify their series with prepare_report_comparison: '+extras.map(dataset=>dataset.name).join(', ')+'.');
- const rawQueries=queries.filter(query=>chosenDatasets.has(query.name)&&query.shape!=='comparison');
- if(rawQueries.length)diagnostics.push('Use the verified comparison query for these datasets rather than paged raw rows: '+rawQueries.map(query=>query.name).join(', ')+'.');
+ const rawQueries=queries.filter(query=>chosenDatasets.has(query.name)&&!['comparison','series'].includes(query.shape));
+ if(rawQueries.length)diagnostics.push('Use verified comparison queries or full series queries for these datasets instead of paged raw rows: '+rawQueries.map(query=>query.name).join(', ')+'.');
  const extraSeries=(plan.seriesLabels??[]).filter(label=>!selectedSeries.has(label)&&sourceStrings.has(label));
  if(extraSeries.length)diagnostics.push('Use only verified series in the comparison. Remove these selectors or add verified readings or explicit gaps in prepare_report_comparison: '+extraSeries.map(label=>JSON.stringify(label)).join(', ')+'.');
  for(const measure of plan.measures)for(const cell of measure.cells){
