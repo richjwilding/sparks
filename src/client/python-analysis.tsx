@@ -4,17 +4,26 @@ type Api=(path:string,body?:unknown)=>Promise<any>;
 const terminal=(status:string)=>['completed','failed','cancelled','interrupted'].includes(status);
 const parse=(text:string,fallback:any)=>{try{return JSON.parse(text)}catch{return fallback}};
 const format=(value:any,key='')=>value==null?'—':typeof value==='number'&&/^(year|period)$/i.test(key)?String(value):typeof value==='number'?value.toLocaleString(undefined,{maximumSignificantDigits:12}):typeof value==='object'?JSON.stringify(value):String(value);
+function AnnotatedCode({source,section}:{source:string;section:any}){
+ const lines=source.split('\n'),parts:React.ReactNode[]=[];let cursor=section.line;
+ for(const note of section.notes??[]){
+  if(note.line>cursor)parts.push(<pre key={'code-'+cursor}>{lines.slice(cursor-1,note.line-1).join('\n')+'\n'}</pre>);
+  parts.push(<aside key={'note-'+note.line} className="analysis-code-commentary" aria-label={'Commentary for line '+note.line}><small>Line {note.line}</small><p>{note.text}</p></aside>);cursor=note.line;
+ }
+ if(cursor<=section.endLine)parts.push(<pre key={'code-'+cursor}>{lines.slice(cursor-1,section.endLine).join('\n')}</pre>);
+ return <div className="analysis-notebook-code-body">{parts}</div>;
+}
 function NotebookFlow({flow,source,notebook,busy,error,onGenerate,onCode}:{flow:any;source:string;notebook:any;busy:boolean;error:string;onGenerate:()=>void;onCode:(line:number)=>void}){
  const cells=flow.cells??[],sections=notebook?.sections??cells.reduce((groups:any[],cell:any)=>{
   const kind=cell.kind==='libraries'?'libraries':cell.kind==='helpers'?'helpers':'logic',last=groups.at(-1);
   if(last?.kind===kind){last.endLine=cell.endLine;last.cells.push(cell.id)}else groups.push({kind,title:cell.kind==='libraries'?cell.title:kind==='helpers'?'Reusable calculations':'Calculate the result',text:kind==='libraries'?'Prepare the libraries used by this calculation.':kind==='helpers'?'These supporting functions are available to the calculation.':'Open the code to inspect the calculation, or generate its plain-English walkthrough.',line:cell.line,endLine:cell.endLine,cells:[cell.id]});return groups;
- },[]),lines=source.split('\n');
+ },[]);
  return <div className="analysis-notebook" aria-label="Analysis walkthrough">
   <header><div><span className="analysis-eyebrow">Walk through the calculation</span>{notebook&&<p>{notebook.summary}</p>}</div><button type="button" disabled={busy} onClick={onGenerate}>{busy?'Writing walkthrough…':notebook?'Refresh walkthrough':'Explain the steps'}</button></header>
   {busy&&<p className="analysis-notebook-notice" role="status">Grouping the code into readable stages…</p>}{error&&<p role="alert" className="analysis-preview-error">{error}</p>}
   {sections.map((section:any,index:number)=><article key={section.cells.join(',')} className="analysis-notebook-cell">
-   <span className="analysis-notebook-number" aria-hidden="true">{String(index+1).padStart(2,'0')}</span><div className="analysis-notebook-content"><h3>{section.title}</h3><p>{section.text}</p>
-    <details className="analysis-notebook-source"><summary>Show code <span>Lines {section.line}–{section.endLine}</span></summary><div className="analysis-notebook-code"><button type="button" aria-label={'Edit code from line '+section.line} onClick={()=>onCode(section.line)}>Open in editor <ArrowUpRight size={12}/></button><pre>{lines.slice(section.line-1,section.endLine).join('\n')}</pre></div></details>
+   <span className="analysis-notebook-number" aria-hidden="true">{String(index+1).padStart(2,'0')}</span><div className="analysis-notebook-content"><h3>{section.title}</h3>{section.context&&<p className="analysis-stage-context"><span>Starting with</span>{section.context}</p>}<p>{section.text}</p>{section.output&&<p className="analysis-stage-output"><span>Produces</span>{section.output}</p>}
+    <details className="analysis-notebook-source"><summary>Show code <span>Lines {section.line}–{section.endLine}</span></summary><div className="analysis-notebook-code"><button type="button" aria-label={'Edit code from line '+section.line} onClick={()=>onCode(section.line)}>Open in editor <ArrowUpRight size={12}/></button><AnnotatedCode source={source} section={section}/></div></details>
    </div></article>)}
   {notebook&&<small className="analysis-notebook-notice">AI annotations · describes the current code, not an execution trace</small>}
  </div>;

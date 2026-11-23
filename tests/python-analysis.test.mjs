@@ -325,7 +325,7 @@ test('PI status waits for a background run while UI status remains immediate',as
 
 test('notebook annotations use reviewed complete code-cell coverage, schema-only context and separate caching',async t=>{
  let calls=0;
- const result={summary:'Double the saved revenue values.',sections:[{title:'Calculate the output',text:'Multiply each revenue by the selected factor and retain its year.',cells:['b1']}]};
+ const result={summary:'Double the saved revenue values.',sections:[{title:'Calculate the output',text:'Multiply each revenue by the selected factor and retain its year.',context:'Saved revenue rows.',output:'One calculated row per input year.',notes:[{line:2,text:'Collect the year and the multiplied revenue from each input row.'}],cells:['b1']}]};
  const x=await setup(t,{explainer:async request=>{calls++;assert.ok(request.outputSchema.properties.sections);assert.ok(request.input.sourceLines);assert.equal(request.input.rows,undefined);if(calls===2)assert.ok(request.input.candidateExplanation);return {output:result,model:{id:'notebook-review'}}}});
  x.analyses.flow=async()=>({cells:[{id:'b1',kind:'logic',line:1,endLine:3}]});
  const request=explanationRequest(x),notebook=await x.analyses.invoke('full',x.id,{action:'notebook',...request});assert.equal(notebook.sections[0].line,1);assert.equal(notebook.sections[0].endLine,3);assert.equal(calls,2);assert.equal(x.calls(),0);
@@ -335,7 +335,7 @@ test('notebook annotations use reviewed complete code-cell coverage, schema-only
 });
 
 test('notebook review repairs overlong annotations before returning them',async t=>{
- let calls=0;const x=await setup(t,{explainer:async request=>{calls++;if(calls===2)assert.match(request.instructions,/at most 420 characters/);return {output:{summary:'Calculate the output.',sections:[{title:'Double revenue',text:calls===1?'x'.repeat(421):'Multiply each revenue by two.',cells:['b1']}]}}}});
+ let calls=0;const x=await setup(t,{explainer:async request=>{calls++;if(calls===2)assert.match(request.instructions,/at most 420 characters/);return {output:{summary:'Calculate the output.',sections:[{title:'Double revenue',text:calls===1?'x'.repeat(421):'Multiply each revenue by two.',context:'Revenue rows.',output:'Doubled revenue rows.',notes:[],cells:['b1']}]}}}});
  x.analyses.flow=async()=>({cells:[{id:'b1',kind:'logic',line:1,endLine:3}]});
  const notebook=await x.analyses.explain('full',x.id,explanationRequest(x),true);assert.equal(notebook.sections[0].text,'Multiply each revenue by two.');assert.equal(calls,2);
 });

@@ -119,7 +119,7 @@ export class PythonAnalysis{
     if(controller.signal.aborted)throw new Fault(504,'Explanation generation timed out. Try again.');
     try{validate(first.output)}catch(error){if(error.status!==422)throw error;issue=error.message}
     if(hash(await getContext())!==contextHash)throw new Fault(409,'Input definitions changed. Generate the explanation again.');
-    const candidate=Buffer.byteLength(canonical(first.output??null))<12000?first.output:null;
+    const candidate=Buffer.byteLength(canonical(first.output??null))<(notebook?32000:12000)?first.output:null;
     result=await this.explainer({...(selectedModel?{model:selectedModel,maxOutputTokens:16384}:{}),instructions:(notebook?NOTEBOOK_REVIEW_INSTRUCTIONS:EXPLANATION_REVIEW_INSTRUCTIONS)+(issue?' The candidate also failed formatting: '+issue+' SHORTEN AND REPAIR it.':''),input:{...modelInput,candidateExplanation:candidate},outputSchema:schema,signal:controller.signal});
     if(controller.signal.aborted)throw new Fault(504,'Explanation generation timed out. Try again.');
     explanation=validate(result.output);
