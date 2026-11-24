@@ -1,5 +1,6 @@
 import {Fault,artefacts} from './data.mjs';
 import {sdkReference} from './sdk-reference.mjs';
+import {webModules} from './web-project.mjs';
 
 // Only revisions reachable from the committed head are shared history. Preserved
 // conflict candidates are not implicitly shared or downloadable by guessed ID.
@@ -60,7 +61,7 @@ export async function prepareActivation(store,user,artefact,{revision,expectedHe
 export async function activateHistoricalRevision(store,turn,revision,compile,{signal,onActivity=()=>{}}={}){
  const old=await historicalSource(store,turn.user,turn.artefact,revision);
  onActivity('Revalidating historical source against the current runtime');
- const build=await compile(old.source,{signal});
+ const build=await compile(old.source,{signal,modules:webModules(old)});
  if(!build.ok)throw new Error('Historical source failed current validation: '+build.diagnostics.join('\n'));
  if(signal?.aborted||(await store.getTurn(turn.id))?.status!=='running')throw new Fault(409,'Activation cancelled');
  await store.authorize(turn.user,turn.artefact,'source');await store.authorize(turn.user,turn.artefact,'edit');
@@ -78,6 +79,6 @@ export async function sourceExport(store,user,artefact,id){
   revision:{id:revision.id,base:revision.base,created:revision.created},
   recordSchemas:revision.recordSchemas??{},
   runtime:runtime?{id:runtime.id,sdkVersion:runtime.sdkVersion,dependencies,compiler}:{legacy:true,compiler},
-  files:{'App.tsx':revision.source,'SDK.txt':sdkReference(),'README.txt':'Source-only export. App.tsx requires the platform runtime and scoped SDK adapters; this is not a standalone application. Runtime queries retrieve data under the signed-in user. No datasets, private conversations, personal saves, sessions or credentials are packaged. Historical source is for inspection; no draft or published pointer has changed.'}
+  files:{'App.tsx':revision.source,...webModules(revision),'SDK.txt':sdkReference(),'README.txt':'Source-only export. App.tsx requires the platform runtime and scoped SDK adapters; this is not a standalone application. Runtime queries retrieve data under the signed-in user. No datasets, private conversations, personal saves, sessions or credentials are packaged. Historical source is for inspection; no draft or published pointer has changed.'}
  };
 }

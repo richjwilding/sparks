@@ -1,5 +1,7 @@
 import {validParentOrigin} from './parent-origin.mjs';
 import {analysisClient} from './analytics';
+import {observePreparations} from './preparation.mjs';
+export {definePreparation} from './preparation.mjs';
 import React,{useCallback,useEffect,useState} from 'react';
 import {Toaster} from './ui/sonner';
 import {SDK_VERSION} from './version.mjs';
@@ -12,6 +14,7 @@ const parentOrigin=new URLSearchParams(location.search).get('parent');
 if(!parentOrigin||!validParentOrigin(parentOrigin))throw Error('Invalid wrapper origin');
 const expectedParent=parentOrigin;
 const transport=new MessageChannel();
+observePreparations(trace=>{const bounded=JSON.stringify(trace).length<=190000?trace:{...trace,inputs:trace.inputs.map(({sample,columns,...item}:any)=>({...item,previewOmitted:true})),steps:trace.steps.map(({sample,columns,...item}:any)=>({...item,previewOmitted:true}))};transport.port1.postMessage({channel:'builder-preparation-v1',trace:bounded})});
 transport.port1.onmessage=event=>{
  if(event.data?.channel==='builder-records-changed-v1'){for(const listener of recordListeners)listener(event.data.types??[]);return;}
  if(event.data?.channel!=='builder-response-v1')return;

@@ -38,6 +38,8 @@ An agent may need the companion checkout included as an additional workspace fol
 
 ## Spark file uploads
 
+Tabular extraction preserves up to 256 columns per CSV/XLS/XLSX worksheet. Suggestions cover the full worksheet width rather than silently selecting the first fields. Raw text previews remain bounded to 30 cells per row and report `columnCount` and `cellsTruncated`; use the suggested recipe to inspect the complete schema. Saved queries remain paged at up to 100 rows. Managed Python receives fully paged input within its separate row and byte budgets; its 30-column output limit is unchanged.
+
 The chat composer accepts PDF, Markdown, CSV, XLS, XLSX, PowerPoint and Word files up to 16 MiB each. The durable configuration uses the Spark object store for originals, extracted content and snapshots. The disposable file backend keeps those objects in its local state directory.
 
 The durable service uses Python 3, Poppler, xlrd and openpyxl inside the isolated native worker. In Text table mode, drag a rectangle around complete PDF table rows to preview the selected text and find a matching header. When the rectangle settles, Sparks reads the selected cells into an editable table and batches series-name suggestions with Jev. Saved rows keep the original headings and labels. Explicit currency and thousand/million/billion suffixes are stored as measurement metadata. The reviewer shows the reported amounts and lets you change the unit and scale by series. The Spark query returns the scaled amount and retains the original reporting measurement and value. Include footnote definitions in the rectangle to keep associated markers and note text as snapshot provenance. Adjust the selection box when the table is incomplete. Use Split dataset to move rows into separately named snapshots with shared period headers and relevant footnotes. Rebuild and pin the updated native worker before enabling uploads on a durable service. For the disposable file backend, configure `DOCUMENT_WORKER_IMAGE` to use the same isolated reader. If no worker image is configured, install those readers locally and set `UPLOAD_PYTHON` to the absolute path of a Python interpreter that can import xlrd and openpyxl. Poppler's `pdftotext` is required for PDFs. Scanned PDFs need a text layer, and workbooks use stored cell values without executing formulas or macros.
@@ -63,3 +65,9 @@ The ExcelJS subtree pins `uuid` 11.1.1 through a scoped override to address GHSA
 ## Managed Python analysis
 
 Build the isolated runtime with `CONTAINER_ENGINE=docker npm run build:analysis` and set `ANALYSIS_WORKER_IMAGE` on the application. PI and Datasets can configure versioned scripts over saved data; completed outputs use the normal dataset/Snapshot/sharing lifecycle. See [Python analysis](python-analysis.md) for the script contract, limits, permissions and regression commands.
+
+PI can also attach supported files from approved MCP resources or public HTTPS downloads. See [file imports](file-imports.md) for provenance, retained-source checks and untrusted-file boundaries.
+
+Optional standalone malware scanning, including installation, signature freshness, engine updates and failure handling, is documented in [file scanning](file-scanner.md). Scanner configuration is loaded by the trusted app and covers manual uploads, downloads and retained source reads.
+
+For local fixture-only administration, an operator can explicitly bootstrap `full` with `DEVELOPMENT_ADMIN_USER=full` on first startup. This requires file storage, no connected identity and a loopback bind; it is not a production admin shortcut. Existing role policy is preserved. See [file scanning](file-scanner.md) for Files badges and Admin → File security policy controls.

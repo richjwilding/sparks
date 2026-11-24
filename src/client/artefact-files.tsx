@@ -3,8 +3,9 @@ import React,{useEffect,useId,useLayoutEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {Paperclip,Search,Workflow,Layers3,Table2,ArrowRight,FileText,Database} from 'lucide-react';
 import {PythonAnalysisReview} from './python-analysis';
+import {FileScanBadge,FileSecurityPanel,type ScanReceipt} from './file-security';
 
-type Upload={id:string;name:string;format:string;sections:{label:string;rows:number}[]};
+type Upload={malwareScan?:ScanReceipt;source?:{kind:string;url?:string;connector?:string;uri?:string;importedAt?:string;malwareScan?:string};id:string;name:string;format:string;sections:{label:string;rows:number}[]};
 type Dataset={acceptanceStatus?:string;checksCount?:number;rowCount?:number;flagged?:boolean;kind?:string;name:string;fileId?:string;fileIds?:string[];mode:'live'|'snapshot';version:number;region?:[number,number,number,number]|null;textRegion?:[number,number,number,number]|null;partitioned?:boolean;reviewSource?:boolean;spec:unknown};
 type ExtractionPlan={brief:string;target:string;version:number;fields:{id:string;label:string}[];sources:{fileId:string;subject:string}[];coverage:{fieldId:string;fileId:string;status:string;reason:string|null;searches:unknown[];captures:unknown[]}[]};
 type Inventory={extractionPlan?:ExtractionPlan|null;files:Upload[];datasets:Dataset[];chartDrafts?:{fileId:string;page:number;names:string[]}[]};
@@ -464,7 +465,7 @@ function PdfFileViewer({artefact,file,section,onSection,api}:{artefact:string;fi
  </div>;
 }
 
-export function ArtefactFilePanel({artefact,api,disabled,pane,paneMode,onFiles,onBusy,reviewName,onReviewOpened}:{artefact:string;api:Api;disabled:boolean;pane:HTMLDivElement|null;paneMode:'dataset'|'files';reviewName?:string|null;onReviewOpened?:()=>void;onFiles:()=>void;onBusy:(busy:boolean)=>void}){
+export function ArtefactFilePanel({artefact,api,disabled,pane,paneMode,onFiles,onBusy,reviewName,onReviewOpened,onInspectAnalysis,editAnalysis,onEditOpened}:{artefact:string;api:Api;disabled:boolean;pane:HTMLDivElement|null;paneMode:'dataset'|'files';reviewName?:string|null;onInspectAnalysis?:(name:string)=>void;editAnalysis?:string|null;onEditOpened?:()=>void;onReviewOpened?:()=>void;onFiles:()=>void;onBusy:(busy:boolean)=>void}){
  const picker=useRef<HTMLInputElement>(null);
  const toolbar=useRef<HTMLDivElement>(null);
  const uploadCurrent=useRef<(files:File[])=>Promise<void>>(async()=>{});
@@ -525,6 +526,7 @@ export function ArtefactFilePanel({artefact,api,disabled,pane,paneMode,onFiles,o
   else editDataset(dataset);
   onReviewOpened?.();
  },[reviewName,pane,paneMode,inventory.datasets]);
+ useEffect(()=>{if(!editAnalysis||!pane||paneMode!=='dataset')return;setAnalysisName(editAnalysis);setAnalysisPath([]);setSourceJump(null);onEditOpened?.()},[editAnalysis,pane,paneMode]);
  const refresh=async()=>{
   const [result,project]=await Promise.all([api('/api/artefact-files?artefact='+encodeURIComponent(artefact)),api('/api/python-analysis',{artefact,action:'inspect'}).catch(error=>{if(error.status===403)return {recipes:[]};throw error})]);
   if(mounted.current){setInventory(result);setAnalysisRecipes(project.recipes)}
@@ -676,6 +678,7 @@ export function ArtefactFilePanel({artefact,api,disabled,pane,paneMode,onFiles,o
  }
 
  function editDataset(dataset:Dataset){
+  if(dataset.kind==='analysis'&&onInspectAnalysis){onInspectAnalysis(dataset.name);return}
   if(dataset.kind==='analysis'){setAnalysisName(dataset.name);setAnalysisPath([]);setSourceJump(null);return}
   const file=inventory.files.find(item=>item.id===dataset.fileId);
   if(file?.format==='pdf'){
@@ -840,16 +843,17 @@ export function ArtefactFilePanel({artefact,api,disabled,pane,paneMode,onFiles,o
   {!pane&&notice&&<span role="status">{notice}</span>}
   {!pane&&error&&<p role="alert">{error}</p>}
   {pane&&createPortal(<section className={'artefact-files dataset-pane'+(chartFile?' dataset-chart-open':'')} aria-label={paneMode==='files'?'Spark files':'Spark datasets'}>
-   {paneMode==='dataset'&&analysisName!==null&&[analysisName,...analysisPath].map((frame,index)=><div className="analysis-navigation-frame" hidden={!!sourceJump||index!==analysisPath.length} key={artefact+':'+index+':'+frame}><PythonAnalysisReview artefact={artefact} name={frame} backLabel={index?'← Back to '+[analysisName,...analysisPath][index-1]:undefined} refreshKey={analysisNavigationRevision} datasets={inventory.datasets} api={api} disabled={disabled} onOpenDataset={target=>openAnalysisSource(target,index)} onClose={()=>{if(index){setAnalysisPath(path=>path.slice(0,index-1));setAnalysisNavigationRevision(value=>value+1)}else{setAnalysisName(null);setAnalysisPath([]);returnToAnalysis()}}} onSaved={()=>void refresh()}/></div>)}
+   {paneMode==='dataset'&&analysisName!==null&&[analysisName,...analysisPath].map((frame,index)=><div className="analysis-navigation-frame" hidden={!!sourceJump||index!==analysisPath.length} key={artefact+':'+index+':'+frame}><PythonAnalysisReview editorOnly onInspect={()=>onInspectAnalysis?.(frame)} artefact={artefact} name={frame} backLabel={index?'← Back to '+[analysisName,...analysisPath][index-1]:undefined} refreshKey={analysisNavigationRevision} datasets={inventory.datasets} api={api} disabled={disabled} onOpenDataset={target=>openAnalysisSource(target,index)} onClose={()=>{if(index){setAnalysisPath(path=>path.slice(0,index-1));setAnalysisNavigationRevision(value=>value+1)}else{setAnalysisName(null);setAnalysisPath([]);returnToAnalysis()}}} onSaved={()=>void refresh()}/></div>)}
    {paneMode==='dataset'&&sourceJump&&<header className="analysis-source-navigation"><button type="button" onClick={returnToAnalysis}>← Back to {analysisPath.at(-1)??(analysisName||'New analysis')}</button><span>Source dataset · current version</span><strong>{sourceJump}</strong></header>}
    {paneMode==='files'?<>
     <header className="artefact-files-header"><h2>Files</h2>
      <button type="button" disabled={disabled||pending} onClick={()=>picker.current?.click()}><Paperclip size={15} aria-hidden="true"/>Add files</button>
     </header>
     <div className="artefact-files-body">
+     <FileSecurityPanel/>
      {!inventory.files.length&&<p>No uploaded files yet.</p>}
      {!!inventory.files.length&&<ul aria-label="Uploaded files">{inventory.files.map(file=><li key={file.id}>
-      <div className="artefact-file-actions"><span>{file.name}</span>
+      <div className="artefact-file-actions"><span>{file.name} <FileScanBadge scan={file.malwareScan}/>{file.source&&<small className="file-import-source" title={(file.source.url??file.source.uri??'')+' · Imported '+(file.source.importedAt??'')}>{file.source.kind==='web'?'Web · '+file.source.url:'Source · '+file.source.connector+' · '+file.source.uri}</small>}</span>
        <button type="button" aria-label={'View '+file.name} onClick={()=>{selectFile(file.id);setViewFile(file)}}>View</button>
        <button type="button" aria-label={'Remove '+file.name} disabled={disabled||pending} onClick={()=>setRemoveFileConfirm(file.id)}>Remove</button>
       </div>
@@ -930,6 +934,7 @@ export function ArtefactFilePanel({artefact,api,disabled,pane,paneMode,onFiles,o
       <div className="dataset-card-fields">{columns.slice(0,5).map(column=><span key={column.key} title={column.type??''}>{column.title??column.key}</span>)}{columns.length>5&&<small>+{columns.length-5}</small>}</div>
       <div className="dataset-card-meta"><span>{columns.length} fields</span>{dataset.rowCount!==undefined&&<span>{dataset.rowCount.toLocaleString()} rows</span>}<span>{configuredOnly?'Script v'+analysis?.version:dataset.mode==='snapshot'?'Snapshot':'Live'}</span>{dataset.kind==='analysis'&&analysis&&<span>Python v{analysis.version}</span>}{dataset.kind==='analysis'&&!configuredOnly&&<span>{dataset.acceptanceStatus==='passed'?`${dataset.checksCount??0} examples passed`:'Unchecked'}</span>}</div>
       <footer><button type="button" className="dataset-card-primary" aria-label={(dataset.kind==='analysis'?'Inspect analysis ':dataset.kind==='combined'?'Review combined data ':dataset.reviewSource?'Review source for ':'Edit ')+dataset.name} disabled={disabled||pending} onClick={()=>dataset.kind==='combined'?setCombined(dataset):editDataset(dataset)}>{dataset.kind==='analysis'?'Inspect analysis':dataset.kind==='combined'?'Review combined data':dataset.reviewSource?'Review source':'Edit extraction'}<ArrowRight size={13}/></button>
+       {dataset.kind==='analysis'&&<button type="button" aria-label={'Edit script '+dataset.name} onClick={()=>{setAnalysisName(dataset.name);setAnalysisPath([]);setSourceJump(null)}}>Edit script</button>}
        {!configuredOnly&&<button type="button" aria-label={(expanded?'Hide data for ':'View data for ')+dataset.name} aria-expanded={expanded} onClick={()=>{if(expanded){savedRequest.current++;setOpenDataset(null);setSaved(null)}else void inspectSaved(dataset.name)}}>{expanded?'Hide data':'View data'}</button>}
       </footer>
       {expanded&&(saved?.name===dataset.name?<section className="saved-dataset-results" aria-label="Saved extraction results">

@@ -29,7 +29,13 @@
     "test:python:browser": "node tests/python-analysis-browser.mjs",
     "test:python:live": "node tests/python-analysis-live.mjs",
     "test:python:live:variations": "node tests/python-analysis-live-variations.mjs",
-    "test:python:checks:live": "node tests/python-checks-live.mjs"
+    "test:python:checks:live": "node tests/python-checks-live.mjs",
+    "test:preparation:browser": "node tests/preparation-browser.mjs",
+    "test:preparation:live": "node tests/preparation-live.mjs",
+    "test:preparation:live:browser": "node tests/preparation-live-browser.mjs",
+    "scanner:up": "node scripts/file-scanner.mjs up",
+    "scanner:status": "node scripts/file-scanner.mjs status",
+    "scanner:stop": "node scripts/file-scanner.mjs stop"
   },
   "dependencies": {
     "@aiden0z/pptx-renderer": "1.4.0",

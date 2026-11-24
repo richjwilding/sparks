@@ -1,5 +1,8 @@
+import {FileImports,userFileUrls,webFileUrl} from './file-imports.mjs';
 import {decideChartLabels} from './decisions.mjs';
 import {ArtefactFiles,localFileObjects,UPLOAD_MAX,chartRows,pdfTableContext,preferredPdfTableRegion} from './artefact-files.mjs';
+import {configuredFileScanner} from './file-scanner.mjs';
+import {FileSecurity,bootstrapDevelopmentAdmin} from './file-security.mjs';
 import {runtimeAssetPath} from './runtime-assets.mjs';
 import {loadExtensions} from './extensions.mjs';
 import {DocumentCoherence} from './document-coherence.mjs';
@@ -47,7 +50,9 @@ import {skills} from './skills.mjs';
 import {Publications} from './publications.mjs';
 import {PublishedChat} from './published-chat.mjs';
 import {FrameAssociations} from './frame-associations.mjs';
-import {sourceUpdate} from './source-update.mjs';
+import {authoringPage} from './authoring-page.mjs';
+import {PreparationReview} from './preparation-review.mjs';
+import {updateWebProject,webModules,projectSource} from './web-project.mjs';
 import {manageExperiment} from './experiment-management.mjs';
 import http from 'node:http';
 import {EventEmitter} from 'node:events';
@@ -107,11 +112,17 @@ const viewerChat=new PublishedChat({publications,gateway,model:process.env.CHAT_
 const initialDataIdentity=registeredBrain&&(identityConfig?.adapter==='oidc'||brainRegistryManaged)?registeredBrain:brainIdentity;let discovery=initialDataIdentity?new BrainDiscovery(randomBytes(32),initialDataIdentity,store,gateway.base.client):null;
 const collaborationOptions={allowMember:p=>workspaceMember(identityConfig,p)};
 // A configured document worker also serves native development with local file storage.
+const fileScanner=await configuredFileScanner();
+await bootstrapDevelopmentAdmin(administration,{user:process.env.DEVELOPMENT_ADMIN_USER,identity:identityConfig,storage:store.kind,host:deploy.bindHost,deployed:deploy.deployed});
+const fileSecurity=await new FileSecurity({store,admin:administration,scanner:fileScanner}).init();
 const artefactFiles=new ArtefactFiles(store,storage.objects??localFileObjects((process.env.STATE_DIR??'.phase0')+'/uploaded-objects'),
- {isolated:!!storage.objects||!!process.env.DOCUMENT_WORKER_IMAGE});
+ {isolated:!!storage.objects||!!process.env.DOCUMENT_WORKER_IMAGE,scanner:fileScanner});
+const fileImports=new FileImports({store,files:artefactFiles,connectors:connectorRegistry});
+artefactFiles.sourceAccess=(user,id,source)=>fileImports.verify(user,id,source);
 gateway.files=artefactFiles;
 retainedData.uploads=new UploadedData(artefactFiles);
 const pythonAnalysis=new PythonAnalysis({store,files:artefactFiles,gateway,analytics,explainer:analytics.model,checkModel:process.env.ANALYTICS_FIXTURE==='1'?undefined:async(user,id,pinned)=>{const preference=pinned?{modelId:pinned.id,settings:pinned.settings}:await store.recordRead('authoring-model',user,id)??{modelId:null};return authoringModels.configured(preference.modelId,preference.settings)}});
+const preparationReview=new PreparationReview({store,model:analytics.model,analyses:pythonAnalysis,resolveModel:(user,id)=>pythonAnalysis.checkModel?.(user,id)});
 artefactFiles.analyses=pythonAnalysis;
 const chartReaders=new Set();
 const frames=new FrameAssociations({store,checkAccess:scopeForCheck,framePort,frameOrigin:deploy.frameOrigin,runRelease:(u,a,id,fn)=>publications.run(u,a,id,fn)}),controllers=new Map(),toolContexts=new Map(),processing=new Set(),eventQueues=new Map();
@@ -151,6 +162,7 @@ async function processTurn(turn,mode){
  let initialDataVersion=turn.checkpoint?.dataVersion??0;
  if(turn.checkpoint?.dataSelection)turn.dataSelection=structuredClone(turn.checkpoint.dataSelection);
  const sparkKind=(await store.artefact(turn.artefact))?.kind??'web';
+ const webImportUrls=new Set([...(turn.checkpoint?.webImportUrls??[]),...userFileUrls(turn.checkpoint?.originalPrompt??turn.prompt),...(await store.messages(turn.user,turn.artefact)).filter(message=>message.role==='user').flatMap(message=>userFileUrls(message.text))].slice(0,100));
  const uploadedSourceFiles=new Set(turn.checkpoint?.uploadedSourceFiles??[]);
  const pdfReviewFiles=new Set(turn.checkpoint?.pdfReviewFiles??[]);
  let pdfFiles=[],comparisonRequired=false;
@@ -178,18 +190,19 @@ async function processTurn(turn,mode){
   return diagnostics;
  };
  let nativeProject=turn.checkpoint?.project??null;
- let candidate=nativeProject?{source:JSON.stringify({format:'spark-native-project-v1',pending:true}),build:{kind:sparkKind,project:nativeProject,code:'',map:'',recordSchemas:{},versions:{office:nativeProject.toolchain}}}:null,editingSource=turn.checkpoint?.source??null,attempts=0,lastRejection=null,documentPlanRejection=null,sourcePause=null,modelPause=null,repairDiagnostics=turn.checkpoint?.repairDiagnostics??[];const sourceBudget=sourceBuildBudget();const progress=new VisibleProgress(async snapshot=>{await store.updateProgress(turn,snapshot);turnBus.emit(turn.id)});
+ let candidate=nativeProject?{source:JSON.stringify({format:'spark-native-project-v1',pending:true}),build:{kind:sparkKind,project:nativeProject,code:'',map:'',recordSchemas:{},versions:{office:nativeProject.toolchain}}}:null,editingSource=turn.checkpoint?.source??null,editingModules=turn.checkpoint?.modules??webModules(await store.revision(turn.base)),attempts=0,stagedModules=false,lastRejection=null,documentPlanRejection=null,sourcePause=null,modelPause=null,repairDiagnostics=turn.checkpoint?.repairDiagnostics??[];const sourceBudget=sourceBuildBudget();const progress=new VisibleProgress(async snapshot=>{await store.updateProgress(turn,snapshot);turnBus.emit(turn.id)});
  const research=['presentation','workbook'].includes(sparkKind)?new PresentationResearch(presentationData,turn,{onCapture:async id=>{
-  turn.checkpoint={...(turn.checkpoint??{version:1,originalPrompt:turn.prompt,source:editingSource,dataSelection:turn.dataSelection??null,dataVersion:initialDataVersion}),presentationSources:id};await store.saveBuildCheckpoint(turn,turn.checkpoint);
+  turn.checkpoint={...(turn.checkpoint??{version:1,originalPrompt:turn.prompt,source:editingSource,modules:editingModules,dataSelection:turn.dataSelection??null,dataVersion:initialDataVersion}),presentationSources:id};await store.saveBuildCheckpoint(turn,turn.checkpoint);
  }}):null;
  const recovery=sparkKind==='presentation'?new PresentationRecovery(presentations,turn,{lineage:()=>research.lineage(),onCheckpoint:async id=>{
-  turn.checkpoint={version:1,originalPrompt:turn.checkpoint?.originalPrompt??turn.prompt,source:editingSource,dataSelection:turn.dataSelection??null,dataVersion:initialDataVersion,presentationDraft:id,...(research?.entries?.length?{presentationSources:research.id}:{}),...(nativeProject?{project:nativeProject}:{}),...(turn.checkpoint?.presentationReply?{presentationReply:turn.checkpoint.presentationReply}:{})};
+  turn.checkpoint={version:1,webImportUrls:[...webImportUrls],originalPrompt:turn.checkpoint?.originalPrompt??turn.prompt,source:editingSource,modules:editingModules,dataSelection:turn.dataSelection??null,dataVersion:initialDataVersion,presentationDraft:id,...(research?.entries?.length?{presentationSources:research.id}:{}),...(nativeProject?{project:nativeProject}:{}),...(turn.checkpoint?.presentationReply?{presentationReply:turn.checkpoint.presentationReply}:{})};
   await store.saveBuildCheckpoint(turn,turn.checkpoint);
  }}):null;
  const checkpointNative=async()=>{if(sparkKind!=='presentation')return;turn.checkpoint={...(turn.checkpoint??{}),version:1,originalPrompt:turn.checkpoint?.originalPrompt??turn.prompt,source:candidate?.source,project:nativeProject,dataVersion:initialDataVersion,dataSelection:turn.dataSelection??null,...(research?.entries?.length?{presentationSources:research.id}:{})};await store.saveBuildCheckpoint(turn,turn.checkpoint)};
- const context={turn,controller,model:turn.model,onModelBudget:error=>{modelPause=error},onModelRequest:metadata=>{progress.status('Waiting for the model response');return event(turn,{type:'model-request',...metadata})},invoke:async(operation,payload)=>{
+ const context={turn,controller,model:turn.model,onModelBudget:error=>{modelPause=error},onModelRequest:metadata=>{progress.status('Waiting for the model response');return event(turn,{type:'model-request',...metadata})},invoke:async(operation,payload)=>fileImports.withScope(async()=>{
   if(controller.signal.aborted||(await store.getTurn(turn.id))?.status!=='running')throw new Fault(409,'Turn cancelled');
   await store.authorize(turn.user,turn.artefact,['update','search','select','live-query','data-mode'].includes(operation)?'edit':operation==='source'?'source':'view');
+  if(operation==='import-artefact-file'){const result=await fileImports.import(turn.user,turn.artefact,payload,{signal:controller.signal,allowedWebUrls:webImportUrls});pdfFiles=(await artefactFiles.list(turn.user,turn.artefact)).files.filter(file=>file.format==='pdf');comparisonRequired=isPdfComparison(turn.checkpoint?.originalPrompt??turn.prompt,pdfFiles);event(turn,{type:'activity',text:'Attached file '+result.name});return {...result,fileId:result.id,datasetSaved:false}}
   if(operation==='read-artefact-files'){
    const result=await artefactFiles.raw(turn.user,turn.artefact,payload);
    if(sparkKind==='web'&&(result.rows?.length||result.text))uploadedSourceFiles.add(result.file.id);
@@ -319,7 +332,7 @@ async function processTurn(turn,mode){
     if(++attempts>24)throw new Fault(429,'Workbook update budget reached; resume to continue prepared work');
     let update;try{update=await workbooks.build(turn.user,turn.artefact,turn.base,{...payload,operation:operation==='workbook-create'?'create':'edit'},{project:nativeProject,research:await research.lineage()});}catch(e){lastRejection=e;throw e}
     candidate=update.candidate;nativeProject=candidate.build.project;lastRejection=null;await checkpointNative();
-    turn.checkpoint={version:1,originalPrompt:turn.checkpoint?.originalPrompt??turn.prompt,source:candidate.source,project:nativeProject,dataVersion:initialDataVersion,dataSelection:turn.dataSelection??null,...(research?.entries?.length?{presentationSources:research.id}:{})};await store.saveBuildCheckpoint(turn,turn.checkpoint);
+    turn.checkpoint={version:1,webImportUrls:[...webImportUrls],originalPrompt:turn.checkpoint?.originalPrompt??turn.prompt,source:candidate.source,project:nativeProject,dataVersion:initialDataVersion,dataSelection:turn.dataSelection??null,...(research?.entries?.length?{presentationSources:research.id}:{})};await store.saveBuildCheckpoint(turn,turn.checkpoint);
     await event(turn,{type:'build',kind:'workbook'});return update.result;
    }
    if(!['schema','datasets','search','query','select'].includes(operation))throw new Fault(400,'This tool is not available for a Spreadsheet Spark');
@@ -375,13 +388,13 @@ async function processTurn(turn,mode){
    const project=await pythonAnalysis.inspect(turn.user,turn.artefact);
    const analysisProject={format:project.format,version:project.version,files:project.files.map(({path,version})=>({path,version})),recipes:project.recipes.map(({name,version,path})=>({name,version,path}))};
    const comparison=comparisonPlan??(comparisonRequired?{required:true,files:pdfFiles.map(({id,name})=>({id,name})),next:'Start or inspect plan_file_extraction, then use prepare_report_comparison to inspect saved extracts and validate matching measures before update_artefact.'}:undefined);
-   return {source,analysisProject,uploadedFiles,uploadedFileGuidance:uploadedFiles.length?'These files are already uploaded. Inspect them with read_artefact_files before asking for another upload. Extract requested spreadsheet data using suggest_file_dataset and configure_file_dataset; use select_pdf_table for PDFs.':undefined,uploadedDataWarning,comparison,extractionPlan,chartGuidance:extractionPlan?'For comparison graphs preserve the mapped measures for every subject, the same chart type and common periods. Use separate labelled panels for distinct currencies. Read data guidance before editing graphs.':undefined,pending:editingSource!==null,baseRevision:turn.base,recordPolicies:await authoringRecordPolicies(store,turn.user,turn.artefact,turn.base),artefact:{id:turn.artefact,title:(await store.artefact(turn.artefact)).title},dataSources:sourceDescription(await store.artefact(turn.artefact)),sdk:SDK_OVERVIEW,latestReview:(await store.messages(turn.user,turn.artefact)).findLast(m=>m.outcome==='review')?.review??null};;
+   return {source,files:editingModules,analysisProject,uploadedFiles,uploadedFileGuidance:uploadedFiles.length?'These files are already uploaded. Inspect them with read_artefact_files before asking for another upload. Extract requested spreadsheet data using suggest_file_dataset and configure_file_dataset; use select_pdf_table for PDFs.':undefined,uploadedDataWarning,comparison,extractionPlan,chartGuidance:extractionPlan?'For comparison graphs preserve the mapped measures for every subject, the same chart type and common periods. Use separate labelled panels for distinct currencies. Read data guidance before editing graphs.':undefined,pending:editingSource!==null,baseRevision:turn.base,recordPolicies:await authoringRecordPolicies(store,turn.user,turn.artefact,turn.base),artefact:{id:turn.artefact,title:(await store.artefact(turn.artefact)).title},dataSources:sourceDescription(await store.artefact(turn.artefact)),sdk:SDK_OVERVIEW,latestReview:(await store.messages(turn.user,turn.artefact)).findLast(m=>m.outcome==='review')?.review??null};;
   }
   if(operation==='datasets'){const result=await gateway.inspectDataset(turn.user,turn.artefact,payload,controller.signal);return research?research.capture({dataset:'ccbrain-metadata',...(payload?.name?{name:payload.name}:{})},{...result,guidance:'Use the named typed dataset to research this native document. Capture the relevant values in its saved contents with source/as-of notes; do not build runtime React queries.'}):result}
   if(operation==='schema')return gateway.schema(turn.user,turn.artefact,turn.dataSelection?.documents,turn.dataSelection?.queries);
   if(operation==='analytics'&&turn.dataSelection&&payload?.request?.inputs?.query)throw new Fault(409,'Analyse newly selected sources through the runtime SDK after this request completes');
   if(operation==='analytics')return analytics.invoke(turn.user,turn.artefact,payload);
-  if(operation==='query'){const result=await gateway.query(turn.user,turn.artefact,payload,turn.dataSelection?.documents,turn.dataSelection?.queries,{live:!!turn.dataSelection,signal:controller.signal});return research?research.capture(payload,result):result}
+  if(operation==='query'){const result=await gateway.query(turn.user,turn.artefact,payload,turn.dataSelection?.documents,turn.dataSelection?.queries,{live:!!turn.dataSelection,signal:controller.signal});if(payload.dataset==='exa')for(const row of result.rows??[]){if(webImportUrls.size>=100)break;try{webImportUrls.add(webFileUrl(row.url).href)}catch{}}return research?research.capture(payload,result):authoringPage(result,payload)}
   if(['search','select','live-query','data-mode'].includes(operation)){
    const a=await store.artefact(turn.artefact);if(!discovery||a?.sourceArtefact!=='knowledge'||a.owner!==turn.user)throw new Fault(403,'Source discovery requires your own CC Brain Spark');
    if(operation==='search'){if((turn.searches=(turn.searches??0)+1)>12)throw new Fault(429,'Search limit reached for this request');const result=await discovery.search(turn.user,payload);return research?research.capture({dataset:'ccbrain',search:payload},result,{search:true}):result}
@@ -417,7 +430,7 @@ async function processTurn(turn,mode){
     sourcePause=Object.assign(new Fault(429,'This build reached its source edit safety limit. Pending work is saved for resume.'),{code:'BUILD_SOURCE_PAUSED'});
     throw sourcePause;
    }
-   try{editingSource=sourceUpdate(editingSource??(await store.revision(turn.base))?.source??EMPTY_SOURCE,payload);payload={source:editingSource}}catch(e){
+   try{const next=updateWebProject({source:editingSource??(await store.revision(turn.base))?.source??EMPTY_SOURCE,modules:editingModules},payload,{newProject:!turn.base});editingSource=next.source;editingModules=next.modules;if(next.stageOnly){candidate=null;stagedModules=true;turn.checkpoint={version:1,webImportUrls:[...webImportUrls],originalPrompt:turn.checkpoint?.originalPrompt??turn.prompt,source:editingSource,modules:editingModules,dataSelection:turn.dataSelection??null,dataVersion:initialDataVersion};await store.saveBuildCheckpoint(turn,turn.checkpoint);return {ok:true,stageOnly:true,previewChanged:false,requiresCheckedUpdate:true,guidance:'Module source is retained in the editing buffer. Submit App.tsx with a checked update before finishing; nothing has been committed.'}}payload={source:editingSource}}catch(e){
     candidate=null;lastRejection=e;repairDiagnostics=[e.message];
     event(turn,{type:'diagnostics',diagnostics:repairDiagnostics});
     if(sourceBudget.checked(false)){
@@ -427,8 +440,8 @@ async function processTurn(turn,mode){
     throw e;
    }
    attempts++;
-   const a=await store.artefact(turn.artefact),policy=a.sourceArtefact==='knowledge'?connectedSourcePolicy(payload.source):{ok:true};
-   const uploadDiagnostics=await checkUploadedSources(payload.source);
+   const a=await store.artefact(turn.artefact),policy=a.sourceArtefact==='knowledge'?connectedSourcePolicy(projectSource(payload.source,editingModules)):{ok:true};
+   const uploadDiagnostics=await checkUploadedSources(projectSource(payload.source,editingModules));
    if(uploadDiagnostics.length){
     candidate=null;repairDiagnostics=uploadDiagnostics;lastRejection=new Error(repairDiagnostics.join('\n'));
     event(turn,{type:'diagnostics',diagnostics:repairDiagnostics});
@@ -436,12 +449,12 @@ async function processTurn(turn,mode){
    }
    event(turn,{type:'activity',text:`Validating candidate ${attempts}`});
    const diagnostics=policy.ok?[]:policy.diagnostics;
-   const build=diagnostics.length?{ok:false,diagnostics}:await compileCandidate(payload.source,{signal:controller.signal});
+   const build=diagnostics.length?{ok:false,diagnostics}:await compileCandidate(payload.source,{signal:controller.signal,modules:editingModules});
    if(build.ok){try{await store.checkRecordSchemas(turn.artefact,build.recordSchemas??{})}catch(e){build.ok=false;build.diagnostics=[e.message]}}
    const exhausted=sourceBudget.checked(build.ok);
    progress.checkResult(build.ok);
    if(build.ok){
-    candidate={source:payload.source,build};lastRejection=null;repairDiagnostics=[];
+    candidate={source:payload.source,build};stagedModules=false;lastRejection=null;repairDiagnostics=[];
     event(turn,{type:'build',timings:build.timings,executor:build.executor});
    }else{
     candidate=null;repairDiagnostics=build.diagnostics;lastRejection=new Error(repairDiagnostics.join('\n'));
@@ -453,7 +466,7 @@ async function processTurn(turn,mode){
 
   }
   throw new Fault(400,'Unknown agent tool');
- }};
+ })};
  let layoutDecision=null;const rawInvoke=context.invoke;context.invoke=async(...args)=>{try{return await rawInvoke(...args)}catch(e){if(e instanceof PresentationDecision){layoutDecision=e;controller.abort(e);throw e}throw e}};
  const guardedTools=terminalToolGuard(context.invoke,error=>{progress.block(error);void event(turn,{type:'terminal-tool-error',code:error.code,text:error.message,retryable:false});controller.abort(error)});
  context.invoke=serialTools(async(operation,payload)=>{const result=await guardedTools(operation,payload);progress.toolResult(operation,result);return result});
@@ -526,6 +539,7 @@ async function processTurn(turn,mode){
   }
   if(turn.dataSelection){const a=await store.artefact(turn.artefact);if((turn.dataSelection.dataMode??a.dataMode??'live')==='snapshot')turn.dataSelection.snapshot=await captureSnapshot(gateway,store,turn.user,turn.artefact,turn.dataSelection,controller.signal);}
   await progress.complete();await eventQueues.get(turn.id);if((await store.getTurn(turn.id))?.status!=='running')return;
+  if(stagedModules&&!candidate&&!lastRejection)throw Object.assign(new Fault(409,'Data logic is saved as pending work. Resume to finish and check the interface before it can be shown.'),{code:'BUILD_SOURCE_PAUSED'});
   if(!candidate&&!lastRejection&&!documentPlanRejection&&attempts===0&&progress.result().text.trim()){
    turn.outcome=turn.dataSelection||turn.uploadedDataChanged?'data':'answer';turn.durationMs=Date.now()-turn.started;
    await store.authorize(turn.user,turn.artefact,'view');const finished=await store.finishTurn(turn,'succeeded');
@@ -537,7 +551,7 @@ async function processTurn(turn,mode){
   if(lastRejection&&['presentation','workbook'].includes(sparkKind))throw lastRejection;
   if(!candidate)throw lastRejection??new Error('No valid source candidate produced. Inspect diagnostics or Pi configuration.');
   if(sparkKind==='web'){
-   const diagnostics=await checkUploadedSources(candidate.source);
+   const diagnostics=await checkUploadedSources(projectSource(candidate.source,editingModules));
    if(diagnostics.length)throw new Error(diagnostics.join('\n'));
   }
   if(sparkKind==='presentation')await documentPlans.assertProject(turn.user,turn.artefact,candidate.build.project);
@@ -551,7 +565,7 @@ async function processTurn(turn,mode){
   e=guardedTools.failure??layoutDecision??sourcePause??modelPause??e;if(guardedTools.failure)turn.failure={code:e.code,retryable:false,requiresSetup:true};
   if((['BUILD_TIMEOUT','PRESENTATION_DECISION','BUILD_SOURCE_PAUSED','BUILD_MODEL_REQUEST_PAUSED'].includes(e.code))&&!guardedTools.failure){
    controller.abort();await context.invoke.drain();progress.pause();await progress.flush();await eventQueues.get(turn.id)?.catch(()=>{});
-   turn.checkpoint={version:1,originalPrompt:turn.checkpoint?.originalPrompt??turn.prompt,source:editingSource,dataSelection:turn.dataSelection??null,dataVersion:initialDataVersion,...(repairDiagnostics.length?{repairDiagnostics}:{}),...(e.code==='BUILD_SOURCE_PAUSED'?{sourceRepairPaused:true}:{}),...(e.code==='BUILD_MODEL_REQUEST_PAUSED'?{modelRequestPaused:true}:{}),...(nativeProject?{project:nativeProject}:{}),...(recovery?.ref?{presentationDraft:recovery.ref}:{}),...(research?.entries?.length?{presentationSources:research.id}:{}),...(e.code==='PRESENTATION_DECISION'?{presentationDecision:e.decision}:{}),...(turn.checkpoint?.presentationReply?{presentationReply:turn.checkpoint.presentationReply}:{})};turn.resumable=true;
+   turn.checkpoint={version:1,webImportUrls:[...webImportUrls],originalPrompt:turn.checkpoint?.originalPrompt??turn.prompt,source:editingSource,modules:editingModules,dataSelection:turn.dataSelection??null,dataVersion:initialDataVersion,...(repairDiagnostics.length?{repairDiagnostics}:{}),...(e.code==='BUILD_SOURCE_PAUSED'?{sourceRepairPaused:true}:{}),...(e.code==='BUILD_MODEL_REQUEST_PAUSED'?{modelRequestPaused:true}:{}),...(nativeProject?{project:nativeProject}:{}),...(recovery?.ref?{presentationDraft:recovery.ref}:{}),...(research?.entries?.length?{presentationSources:research.id}:{}),...(e.code==='PRESENTATION_DECISION'?{presentationDecision:e.decision}:{}),...(turn.checkpoint?.presentationReply?{presentationReply:turn.checkpoint.presentationReply}:{})};turn.resumable=true;
    if(uploadedSourceFiles.size)turn.checkpoint.uploadedSourceFiles=[...uploadedSourceFiles];
    if(pdfReviewFiles.size)turn.checkpoint.pdfReviewFiles=[...pdfReviewFiles];
    if(comparisonPlan)turn.checkpoint.comparisonPlan=comparisonPlan;
@@ -595,7 +609,7 @@ async function processReview(turn,session,{interactive}){
 async function processActivation(turn,revision){
  const controller=new AbortController();controllers.set(turn.id,controller);
  try{
-  const checkedCompiler=async(source,options)=>{const a=await store.artefact(turn.artefact),policy=a?.sourceArtefact==='knowledge'?connectedSourcePolicy(source):{ok:true};return policy.ok?compileCandidate(source,options):policy};
+  const checkedCompiler=async(source,options)=>{const a=await store.artefact(turn.artefact),policy=a?.sourceArtefact==='knowledge'?connectedSourcePolicy(projectSource(source,options?.modules)):{ok:true};return policy.ok?compileCandidate(source,options):policy};
   const nativeKind=(await store.artefact(turn.artefact))?.kind;const native=['presentation','workbook'].includes(nativeKind);
   const activated=native?await (nativeKind==='workbook'?workbooks:presentations).restore(turn,revision,{signal:controller.signal}):await activateHistoricalRevision(store,turn,revision,checkedCompiler,{signal:controller.signal,onActivity:text=>event(turn,{type:'activity',text})});
   await eventQueues.get(turn.id);turn.revision=activated.id;await store.finishTurn(turn,'succeeded');
@@ -603,7 +617,7 @@ async function processActivation(turn,revision){
  }catch(e){try{if((await store.getTurn(turn.id))?.status==='running'){await store.finishTurn(turn,'failed',e.message);await store.message(turn.user,turn.artefact,{id:turn.id+':assistant',role:'assistant',text:'Activation did not replace your preview: '+e.message,revision:turn.base})}}catch{console.error('Unable to persist activation outcome; reconcile from durable state after recovery')}}
  finally{turnBus.emit(turn.id);eventQueues.delete(turn.id);controllers.delete(turn.id)}
 }
-const server=http.createServer((req,res)=>identityRequests.run({epoch:identityEpoch},async()=>{
+const server=http.createServer((req,res)=>fileImports.withScope(()=>identityRequests.run({epoch:identityEpoch},async()=>{
  try{
   if(req.headers.host!==deploy.studioHost&&!req.url.startsWith('/internal/pi-'))throw new Fault(403,'Invalid workspace host');
   const url=new URL(req.url,origin),path=url.pathname;await syncAuthentication();identityRequests.getStore().epoch=identityEpoch;
@@ -615,7 +629,7 @@ const server=http.createServer((req,res)=>identityRequests.run({epoch:identityEp
   if(identity&&path==='/auth/login'&&req.method==='GET')return await identity.start(res,url.searchParams.get('returnTo')??undefined);
   if(identity&&path===(identityConfig.callbackPath??'/oauth/callback')&&req.method==='GET'&&(url.searchParams.has('code')||url.searchParams.has('error'))){try{return await identity.callback(req,res,url)}catch(e){const explanation=e instanceof Fault?e.message:'Sign-in is temporarily unavailable. Please try again.';const safe=explanation.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));res.writeHead(e.status??503,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; base-uri 'none'; frame-ancestors 'none'"});return res.end('<!doctype html><title>Sign-in needs attention</title><main><h1>Sign-in could not be completed</h1><p>'+safe+'</p><a href="/auth/login">Start sign-in again</a></main>')}}
   if(path==='/api/logout'&&req.method==='POST'){mutation(req);const session=await auth(req);await sessions.delete(session.id);if(identity)await identity.disconnect(session.user);res.setHeader('Set-Cookie','builder_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0');return json(res,200,{ok:true})}
-  if(path==='/health'){await store.health?.();return json(res,200,{ok:true,executor:process.env.BUILD_EXECUTOR??containerEngine().engine,phase:'foundation',storage:store.kind,cacheAvailable:storage.cache?await storage.cache.ping():null,piIsolation:containerEngine().engine+', internal per-session network and mediated model/tool relay'});}
+  if(path==='/health'){await store.health?.();return json(res,200,{ok:true,executor:process.env.BUILD_EXECUTOR??containerEngine().engine,phase:'foundation',storage:store.kind,fileScanner:fileScanner?await fileScanner.status():{enabled:false},cacheAvailable:storage.cache?await storage.cache.ping():null,piIsolation:containerEngine().engine+', internal per-session network and mediated model/tool relay'});}
   if(path==='/internal/pi-tool'||path==='/internal/pi-model'){
    if(req.method!=='POST')throw new Fault(405,'POST required');
    const token=(req.headers.authorization??'').replace(/^Bearer /,'');const context=toolContexts.get(token);if(!context)throw new Fault(403,'Inactive tool authority');
@@ -628,7 +642,9 @@ const server=http.createServer((req,res)=>identityRequests.run({epoch:identityEp
   }
   if(path.startsWith('/api/')){
    const session=await auth(req),user=session.user;await store.principal(user);if(req.method!=='GET')mutation(req);
+   if(path==='/api/preparation-review'&&req.method==='POST'){const {artefact,action,id}=await readBody(req,2000);return json(res,200,action==='explain'?await preparationReview.explain(user,artefact,id):await preparationReview.inspect(user,artefact))}
    if(path==='/api/python-analysis'&&req.method==='POST'){const {artefact,...input}=await readBody(req,160000);return json(res,200,await pythonAnalysis.invoke(user,artefact,input))}
+   if(path==='/api/artefact-files/import'&&req.method==='POST'){await editor(session);const {artefact,...input}=await readBody(req,8000);return json(res,200,await fileImports.import(user,artefact,input))}
    if(path==='/api/artefact-files'&&req.method==='GET')return json(res,200,await artefactFiles.list(user,url.searchParams.get('artefact'),{includeDrafts:true}));
    if(path==='/api/artefact-files'&&req.method==='POST'){
     await editor(session);
@@ -759,6 +775,9 @@ const server=http.createServer((req,res)=>identityRequests.run({epoch:identityEp
    if(path==='/api/admin/audit'&&req.method==='GET')return json(res,200,await adminAudit(store,administration,user,Object.fromEntries(url.searchParams)));
    if(['/api/admin/sparks','/api/admin/artefacts'].includes(path)&&req.method==='GET')return json(res,200,await adminInspection(store,administration,user,Object.fromEntries(url.searchParams)));
    if(path==='/api/database'&&req.method==='GET'){const input=Object.fromEntries(url.searchParams),inspect=async()=>{await scopeForCheck(user,input.artefact);const result=await databaseInspection(store,user,input,artefactFiles);if(await administration.isAdmin(user))await administration.recordAudit(user,input.artefact,'inspect-database');return json(res,200,result)};return input.published==='1'?await publications.run(user,input.artefact,null,inspect):await inspect();}
+   if(path==='/api/file-security'&&req.method==='GET')return json(res,200,await fileSecurity.view(user));
+   if(path==='/api/admin/file-security'&&req.method==='GET')return json(res,200,await fileSecurity.view(user,{admin:true}));
+   if(path==='/api/admin/file-security'&&req.method==='POST')return json(res,200,await fileSecurity.update(user,await readBody(req)));
    if(path==='/api/admin'&&req.method==='GET')return json(res,200,await administration.view(user));
    if(path==='/api/admin'&&req.method==='POST'){const input=await readBody(req),result=await administration.update(user,input);if(input.action==='user'&&input.disabled){for(const [id,controller]of controllers){const t=await store.getTurn(id);if(t?.user===input.userId)controller.abort()}for(const j of await store.analysisJobs(input.userId))analytics.running.get(j.id)?.abort();for(const [key,controller]of viewerChat.running)if(key.startsWith(input.userId+':'))controller.abort()}return json(res,200,result)}
    if(path==='/api/authoring-model'&&req.method==='GET'){const a=url.searchParams.get('artefact'),preference=await authoringModels.preference(store,user,a),catalog=url.searchParams.get('catalog')==='1'?await authoringModels.catalog():{},defaultModel=await authoringModels.defaultInfo();try{const model=await authoringModels.resolve(preference.modelId),effective=await authoringModels.configured(preference.modelId,preference.settings);return json(res,200,{preference,...catalog,defaultModel,buildSettings:{limits:AUTHORING_LIMITS,reasoningOptions:reasoningOptions(model),reasoningRequired:!!model.reasoningConfig?.mandatory,timeoutSeconds:authoringTurnBudget(effective)/1000,maxOutputTokens:modelOutputLimit(effective),reasoningEffort:authoringReasoningPolicy(effective).effort??null}})}catch(e){if(![400,409].includes(e.status))throw e;return json(res,200,{preference,...catalog,defaultModel,buildSettings:null,warning:e.message})}}
@@ -837,7 +856,7 @@ const server=http.createServer((req,res)=>identityRequests.run({epoch:identityEp
     await scopeForCheck(user,artefact);
     if(path==='/api/history')return json(res,200,await sourceHistory(store,user,artefact,{before:url.searchParams.get('before')??undefined,limit:url.searchParams.has('limit')?Number(url.searchParams.get('limit')):20}));
     const id=url.searchParams.get('revision')??undefined;
-    if(path==='/api/source'){const r=await historicalSource(store,user,artefact,id);if(r.kind==='presentation')await documentPlans.assertProject(user,artefact,r.project);if(['presentation','workbook'].includes(r.kind))for(const file of r.project.files)await (r.kind==='workbook'?workbooks:presentations).assertFile(user,artefact,file);return json(res,200,{id:r.id,base:r.base,created:r.created,source:r.source,kind:r.kind??'web',project:publicProject(r.project)});}
+    if(path==='/api/source'){const r=await historicalSource(store,user,artefact,id);if(r.kind==='presentation')await documentPlans.assertProject(user,artefact,r.project);if(['presentation','workbook'].includes(r.kind))for(const file of r.project.files)await (r.kind==='workbook'?workbooks:presentations).assertFile(user,artefact,file);return json(res,200,{id:r.id,base:r.base,created:r.created,source:r.source,kind:r.kind??'web',project:r.project?.format==='spark-web-project-v1'?r.project:publicProject(r.project)});}
     const exported=await sourceExport(store,user,artefact,id);
     res.setHeader('Content-Disposition',`attachment; filename="${artefact}-${exported.revision.id}.source.json"`);
     return json(res,200,exported);
@@ -853,7 +872,7 @@ const server=http.createServer((req,res)=>identityRequests.run({epoch:identityEp
    if(path==='/api/workspace'&&req.method==='GET'){
     await scopeForCheck(user,artefact);const head=await store.head(artefact);let sourceAllowed=true,editAllowed=true;try{await store.authorize(user,artefact,'edit')}catch(e){if(e.status===403)editAllowed=false;else throw e}try{await store.authorize(user,artefact,'source')}catch(e){if(e.status===403)sourceAllowed=false;else throw e}const shared=await sharedExperiment(store,user,artefact),sharedIds=new Set(shared?.messages.map(m=>m.id)??[]),chat=(await store.messages(user,artefact)).filter(m=>!sharedIds.has(m.id));await store.authorize(user,artefact,'view');const artefactInfo=await store.artefact(artefact);if(identity&&artefact==='knowledge'&&!artefactInfo.owner)editAllowed=false;const currentRevision=sourceAllowed?await store.revision(head):null,collaboration=await store.collaboration(artefact),recordClock=(await store.recordRead('record-clock','',artefact))?.version??0,recordTypes=[];
     if(head)for(const type of Object.keys(await store.recordDefinitions(artefact,head)))recordTypes.push(await managedRecordInfo(store,user,artefact,head,{type}));
-    await store.authorize(user,artefact);return json(res,200,{head,kind:artefactInfo.kind??'web',project:['presentation','workbook'].includes(artefactInfo.kind)?publicProject(await (artefactInfo.kind==='workbook'?workbooks:presentations).current(user,artefact,head)):null,dataSources:sourceDescription(artefactInfo),recordState:{canManage:artefactInfo.owner===user,version:collaboration.version,clock:recordClock,types:recordTypes},dataVersion:(await store.artefact(artefact)).dataVersion??0,uploadedDatasetVersion:artefact==='none'?0:await artefactFiles.version(user,artefact),dataPolicy:await retainedData.info(user,artefact,{unmanaged:!!(sourceAllowed&&currentRevision&&artefactInfo.sourceArtefact==='knowledge'&&!connectedSourcePolicy(currentRevision.source).ok)}),permissions:{source:sourceAllowed,edit:editAllowed},sharedExample:shared,chat,turns:(await store.turns(user,artefact)).map(publicTurn),source:sourceAllowed?currentRevision?.source??EMPTY_SOURCE:undefined,saves:await store.saves(user,artefact)});
+    await store.authorize(user,artefact);return json(res,200,{head,kind:artefactInfo.kind??'web',project:['presentation','workbook'].includes(artefactInfo.kind)?publicProject(await (artefactInfo.kind==='workbook'?workbooks:presentations).current(user,artefact,head)):null,dataSources:sourceDescription(artefactInfo),recordState:{canManage:artefactInfo.owner===user,version:collaboration.version,clock:recordClock,types:recordTypes},dataVersion:(await store.artefact(artefact)).dataVersion??0,uploadedDatasetVersion:artefact==='none'?0:await artefactFiles.version(user,artefact),dataPolicy:await retainedData.info(user,artefact,{unmanaged:!!(sourceAllowed&&currentRevision&&artefactInfo.sourceArtefact==='knowledge'&&!connectedSourcePolicy(currentRevision.source).ok)}),permissions:{source:sourceAllowed,edit:editAllowed},sharedExample:shared,chat,turns:(await store.turns(user,artefact)).map(publicTurn),source:sourceAllowed?currentRevision?.source??EMPTY_SOURCE:undefined,modules:sourceAllowed?webModules(currentRevision):undefined,saves:await store.saves(user,artefact)});
    }
    if(path==='/api/frame'&&req.method==='POST'){
     const body=await readBody(req);if(['presentation','workbook'].includes((await store.artefact(body.artefact))?.kind))throw new Fault(400,'Native documents use their document preview');const f=body.published===true?await publications.run(user,body.artefact,null,()=>frames.issue(session,body.artefact,body.previous)):await frames.issue(session,body.artefact,body.previous);return json(res,200,{binding:f.binding,origin:f.origin,revision:f.revision,expires:f.expires,url:`${f.origin}/preview/${f.binding}/index.html?parent=${encodeURIComponent(origin)}`});
@@ -900,7 +919,7 @@ const server=http.createServer((req,res)=>identityRequests.run({epoch:identityEp
   const csp=`default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-src 'self' ${deploy.frameCsp}; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'`;
   return await asset(res,resolve('dist',assets[path]),path.endsWith('.js')?'text/javascript':path.endsWith('.css')?'text/css':'text/html',{'Content-Security-Policy':csp,'Cache-Control':'no-store'});
  }catch(e){if(!res.headersSent)json(res,e.status??500,{...toolErrorPayload(e),error:e.status?e.message:'Service error: '+e.message});else res.end();}
-}));
+})));
 async function scopeForCheck(user,id){await syncAuthentication();if(identity&&!workspaceMember(identityConfig,await store.principal(user)))throw new Fault(403,'Workspace access is no longer available');await store.authorize(user,id);if(identity&&id==='knowledge'&&!(await store.artefact(id))?.owner)throw new Fault(403,'This legacy source starter is not a shared Spark. Create a Spark to use CC Brain.');return gateway.schema(user,id);}
 const frameServer=http.createServer(async(req,res)=>{
  try{

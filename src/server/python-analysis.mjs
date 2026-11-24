@@ -112,15 +112,17 @@ export class PythonAnalysis{
   const work=Promise.resolve().then(async()=>{
    try{
     const lines=context.source.split('\n'),schema=structuredClone(notebook?NOTEBOOK_SCHEMA:EXPLANATION_SCHEMA);if(!notebook)schema.properties.steps.items.properties.line.maximum=lines.length;
+    if(notebook)schema.properties.sections.maxItems=Math.min(8,context.cells.length);
+    const cellGuidance=notebook?` There are ${context.cells.length} supplied code cells. Use at most ${schema.properties.sections.maxItems} stages, each containing one or more cells. Use fewer stages for short scripts; never invent an empty stage to meet a preferred stage count.`:'';
     const validate=value=>notebook?validateNotebook(value,context.cells):validateExplanation(value,lines.length);
     const {source,...metadata}=context,modelInput={...metadata,sourceLines:lines.map((code,index)=>({line:index+1,code}))};
     let result,explanation,issue='';
-    const first=await this.explainer({...(selectedModel?{model:selectedModel,maxOutputTokens:16384}:{}),instructions:notebook?NOTEBOOK_INSTRUCTIONS:EXPLANATION_INSTRUCTIONS,input:modelInput,outputSchema:schema,signal:controller.signal});
+    const first=await this.explainer({...(selectedModel?{model:selectedModel,maxOutputTokens:16384}:{}),instructions:(notebook?NOTEBOOK_INSTRUCTIONS:EXPLANATION_INSTRUCTIONS)+cellGuidance,input:modelInput,outputSchema:schema,signal:controller.signal});
     if(controller.signal.aborted)throw new Fault(504,'Explanation generation timed out. Try again.');
     try{validate(first.output)}catch(error){if(error.status!==422)throw error;issue=error.message}
     if(hash(await getContext())!==contextHash)throw new Fault(409,'Input definitions changed. Generate the explanation again.');
     const candidate=Buffer.byteLength(canonical(first.output??null))<(notebook?32000:12000)?first.output:null;
-    result=await this.explainer({...(selectedModel?{model:selectedModel,maxOutputTokens:16384}:{}),instructions:(notebook?NOTEBOOK_REVIEW_INSTRUCTIONS:EXPLANATION_REVIEW_INSTRUCTIONS)+(issue?' The candidate also failed formatting: '+issue+' SHORTEN AND REPAIR it.':''),input:{...modelInput,candidateExplanation:candidate},outputSchema:schema,signal:controller.signal});
+    result=await this.explainer({...(selectedModel?{model:selectedModel,maxOutputTokens:16384}:{}),instructions:(notebook?NOTEBOOK_REVIEW_INSTRUCTIONS:EXPLANATION_REVIEW_INSTRUCTIONS)+cellGuidance+(issue?' The candidate also failed formatting: '+issue+' SHORTEN AND REPAIR it.':''),input:{...modelInput,candidateExplanation:candidate},outputSchema:schema,signal:controller.signal});
     if(controller.signal.aborted)throw new Fault(504,'Explanation generation timed out. Try again.');
     explanation=validate(result.output);
     if(hash(await getContext())!==contextHash)throw new Fault(409,'Input definitions changed. Generate the explanation again.');

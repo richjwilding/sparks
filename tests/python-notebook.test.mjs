@@ -2,12 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {notebookCells,validateNotebook} from '../src/server/python-notebook.mjs';
 const annotate=section=>({context:'Saved input rows are available.',output:'Calculated output rows.',notes:[],...section});
-test('notebook partitions cover the full source and combine libraries and adjacent operations',()=>{
+test('notebook partitions preserve statement boundaries, group imports and cover the full source',()=>{
  const source='import pandas as pd\nfrom statistics import median\n\ndef analyse(inputs, parameters):\n    rows = inputs["data"]\n    values = [r["value"] for r in rows]\n\n    return [{"value": median(values)}]\n';
  const steps=[{line:1,endLine:1,label:'Load library',kind:'setup'},{line:2,endLine:2,label:'Load library',kind:'setup'},{line:5,endLine:5,label:'Set rows',kind:'transform'},{line:6,endLine:6,label:'Set values',kind:'transform'},{line:8,endLine:8,label:'Return output',kind:'return'}];
- const cells=notebookCells(source,steps);assert.equal(cells.length,3);assert.equal(cells[0].title,'Load libraries: pandas, statistics');assert.equal(cells[1].line,3);assert.equal(cells[1].endLine,6);assert.equal(cells.at(-1).endLine,source.split('\n').length);
+ const cells=notebookCells(source,steps);assert.equal(cells.length,4);assert.equal(cells[0].title,'Prepare calculation tools');assert.equal(cells[1].line,3);assert.equal(cells[1].endLine,5);assert.equal(cells.at(-1).endLine,source.split('\n').length);
  const covered=cells.flatMap(cell=>Array.from({length:cell.endLine-cell.line+1},(_,i)=>cell.line+i));assert.deepEqual(covered,Array.from({length:source.split('\n').length},(_,i)=>i+1));
- const result=validateNotebook({summary:'Summarise the saved values.',sections:[{title:'Libraries',text:'Prepare the libraries.',cells:['b1']},{title:'Calculate the middle value',text:'Read each value and return its median.',cells:['b2','b3']}].map(annotate)},cells);assert.equal(result.sections[0].title,cells[0].title);assert.equal(result.sections[1].endLine,cells[2].endLine);
+ const result=validateNotebook({summary:'Summarise the saved values.',sections:[{title:'Libraries',text:'Prepare the libraries.',cells:['b1']},{title:'Calculate the middle value',text:'Read each value and return its median.',cells:['b2','b3','b4']}].map(annotate)},cells);assert.equal(result.sections[0].title,cells[0].title);assert.equal(result.sections[1].endLine,cells[3].endLine);
 });
 test('annotations cannot hide, duplicate or reorder code cells',()=>{
  const cells=[{id:'b1',kind:'libraries',title:'Load libraries: statistics',line:1,endLine:2},{id:'b2',kind:'logic',line:3,endLine:5}];

@@ -96,17 +96,17 @@ function runReader(command,args,data,env) {
 }
 
 const text = row => row.map(value => String(value ?? '')).join(' | ');
-const describe = ({id,name,format,uploadedAt,original,sections}) =>
- ({id,name,format,uploadedAt,sha256:original.sha256,sections});
+const describe = ({id,name,format,uploadedAt,original,sections,source,malwareScan}) =>
+ ({id,name,format,uploadedAt,sha256:original.sha256,sections,...(source?{source}:{}),...(malwareScan?{malwareScan}:{})});
 const types = new Set(['text','number','boolean','date']);
 function specFor(input, sections) {
  if(!inputKeys(input,['section','startRow','endRow','headerRow','columns','delimiter','splitColumns','excludeLabels','labelColumn']) ||
     !whole(input.section,1,sections.length) || !whole(input.startRow,1,10000) ||
     !whole(input.endRow,input.startRow,10000) ||
-    !Array.isArray(input.columns) || !whole(input.columns.length,1,30) ||
+    !Array.isArray(input.columns) || !whole(input.columns.length,1,256) ||
     (input.splitColumns!==undefined&&(typeof input.splitColumns!=='boolean'||(input.splitColumns&&input.delimiter!==undefined))) ||
     (input.delimiter !== undefined && (typeof input.delimiter !== 'string' || !input.delimiter || input.delimiter.length > 10))) {
-  throw new Fault(400,'Provide a section, inclusive row bounds and up to 30 typed columns');
+  throw new Fault(400,'Provide a section, inclusive row bounds and up to 256 typed columns');
  }
  const rows = sections[input.section-1].rows;
  if(input.endRow > rows.length || (input.headerRow !== undefined && !whole(input.headerRow,1,input.startRow-1)))
@@ -150,7 +150,8 @@ export function suggestTabularRecipe(rows,section){
  const first=rows.findIndex(present);
  if(first<0)throw new Fault(422,'This section has no data rows');
  const sample=rows.slice(first,first+31).filter(present);
- const width=Math.min(30,Math.max(...sample.map(row=>row.length)));
+ const width=Math.max(...sample.map(row=>row.length));
+ if(width>256)throw new Fault(413,'A worksheet supports up to 256 columns');
  const [head,...body]=sample;
  const headerLabel=value=>typeof value==='string'&&/^[A-Za-z][\w .%()/-]{0,79}$/.test(value.trim())&&!/^(true|false)$/i.test(value.trim());
  const identity=/^(?:category|period|year|fiscal_year|series|company|code|account|reference)(?:_id|_code)?$/i;
@@ -215,15 +216,16 @@ export function extractRows(sections, spec, file) {
 }
 
 export class ArtefactFiles {
- constructor(store, objects, {isolated=false}={}) {
+ constructor(store, objects, {isolated=false,scanner=null}={}) {
   this.store = store;
   this.objects = objects;
   this.isolated = isolated;
+  this.scanner = scanner;
   this.parsing = 0;
   this.replays=new Map();
   this.readScope=new AsyncLocalStorage();
  }
- async state(user, id, action='view', c) {
+ async state(user, id, action='view', c, {metadataOnly=false}={}) {
   if(typeof id !== 'string' || id === 'none') throw new Fault(400,'Choose a Spark');
   if(this.readScope.getStore()&&action==='edit')action='view';
   await this.store.authorize(user,id,action,c);
@@ -232,11 +234,14 @@ export class ArtefactFiles {
   const policy=artefact?.releaseId?artefact.uploadedDataPolicy:state.dataPolicy;
   if(action==='view'&&policy?.sharing==='personal'&&artefact?.owner&&artefact.owner!==user)
    return {...state,files:[],datasets:[],removedFiles:[]};
+  if(!c&&!metadataOnly){const files=[...state.files,...(policy?.files??[]),...(artefact?.uploadedFiles??[])],sources=new Map(files.filter(file=>file.source?.kind==='mcp').map(file=>[JSON.stringify([file.source.connector,file.source.uri]),file.source]));
+   for(const source of sources.values()){if(!this.sourceAccess)throw new Fault(503,'Imported source access verification is unavailable');await this.sourceAccess(user,id,source)}
+   if(this.scanner){const originals=new Map(files.map(file=>[file.original.sha256,file]));for(const file of originals.values())await this.scanOriginal(file)}}
   if(artefact?.releaseId&&action==='view')return {...state,files:artefact.uploadedFiles??state.files,
    datasets:artefact.uploadedDatasets??state.datasets,dataPolicy:artefact.uploadedDataPolicy};
   return state;
  }
- async version(user,id){return (await this.state(user,id)).datasetVersion??0}
+ async version(user,id){return (await this.state(user,id,'view',undefined,{metadataOnly:true})).datasetVersion??0}
  async list(user,id,{includeDrafts=false}={}) {
   const state = await this.state(user,id);
   const datasets=[];
@@ -250,7 +255,9 @@ export class ArtefactFiles {
     const {snapshot,analysisDependencies,...summary}=dataset;datasets.push(summary)
    }
   }
-  const result={extractionPlan:await this.extractionPlan(user,id),files:state.files.map(describe),datasets};
+  const describedFiles=[];
+  for(const file of state.files)describedFiles.push({...describe(file),malwareScan:await this.scanOriginal(file)??file.malwareScan??{status:'not-performed'}});
+  const result={extractionPlan:await this.extractionPlan(user,id),files:describedFiles,datasets};
   if(!includeDrafts)return result;
   try{await this.store.authorize(user,id,'edit')}catch(error){if(error.status===403)return result;throw error}
   const drafts=await Promise.all(state.files.filter(file=>file.format==='pdf').map(file=>
@@ -262,7 +269,7 @@ export class ArtefactFiles {
   });
   return {...result,chartDrafts};
  }
- async upload(user, id, input) {
+ async upload(user, id, input, {source,isolated=false}={}) {
   if(!inputKeys(input,['artefact','name','bytes']) || typeof input.name !== 'string' ||
      !input.name.trim() || input.name.length > 200 || /[\x00-\x1f/\\]/.test(input.name) ||
      typeof input.bytes !== 'string' || input.bytes.length > Math.ceil(UPLOAD_MAX/3)*4 ||
@@ -273,19 +280,32 @@ export class ArtefactFiles {
   const bytes = Buffer.from(input.bytes,'base64');
   if(bytes.length > UPLOAD_MAX) throw new Fault(413,'Files must be at most 16 MB');
   if(!bytes.length || bytes.toString('base64') !== input.bytes) throw new Fault(400,'Invalid file encoding');
-  const idForFile = hash(JSON.stringify([name,hash(bytes)]));
+  if(format==='pdf'&&!bytes.subarray(0,5).equals(Buffer.from('%PDF-'))||['xlsx','docx','pptx'].includes(format)&&!bytes.subarray(0,4).equals(Buffer.from([80,75,3,4]))||format==='xls'&&!bytes.subarray(0,8).equals(Buffer.from([208,207,17,224,161,177,26,225])))throw new Fault(415,'File signature does not match its format');
+  if(['csv','md'].includes(format)){try{new TextDecoder('utf-8',{fatal:true}).decode(bytes)}catch{throw new Fault(415,'Text files must be UTF-8')}if(bytes.includes(0))throw new Fault(415,'Text files cannot contain binary data')}
+  const idForFile = hash(JSON.stringify([name,hash(bytes),...(source?[[source.kind,source.url??null,source.connector??null,source.uri??null]]:[])]));
   const current = await this.state(user,id,'edit');
+  const malwareScan=this.scanner?await this.scanner.scan(bytes):{status:'not-performed'};
   const existing = current.files.find(file => file.id === idForFile);
+  if(existing&&source?.resource&&JSON.stringify(existing.source?.resource)!==JSON.stringify(source.resource)){
+   if(source.resource.sha256!==existing.original.sha256||source.resource.size!==existing.original.bytes)throw new Fault(502,'Resource metadata does not match the retained file');
+   return this.store.recordTransaction(id,user,async c=>{
+    const state=await this.state(user,id,'edit',c),prior=this.file(state,idForFile);
+    const updated={...prior,source:{...prior.source,mimeType:source.mimeType||prior.source?.mimeType,resource:{...prior.source?.resource,...source.resource},metadataUpdatedAt:new Date().toISOString()}};
+    await this.store.recordWrite('operation','',artefactFilesKey(id),{...state,files:state.files.map(file=>file.id===idForFile?updated:file)},c);
+    return describe(updated);
+   });
+  }
   if(existing) return describe(existing);
   if(current.files.length >= 20) throw new Fault(413,'A Spark can hold up to 20 files');
   if(this.parsing >= 2) throw new Fault(429,'File readers are busy. Try again shortly.');
   let content;
   this.parsing++;
-  try {content = await parse(bytes,format,this.isolated)}
+  try {content = await parse(bytes,format,this.isolated||isolated)}
   finally {this.parsing--}
+  if(source?.kind==='mcp'){if(!this.sourceAccess)throw new Fault(503,'Imported source access verification is unavailable');await this.sourceAccess(user,id,source)}
   const [original,parsed] = await Promise.all([this.objects.put(bytes,'application/octet-stream'),
    this.objects.put(Buffer.from(JSON.stringify(content)),'application/json')]);
-  const file = {id:idForFile,name,format,original,parsed,uploadedAt:new Date().toISOString(),
+  const file = {id:idForFile,name,format,original,parsed,malwareScan,...(source?{source:{...source,processing:'isolated-reader',malwareScan:malwareScan.status}}:{}),uploadedAt:new Date().toISOString(),
    sections:content.map(({label,rows}) => ({label,rows:rows.length}))};
   return this.store.recordTransaction(id,user,async c => {
    const state = await this.state(user,id,'edit',c);
@@ -302,8 +322,10 @@ export class ArtefactFiles {
   return file;
  }
  async content(file) {
+  await this.scanOriginal(file);
   return JSON.parse((await this.objects.get(file.parsed)).toString());
  }
+ async scanOriginal(file){if(this.scanner)return this.scanner.scan(await this.objects.get(file.original))}
  async removeFile(user,id,input) {
   if(!inputKeys(input,['artefact','fileId'])||typeof input.fileId!=='string')throw new Fault(400,'Choose an uploaded file');
   return this.store.recordTransaction(id,user,async c=>{
@@ -341,7 +363,7 @@ export class ArtefactFiles {
   if(!whole(limit,1,maxRows)) throw new Fault(400,'Choose a page size between 1 and '+maxRows);
   const entry = (section,row) => {
    const cells = sections[section-1].rows[row-1];
-   return {section,row,text:text(cells).slice(0,500),cells:cells.slice(0,30).map(value =>
+   return {section,row,text:text(cells).slice(0,500),columnCount:cells.length,cellsTruncated:cells.length>30,cells:cells.slice(0,30).map(value =>
     typeof value === 'string' ? value.slice(0,80) : value)};
   };
   if(input.query !== undefined) {
@@ -395,7 +417,7 @@ export class ArtefactFiles {
   if(this.parsing>=2)throw new Fault(429,'File readers are busy');
   this.parsing++;
   try {
-   const output=await parse(await this.objects.get(file.original),'pdf-image',this.isolated,[page,...(region??[])].map(String));
+   const output=await parse(await this.objects.get(file.original),'pdf-image',this.isolated||!!file.source,[page,...(region??[])].map(String));
    await this.state(user,id,'edit');
    return output;
   }finally{this.parsing--}
@@ -409,7 +431,7 @@ export class ArtefactFiles {
   try{
    const source=(await this.content(file)).find(item=>item.label==='Page '+page);
    if(!source)return {rows:[]};
-   const layout=await parse(await this.objects.get(file.original),'pdf-layout',this.isolated,[String(page),...(geometry?['geometry']:[])]);
+   const layout=await parse(await this.objects.get(file.original),'pdf-layout',this.isolated||!!file.source,[String(page),...(geometry?['geometry']:[])]);
    await this.state(user,id,'edit');
    const entries=new Map();
    source.rows.forEach((line,index)=>{
@@ -443,7 +465,7 @@ export class ArtefactFiles {
     const selection=selectedPdfTable(source.rows,picks);
     if(selection.suggestion)return selection;
    }
-   const {lines}=await parse(await this.objects.get(file.original),'pdf-text-region',this.isolated,[page,...region].map(String));
+   const {lines}=await parse(await this.objects.get(file.original),'pdf-text-region',this.isolated||!!file.source,[page,...region].map(String));
    await this.state(user,id,'edit');
    const selection=matchPdfTextRegion(source.rows,lines);
    if(selection.suggestion)return selection;
@@ -889,6 +911,8 @@ export class ArtefactFiles {
  }
  async verify(user,id,fileId,sha256) {
   const file = this.file(await this.state(user,id),fileId,true);
+  await this.scanOriginal(file);
+  if(file.source?.kind==='mcp'){if(!this.sourceAccess)throw new Fault(503,'Imported source access verification is unavailable');await this.sourceAccess(user,id,file.source)}
   if(file.original.sha256 !== sha256) throw new Fault(409,'Uploaded source no longer matches its receipt');
  }
  async suggestRecipe(user,id,{fileId,section}){

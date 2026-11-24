@@ -1,7 +1,11 @@
 # Sparks documentation
 
 - [Getting started and configuration](setup.md)
-- [Architecture](architecture.md)
+- [Architecture, service diagram and security/network boundary matrix](architecture.md)
+- [File imports, source permissions and safeguards](file-imports.md)
+- [Optional ClamAV scanner, UI policy and operations](file-scanner.md)
+- [Inspectable JavaScript preparation](data-preparation.md)
+- [Reduced file-hardening proposal and deferred controls](file-ingestion-hardening-plan.md)
 - [Application container deployment](app-container.md)
 - [Native PowerPoint worker](native-worker.md)
 - [Managed Python analysis](python-analysis.md)

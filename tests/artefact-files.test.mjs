@@ -561,6 +561,27 @@ test('tabular suggestions detect headers and keep year match keys as text',()=>{
  assert.equal(suggestTabularRecipe([['Group','2025','3.8'],['Group','2026','4.2']],1).startRow,1);
 });
 
+test('wide tabular recipes preserve every field, sparse cells and the last column through saved paging',async t=>{
+ const dir=await mkdtemp(join(tmpdir(),'sparks-wide-grid-'));
+ const store=new Store(dir),objects=localFileObjects(join(dir,'objects'));
+ t.after(async()=>{await store.close();await rm(dir,{recursive:true,force:true})});
+ const files=new ArtefactFiles(store,objects);
+ const headers=['asset_code',...Array.from({length:255},(_,i)=>'field_'+(i+1))];
+ const rows=Array.from({length:105},(_,r)=>['SYN'+r,...Array.from({length:255},(_,c)=>c===254?r+1000:c%3===0?'':r+c)]);
+ const csv=[headers,...rows].map(row=>row.join(',')).join('\n');
+ const file=await files.upload('full','dashboard',{name:'wide.csv',bytes:Buffer.from(csv).toString('base64')});
+ const raw=await files.raw('full','dashboard',{fileId:file.id,section:1,limit:1});
+ assert.equal(raw.rows[0].columnCount,256);
+ assert.equal(raw.rows[0].cellsTruncated,true);
+ const spec=await files.suggestRecipe('full','dashboard',{fileId:file.id,section:1});
+ assert.equal(spec.columns.length,256);assert.equal(spec.columns.at(-1).key,'field_255');
+ await files.configure('full','dashboard',{name:'wide',fileId:file.id,mode:'snapshot',expectedVersion:0,spec});
+ const page=await files.query('full','dashboard',{dataset:'uploaded-file',name:'wide',offset:100,limit:100});
+ assert.equal(page.totalRows,105);assert.equal(page.rows.length,5);assert.equal(page.rows[4].field_255,1104);
+ assert.equal(page.rows[4].field_1,null);assert.equal(page.rows[4].asset_code,'SYN104');
+ assert.throws(()=>suggestTabularRecipe([[...headers,'overflow'],[...rows[0],42]],1),{status:413});
+});
+
 test('numeric column metadata scales values and retains source keys and titles',async t=>{
  const dir=await mkdtemp(join(tmpdir(),'sparks-column-units-'));
  const store=new Store(dir),objects=localFileObjects(join(dir,'objects'));

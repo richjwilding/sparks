@@ -23,9 +23,29 @@ The studio includes streaming agent activity, model/reasoning/budget controls, r
 
 Word support and a universal typed connector SDK remain roadmap work. See [connector contracts](docs/connector-interface-contract.md) for implemented versus proposed extension boundaries.
 
+## Confidence through inspectable data and logic
+
+Teams can review the evidence and calculations behind a Spark before depending on its output. The people who understand the business question can check what the AI has built without needing to read all of its application code.
+
+- **Check extracted data against the source.** Review extracted tables alongside their source documents. Saved PDF extracts reopen at the relevant page with the selected region highlighted, so reviewers can check headings, values, units and footnotes. They can correct results, adjust the selection or change the extraction method while retaining the connection to the source.
+- **Understand how the results are calculated.** Important data transformations are separated from interface code and exposed as named steps. Flow and code views have AI-generated explanations in plain English: which records are matched, which are left out, how missing values are handled and how measures are calculated. JavaScript preparation shows observed input/output counts and samples; Python analysis provides input/output inspection and annotated calculation walkthroughs.
+- **Inspect checks as well as explanations.** Managed Python analyses expose independent acceptance examples, expected results and actual outputs. Reviewers can see what was tested and investigate failures. JavaScript preparation captures what each step actually produced, giving reviewers evidence to compare with the explanation and the intended calculation.
+
+Together, source-linked data review and explained calculation steps give organisations a practical way to challenge assumptions, spot extraction or matching mistakes, and decide whether a user-built tool is ready to share or use in a business process. Explanations describe the code; they are not a correctness verdict.
+
+See [inspectable JavaScript preparation](docs/data-preparation.md) and [managed Python analysis](docs/python-analysis.md) for the implemented inspection paths and their limits.
+
+## Safeguards for imported files
+
+PI can attach files from approved MCP resources or public HTTPS URLs and use the same source viewers and extraction tools as uploaded files. Downloads retain their origin, are bounded and permission checked, and are parsed in an offline restricted worker. Private-source rights continue to apply to saved extracts and snapshots; a checksum checks transferred bytes, not whether a document is harmless or true.
+
+Document text is untrusted evidence. Tool-side URL and access checks complement PI guidance, but do not eliminate prompt injection or guarantee that every permitted action matches the user's intent. Optional [ClamAV scanning](docs/file-scanner.md) gates every upload/import and retained source read when configured, rejecting scanner failures and stale signatures. It runs as a separately installed service with automatic signature updates; content disarm is not implemented. New files are held in coordinator memory, scanned, then parsed, and only stored/attached after both succeed. Existing originals are checked on access; valid scan results may be reused by exact bytes and loaded engine/database version for up to one hour. Files shows current status and per-file scan receipts; **Admin → File security** manages signature-age and timeout policy. Drag/drop errors remain visible, and PI receives failed imports as tool errors. The [file-import safeguards](docs/file-imports.md) document enforced controls, exact limits, model-provider exposure, remaining risks and deployment responsibilities.
+
 ## Enterprise administration and review
 
 Administrators can browse the workspace's Spark catalogue by owner, type and publication/deletion status, search and sort it, and inspect source revisions and declared record schemas. This makes it possible to review what has been built and understand its dependencies beyond the visible interface.
+
+Administration includes scanner health and persistent, audited file-security policy controls. Scanner installation, endpoint configuration and engine upgrades remain operator-managed. Local test editors receive no automatic administrator role; an explicit loopback-only development bootstrap is available in the [scanner runbook](docs/file-scanner.md).
 
 Administration also covers member access and disablement, administrator roles, the configured sign-in provider, connector application settings, reviewed tool inventories and named-user grants. Operators install approved connector code; administrators decide which available connectors and read tools people may use, with resource/organisation restrictions where supported. Source credentials stay on the server and remain separate from platform sign-in.
 
@@ -110,56 +130,68 @@ The normal slide preview renders in the browser. The native worker uses python-p
 
 ```mermaid
 flowchart TB
-  subgraph Browser["Browser"]
-    Studio["Studio and chat"]
-    Preview["Isolated Spark preview / native editors"]
+  subgraph Browser["Browser: separate Studio and preview origins"]
+    Studio["Studio, chat and administration"]
+    Preview["Spark preview and native editors"]
   end
-
-  subgraph Host["Container host"]
-    App["Trusted application container<br/>API, identity, policy, data and authoring coordination"]
-    Mounts["External mounts<br/>Optional private extensions/content<br/>Protected configuration and persistent state"]
-
-    subgraph Storage["Persistent storage and cache containers"]
-      PG[(PostgreSQL)]
-      Objects[(S3-compatible object storage)]
-      Redis[(Redis)]
-    end
-
-    subgraph Workers["On-demand sibling containers"]
-      Pi["Pi agent<br/>Private internal network"]
-      Relay["Scoped model/tool relay"]
-      Compiler["Compiler<br/>No network"]
-      Native["Native file worker<br/>No network"]
-      Connector["Approved stdio MCP worker"]
-    end
+  subgraph Trusted["Trusted coordinator boundary"]
+    App["Node app: identity, permissions, tool relay and storage access"]
+    Engine["Container engine: host-level orchestration authority"]
   end
-
-  Identity["Configured OIDC provider"]
-  Models["Configured model provider"]
-  Sources["MCP / API data sources"]
-
+  subgraph AgentNet["Private internal session network"]
+    PI["PI worker: no provider or source credentials"]
+    Relay["Scoped model/tool relay"]
+  end
+  subgraph Offline["Separate offline worker containers"]
+    Reader["Document reader and native-file worker"]
+    Python["Managed Python analysis"]
+    Build["Compiler"]
+  end
+  subgraph ConnectorNet["Approved source-worker network"]
+    MCP["Optional stdio MCP worker: source-scoped credentials"]
+  end
+  subgraph ScanService["Optional separately installed scanner service"]
+    Clam["ClamAV and FreshClam: private scan endpoint"]
+    Signatures[("Persistent signatures")]
+  end
+  subgraph StoreNet["Coordinator-only storage access"]
+    Metadata[("PostgreSQL: metadata and records")]
+    Objects[("S3-compatible: originals, extracts and snapshots")]
+    Cache[("Redis: transient cache")]
+  end
+  External["OIDC, model providers and approved data sources"]
+  Web["Public HTTPS files: validated destination and redirects"]
+  CDN["ClamAV signature update service"]
   Studio --> App
   Studio --> Preview
-  Preview --> App
-  Mounts -.-> App
-  App --> PG
-  App --> Objects
-  App --> Redis
-  App -. orchestrates .-> Workers
-  Pi --> Relay
-  Relay --> App
-  App --> Models
-  App --> Identity
-  App --> Sources
-  App --> Connector
-  Connector --> Sources
+  Preview -->|"permission-checked broker"| App
+  PI --> Relay --> App
+  App --> External
+  App --> Web
+  App --> MCP
+  MCP -->|"approved source only"| External
+  App -->|"bounded byte stream; scan before parsing"| Clam
+  Clam --- Signatures
+  Clam -->|"signature downloads"| CDN
+  App -->|"approved bytes only"| Reader
+  App --> Python
+  App --> Build
+  App --> Metadata
+  App -->|"new upload stored only after scan and parse pass"| Objects
+  App --> Cache
+  App -.-> Engine
+  Engine -. "launch and limit workers" .-> AgentNet
+  Engine -.-> Offline
+  Engine -.-> ConnectorNet
 ```
 
-The application image contains the public core. Optional private packages and protected configuration are mounted separately; persistent state survives container replacement. Only the trusted app receives the container-engine socket. Pi, compiler and native-file workers receive no engine socket or ambient model/storage credentials; approved source workers receive only the credentials needed for their connector.
+The diagram shows the recommended configured deployment; native development runs the trusted app on the host. Boundaries are containers, networks and browser origins, not dedicated VMs. The application image contains the public core. Optional private packages and protected configuration are mounted separately; persistent state survives container replacement. Only the trusted app receives the container-engine socket. Pi, compiler and native-file workers receive no engine socket or ambient model/storage credentials; approved source workers receive only the credentials needed for their connector.
 
 PostgreSQL holds durable metadata, conversations and managed records. S3-compatible storage holds immutable source/native files and retained objects; Redis provides transient caching. Storage can instead use managed external services. Browser previews remain isolated from Studio, and data access passes through the permission-checking backend. Containers on one host share its kernel; this is not a separate-VM boundary.
 
-See [architecture details](docs/architecture.md) and the [container deployment runbook](docs/app-container.md) for networking, mounts, persistence and rollback. Native-host startup and the lightweight file store remain available for development.
+The optional scanner is a separate service with no app/state/source mounts or source credentials. The convenience installation runs ClamAV and FreshClam together with outbound access for updates; it is **not networkless**. Its TCP endpoint is unauthenticated and must remain private (loopback-only in the native installer). Document, compiler and Python workers are offline. Approved stdio connector workers are a separate exception: they need source-network access and only their connector credentials.
+
+See [architecture details and boundary matrix](docs/architecture.md) and the [container deployment runbook](docs/app-container.md) for networking, mounts, persistence and rollback. Native-host startup and the lightweight file store remain available for development.
 
 For another team bringing its own knowledge service, use the [supported-feature matrix and acceptance checklist](docs/team-handoff.md). The native MCP connection path and published chat work without a private package; source-specific typed APIs and general retained-data verifiers have separate contracts.
 

@@ -49,3 +49,7 @@ Build and verify a release-specific image first. Check for queued/running work, 
 ## Python analysis worker
 
 Build the separate [analysis image](python-analysis.md) with `CONTAINER_ENGINE=docker npm run build:analysis`. Add its immutable image reference as `ANALYSIS_WORKER_IMAGE` to the protected service profile and release manifest. It runs as a sibling container using stdin/stdout, without mounts or credentials. Retain old image IDs while saved Live analysis recipes/publications depend on them. Changing the application image does not install or replace this worker automatically.
+
+## Optional file scanner
+
+[ClamAV scanning](file-scanner.md) is a separate operator-installed service. Set `FILE_SCANNER_ENDPOINT` to its private coordinator-only TCP endpoint, or mount a protected `FILE_SCANNER_CONFIG` file read-only. Both keys are accepted in pilot profiles. Do not attach PI/document workers to that network, publish clamd publicly, or bake its binary/database into the app/reader image. Native loopback defaults are not container routing configuration. Engine images are pinned separately; FreshClam updates signatures. A configured but unavailable or stale scanner blocks file processing and makes app health fail.

@@ -38,7 +38,10 @@ For non-loopback deployment set HTTPS `STUDIO_ORIGIN`, a separate HTTPS `PREVIEW
 | Setting | Purpose |
 |---|---|
 | `CONTAINER_ENGINE` | `docker` or `podman`; default `podman` |
-| `WORKER_IMAGE` / `DOCUMENT_WORKER_IMAGE` | Approved prebuilt worker images |
+| `WORKER_IMAGE` / `DOCUMENT_WORKER_IMAGE` / `ANALYSIS_WORKER_IMAGE` | Approved pinned authoring, document/native and Python analysis worker images |
+| `FILE_SCANNER_CONFIG` / `FILE_SCANNER_ENDPOINT` | Protected optional scanner connection; local installer writes `.local/file-scanner.json`. See [scanner operations](file-scanner.md). Use a private endpoint; never expose clamd publicly. |
+| `CLAMAV_IMAGE` / `CLAMAV_PLATFORM` | Installer-only upstream image and explicit architecture; ARM Macs can use the official Debian ARM64 variant. Not passed to PI or document workers. |
+| `DEVELOPMENT_ADMIN_USER` | Explicit first-start `full` fixture admin bootstrap, allowed only with file storage, no connected identity and loopback binding. Existing role policy is preserved; real deployments use verified-account `ADMIN_CONFIG` bootstrap. |
 | `PI_MODEL` / `PI_CODING_AGENT_DIR` | Host Pi model selection and protected configuration location |
 | `OPENROUTER_API_KEY` | Host model secret; never a browser or worker-mounted key |
 | `STATE_DIR` | File-state/Pi-history directory; ignored by Git |
@@ -49,6 +52,8 @@ For non-loopback deployment set HTTPS `STUDIO_ORIGIN`, a separate HTTPS `PREVIEW
 | `EXA_ENV_FILE` / `EXA_API_KEY` | Optional web-search service secret; the default private file is `.local/exa.env` |
 
 Do not paste keys into Spark prompts or add them to source. A `.env` file is not automatically sourced by the server; use the documented specific files or your process manager's environment. `scripts/start-pilot.mjs` supports validated private service profiles; `infra/pilot/pilot.example.json` is a generic starting point. Preserve private settings and keys independently during upgrades.
+
+Files shows scan status and per-file receipts. **Admin → File security** shows scanner health and manages maximum signature age and timeout with persistent audited policy. Installation, endpoint selection and signature-update scheduling remain operator-managed; see the [architecture boundary matrix](architecture.md#service-and-network-boundaries) and [scanner runbook](file-scanner.md).
 
 ## Verification
 

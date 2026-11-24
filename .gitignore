@@ -3,6 +3,7 @@ dist/
 .phase0/
 test-results/
 playwright-report/
+outputs/
 .DS_Store
 
 # Local configuration, credentials and diagnostics

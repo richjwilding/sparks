@@ -5,20 +5,22 @@ import {artefactFilesKey} from './artefact-files.mjs';
 const fingerprint=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 export class UploadedData {
  constructor(files){this.files=files;this.store=files.store}
- async state(user,id,c){
-  const inventory=await this.files.state(user,id,'view',c);
+ async state(user,id,c,{metadataOnly=false}={}){
+  const inventory=await this.files.state(user,id,'view',c,{metadataOnly});
   return {inventory,version:fingerprint(inventory)};
  }
  async info(user,id){
-  const state=await this.state(user,id);
+  // Policy metadata is not a file/content read; do not repeatedly download originals during workspace polling.
+  const state=await this.state(user,id,undefined,{metadataOnly:true});
   const {version}=state;
-  const inventory=await this.files.upgradeRecipes(user,id,state.inventory);
+  const connectedFiles=state.inventory.files.some(file=>file.source?.kind==='mcp');
+  const inventory=connectedFiles?state.inventory:await this.files.upgradeRecipes(user,id,state.inventory);
   if(!inventory.datasets.length)return null;
   const policy=inventory.dataPolicy;
   const unsupported=inventory.datasets.filter(dataset=>!this.files.replayable(dataset,inventory.datasets));
   return {id:'uploads',label:'Uploaded file datasets',version,mode:policy?.mode??(inventory.datasets.every(d=>d.mode==='snapshot')?'snapshot':'live'),
    sharing:policy?.sharing??'shared',eligible:true,canLive:!unsupported.length,
-   liveReason:unsupported.length?'Review extraction recipes for '+unsupported.map(d=>d.name).join(', ')+'.':null,
+   liveReason:unsupported.length?connectedFiles?'Some extraction recipes need review before Live can be enabled.':'Review extraction recipes for '+unsupported.map(d=>d.name).join(', ')+'.':null,
    snapshot:policy?.mode==='snapshot'?{capturedAt:policy.capturedAt}:null,
    captureWarning:policy?.mode==='snapshot'&&inventory.datasets.some(dataset=>
     !policy.datasets.some(captured=>captured.name===dataset.name&&captured.version===dataset.version))?

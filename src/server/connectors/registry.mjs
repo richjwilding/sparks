@@ -1,14 +1,55 @@
+import {createHash} from 'node:crypto';
+import {UPLOAD_MAX} from '../artefact-files.mjs';
 import {remoteCatalog,inventoryKey} from './remote-catalog.mjs';
 import {McpDataCache} from './data-cache.mjs';
 import {Fault} from '../data.mjs';
 import {canonical} from '../../worker/record-schemas.mjs';
+// Treat metadata as reported facts, never as permission or a replacement resource identity.
+export function decodeFileResource(result,uri){
+ if(!Array.isArray(result?.contents)||result.contents.length!==1)throw new Fault(415,'Source must return one file resource');
+ const content=result.contents[0];if(!content||content.uri!==uri)throw new Fault(502,'Source returned a different file resource');
+ const blob=typeof content.blob==='string',text=typeof content.text==='string';
+ if(blob===text)throw new Fault(415,'Source must return either binary bytes or UTF-8 text');
+ const mimeType=content.mimeType??(text?'text/plain':'');
+ if(typeof mimeType!=='string'||mimeType.length>200||/[\x00-\x1f\x7f]/.test(mimeType))throw new Fault(502,'Source returned an invalid file MIME type');
+ if(text&&!/^text\//i.test(mimeType))throw new Fault(415,'Text resources must declare a text MIME type');
+ if(blob&&(content.blob.length>Math.ceil(UPLOAD_MAX/3)*4||!/^[A-Za-z0-9+/]*={0,2}$/.test(content.blob)))throw new Fault(413,'Source returned an invalid or oversized binary file');
+ const bytes=blob?Buffer.from(content.blob,'base64'):Buffer.from(content.text,'utf8');
+ if(text&&bytes.toString('utf8')!==content.text)throw new Fault(502,'Source text is not valid Unicode');
+ if(bytes.length>UPLOAD_MAX||blob&&bytes.toString('base64')!==content.blob)throw new Fault(413,'Source file exceeds 16 MB or has invalid encoding');
+ const meta=content._meta??{};
+ if(typeof meta!=='object'||Array.isArray(meta))throw new Fault(502,'Source returned invalid file metadata');
+ for(const [key,limit] of [['filename',200],['source',128],['doc_id',2000]])if(meta[key]!==undefined&&(typeof meta[key]!=='string'||!meta[key].trim()||meta[key].length>limit||/[\x00-\x1f\x7f]/.test(meta[key])))throw new Fault(502,'Source returned invalid '+key+' metadata');
+ if(meta.size!==undefined){if(!Number.isSafeInteger(meta.size)||meta.size<0)throw new Fault(502,'Source returned an invalid file size');if(meta.size>UPLOAD_MAX)throw new Fault(413,'Source file exceeds 16 MB');if(meta.size!==bytes.length)throw new Fault(502,'Source file size does not match the downloaded bytes')}
+ const sha256=createHash('sha256').update(bytes).digest('hex');
+ if(meta.sha256!==undefined&&(typeof meta.sha256!=='string'||!/^[a-f0-9]{64}$/i.test(meta.sha256)||meta.sha256.toLowerCase()!==sha256))throw new Fault(502,'Source checksum does not match the downloaded bytes');
+ return {bytes,mimeType:mimeType.split(';')[0].trim().toLowerCase(),name:meta.filename,resource:{...(meta.filename?{filename:meta.filename}:{}),size:bytes.length,sha256,checksumVerified:meta.sha256!==undefined,...(meta.source?{source:meta.source}:{}),...(meta.doc_id?{documentId:meta.doc_id}:{}),representation:text?'text':'blob'}};
+}
 export class ConnectorRegistry{
  constructor({admin,broker,runner,providers,store,services=new Map()}){Object.assign(this,{admin,broker,runner,providers,store,services});this.data=new McpDataCache(this)}
+ async verifyFileResourceAccess(user,id,connector,uri,receipt){
+  await this.store.authorize(user,id);const artefact=await this.store.artefact(id),provider=this.providers.get(connector),policy=provider?.fileResources;
+  if(!artefact.mcpSources?.includes(connector)||typeof policy?.accepts!=='function'||!policy.accepts(uri))throw new Fault(403,'Imported file source is no longer enabled');
+  const grant=await this.access(user,connector,policy.accessTool);
+  if(!receipt||grant.version!==receipt.policyVersion||artefact.mcpTenants?.[connector]!==receipt.tenantId||(await this.broker.application(connector)).version!==receipt.appVersion||(await this.broker.read(user,'auth:'+connector))?.generation!==receipt.generation)throw new Fault(403,'Source access changed during this operation');
+ }
+ async readFileResource(user,id,connector,uri,{signal}={}){
+  await this.store.authorize(user,id);const artefact=await this.store.artefact(id),provider=this.providers.get(connector),policy=provider?.fileResources;
+  if(!artefact.mcpSources?.includes(connector)||typeof policy?.accepts!=='function'||typeof uri!=='string'||uri.length>2000||/[\x00-\x20]/.test(uri)||!policy.accepts(uri))throw new Fault(403,'Choose an approved file resource from a source bound to this Spark');
+  const grant=await this.access(user,connector,policy.accessTool),tenantId=artefact.mcpTenants?.[connector];
+  if(provider.resourceSelection!=='none'&&(!tenantId||!grant.tenantIds.includes(tenantId)))throw new Fault(403,'Choose an approved source organisation');
+  return this.broker.withToken(user,connector,async token=>{
+   const result=await this.runner.readResource(provider,provider.credentials(token.accessToken,tenantId,{user,generation:token.generation}),uri,signal);
+   const current=await this.access(user,connector,policy.accessTool),now=await this.store.artefact(id);await this.store.authorize(user,id);
+   if(current.version!==grant.version||!now.mcpSources?.includes(connector)||now.mcpTenants?.[connector]!==tenantId||(await this.broker.application(connector)).version!==token.appVersion||(await this.broker.read(user,'auth:'+connector))?.generation!==token.generation)throw new Fault(403,'Source access changed during download');
+   return {...decodeFileResource(result,uri),access:{policyVersion:grant.version,tenantId,generation:token.generation,appVersion:token.appVersion}};
+  });
+ }
  async reloadInventories(){for(const [id,p]of this.providers){if(p.transport!=='http')continue;const saved=await this.store.recordRead('operation','',inventoryKey(id));if(saved)this.admin.definitions.set(id,remoteCatalog(p,saved.tools))}}
  async reviewInventory(user,id){await this.admin.require(user);const p=this.providers.get(id);if(p?.transport!=='http'||!Array.isArray(p.readTools))throw new Fault(400,'This source has no reviewable remote inventory');const tools=await this.broker.withToken(user,id,async t=>this.runner.inventory(p,p.credentials(t.accessToken,null,{user,generation:t.generation})));const catalog=remoteCatalog(p,tools);await this.store.recordTransaction('platform-admin','platform-admin',async c=>{await this.admin.require(user,c);await this.store.recordWrite('operation','',inventoryKey(id),{tools:catalog.tools.map(t=>({name:t.name,inputSchema:t.inputSchema})),observedAt:new Date().toISOString()},c)});this.admin.definitions.set(id,catalog);await this.admin.recordAudit(user,id,'review-tool-inventory');return {tools:catalog.tools.length,reviewRequired:true}}
  async access(user,id,tool){if(!this.admin.isMember(await this.store.principal(user)))throw new Fault(403,'Workspace access is no longer available');const s=await this.admin.state(),d=this.admin.definitions.get(id),policy=s.connectors[id];if(!d||!policy?.enabled||!policy.users.includes(user)||policy.reviewHash!==this.admin.definitionHash(d))throw new Fault(403,'This connector is not enabled for your account');if(tool&&(!policy.tools.includes(tool)||!d.tools.some(t=>t.name===tool&&t.effect==='read')))throw new Fault(403,'This read tool is not approved for your account');return{version:s.version,tenantIds:policy.tenantIds??[],tool:tool?d.tools.find(t=>t.name===tool):undefined}}
  async list(user){const rows=[];for(const[id,d]of this.admin.definitions){try{await this.access(user,id);rows.push({id,label:d.label,...await (this.services.get(id)?.status(user)??this.broker.status(user,id))})}catch(e){if(e.status!==403)throw e}}return rows}
- async discover(user,a){const out=[];for(const id of a.mcpSources??[]){try{const p=await this.access(user,id),d=this.admin.definitions.get(id),c=await this.broker.status(user,id);out.push({id,label:d.label,connected:c.connected,organisationId:a.mcpTenants?.[id]??null,tools:d.tools.filter(t=>this.admin.definitions.get(id)&&t.effect==='read').filter(t=>!!t),query:{dataset:'mcp',connector:id,tool:'an approved tool name',arguments:{}},paging:'Tool-specific page arguments; results are MCP text blocks, not universal database rows',liveOnly:this.providers.get(id)?.snapshotSupport===false,dataPolicy:await this.data.info(user,a)});const policy=(await this.admin.state()).connectors[id];out.at(-1).tools=out.at(-1).tools.filter(t=>policy.tools.includes(t.name))}catch(e){if(e.status!==403)throw e}}return out}
+ async discover(user,a){const out=[];for(const id of a.mcpSources??[]){try{const p=await this.access(user,id),d=this.admin.definitions.get(id),c=await this.broker.status(user,id);out.push({id,label:d.label,...(this.providers.get(id)?.fileResources?{fileImports:this.providers.get(id).fileResources.description}:{}),connected:c.connected,organisationId:a.mcpTenants?.[id]??null,tools:d.tools.filter(t=>this.admin.definitions.get(id)&&t.effect==='read').filter(t=>!!t),query:{dataset:'mcp',connector:id,tool:'an approved tool name',arguments:{}},paging:'Tool-specific page arguments; results are MCP text blocks, not universal database rows',liveOnly:this.providers.get(id)?.snapshotSupport===false,dataPolicy:await this.data.info(user,a)});const policy=(await this.admin.state()).connectors[id];out.at(-1).tools=out.at(-1).tools.filter(t=>policy.tools.includes(t.name))}catch(e){if(e.status!==403)throw e}}return out}
  async validateBindings(user,ids,bindings={},prior={}){for(const id of ids??[]){if(this.services.has(id))throw new Fault(400,'Configure web search through the Spark Exa settings, not native MCP queries');const p=await this.access(user,id),tenantId=bindings[id];if(this.providers.get(id)?.resourceSelection==='none'){const status=await this.broker.status(user,id);if(!status.connected)throw new Fault(409,'Connect this source in Connections first');continue}if(!tenantId||!p.tenantIds.includes(tenantId))throw new Fault(403,'Select an approved organisation for each connector');if(prior[id]===tenantId)continue;const status=await this.broker.status(user,id);if(!status.connected||status.tenant?.id!==tenantId)throw new Fault(409,'Connect and select this organisation in Connections before binding the Spark')}}
  schemaCompatible(connector,tool,stored,current){return stored===current||!!this.providers.get(connector)?.compatibleSnapshotSchemas?.[tool]?.includes(stored)}
  async verify(user,a,manifest,{snapshot=false,readScope,live=false}={}){
