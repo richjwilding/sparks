@@ -58,6 +58,8 @@ Antivirus, byte integrity, source authorization and semantic correctness are ind
 
 Only the trusted coordinator contacts the configured model provider with its model credentials. Approved model routes can receive document/analysis content; no claim that all data stays off external model services is implied by sandboxed parsing. Tool authorization, exact initial URL receipts, public-address/DNS/redirect checks, caller-bound MCP credentials and output/evidence validation limit specific paths. General DLP, taint tracking, semantic task-permission records, content disarm and comprehensive prompt-injection prevention are not implemented. See [file safeguards](file-imports.md) and the [reduced hardening proposal](file-ingestion-hardening-plan.md) for current controls versus deferred work.
 
+The [bounded prompt-injection pass](prompt-injection-hardening.md) inventories these paths and their tested contracts. Extraction system instructions contain no source-derived schema text; requests expose no tools, unexpected tool-call responses are rejected and structured results must match their schema before return. PI source-tool results retain a server-added evidence classification. Those are implemented boundaries; they do not make all otherwise-permitted PI actions semantically safe.
+
 ## Data and authority
 
 Sign-in establishes a stable internal user and a platform session. Source connections are independent and server-held. Every source read intersects current membership, Spark permissions, enabled connectors/tools and the reader's upstream rights. Models and generated code cannot choose a credential owner or bypass these checks. Only reviewed read tools are available; external backend writes require their own future action boundary.

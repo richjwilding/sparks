@@ -6,6 +6,8 @@
 - [Optional ClamAV scanner, UI policy and operations](file-scanner.md)
 - [Inspectable JavaScript preparation](data-preparation.md)
 - [Reduced file-hardening proposal and deferred controls](file-ingestion-hardening-plan.md)
+- [Implemented bounded prompt-injection hardening and test coverage](prompt-injection-hardening.md)
+- [Proposed Spark memory and multiple authoring chats](spark-memory-chats.md)
 - [Application container deployment](app-container.md)
 - [Native PowerPoint worker](native-worker.md)
 - [Managed Python analysis](python-analysis.md)

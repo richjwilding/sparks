@@ -1,6 +1,6 @@
 # File ingestion hardening — reduced proposed scope
 
-Status: reduced plan, revised 24 November 2026. The separately authorized optional [scanner integration](file-scanner.md) is implemented; persistent quarantine UI and the remaining proposals below are still planned. This document alone does not authorize deployment. The near-term scope is limited to three controls: isolated extractors, malware scanning/quarantine, and constrained LLM extraction with prompt-injection tests. Current implemented behaviour is described in [file imports](file-imports.md).
+Status: reduced plan, revised 24 November 2026. The optional [scanner integration](file-scanner.md) and [bounded prompt-injection pass](prompt-injection-hardening.md) are implemented and locally tested. Unconditional reader isolation in every native-development configuration and persistent quarantine UI remain planned. This document alone does not authorize deployment. The near-term scope is limited to three controls: isolated extractors, malware scanning/quarantine, and constrained LLM extraction with prompt-injection tests. Current implemented behaviour is described in [file imports](file-imports.md).
 
 The more elaborate task-permission records, natural-language permission planning and public/private agent-workflow design are [deferred](pi-permission-design-deferred.md). They are not prerequisites or hidden additions to this smaller scope.
 
@@ -65,6 +65,8 @@ Existing attachments need an explicit migration scan; do not label them passed j
 
 ## 3. Constrain LLM extraction and test prompt injection
 
+Status: the bounded extraction/PI-file-reading audit and adversarial/benign test pass is implemented and locally verified; see [changes, path inventory, live observations and remaining limits](prompt-injection-hardening.md). Scanner/EICAR and transport tests alone were not treated as injection evidence. Automatic direction capture in the [proposed memory feature](spark-memory-chats.md) still needs memory-specific poisoning/write-scope tests once those APIs exist.
+
 Keep normal native parsing/search/table detection as the fast path. Do not add an extra LLM or exhaustive OCR/vision pass to every file. Harden the existing model/VLLM extraction calls where model interpretation is actually needed.
 
 The current shared analysis gateway already sends standalone model requests without tools. Audit all file-extraction entry points and make that a tested contract:
@@ -104,7 +106,7 @@ Run deterministic gateway/worker/scanner tests first, then bounded live model te
 
 ## Delivery and limits
 
-Implementation order: make reader isolation unconditional; add the scan/quarantine gate and minimal status/retry UI; audit and standardize existing no-tools extraction boundaries; run the adversarial and benign corpus. Keep routine successful extraction, dataset saves and dashboard authoring automatic. No general approval workflow, new task-permission record or public/private agent split is introduced.
+The original intended sequence was universal reader isolation, scan/quarantine handling, then constrained extraction and adversarial tests. Delivered slices are the optional scanner gate/status/admin policy and bounded extraction/PI-file-reading hardening. Remaining isolation/quarantine and future memory-specific tests remain explicit work. Keep routine successful extraction, dataset saves and dashboard authoring automatic. No general approval workflow, new task-permission record or public/private agent split is introduced.
 
 Use existing file storage, hash/provenance records, source ACLs, parser container, extraction gateway and reviewer wherever possible. Add only the scanner service, verdict storage/state handling and the extraction-boundary validation/tests needed for these three controls. Rollout must include old attachments, incompatible-worker failure handling and recoverable data preservation. Observation mode is not enforced scanning/protection.
 

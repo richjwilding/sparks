@@ -3,6 +3,8 @@ import {decideChartLabels} from './decisions.mjs';
 import {ArtefactFiles,localFileObjects,UPLOAD_MAX,chartRows,pdfTableContext,preferredPdfTableRegion} from './artefact-files.mjs';
 import {configuredFileScanner} from './file-scanner.mjs';
 import {FileSecurity,bootstrapDevelopmentAdmin} from './file-security.mjs';
+import {sourceTrustResult} from './source-trust.mjs';
+import {readChartWithModel} from './chart-vision.mjs';
 import {runtimeAssetPath} from './runtime-assets.mjs';
 import {loadExtensions} from './extensions.mjs';
 import {DocumentCoherence} from './document-coherence.mjs';
@@ -469,7 +471,7 @@ async function processTurn(turn,mode){
  })};
  let layoutDecision=null;const rawInvoke=context.invoke;context.invoke=async(...args)=>{try{return await rawInvoke(...args)}catch(e){if(e instanceof PresentationDecision){layoutDecision=e;controller.abort(e);throw e}throw e}};
  const guardedTools=terminalToolGuard(context.invoke,error=>{progress.block(error);void event(turn,{type:'terminal-tool-error',code:error.code,text:error.message,retryable:false});controller.abort(error)});
- context.invoke=serialTools(async(operation,payload)=>{const result=await guardedTools(operation,payload);progress.toolResult(operation,result);return result});
+ context.invoke=serialTools(async(operation,payload)=>{const result=await guardedTools(operation,payload);progress.toolResult(operation,result);return sourceTrustResult(operation,result)});
  try{
   if(recovery?.ref){const restored=await recovery.restore();if(restored){nativeProject=restored;candidate={source:JSON.stringify({format:'spark-native-project-v1',pending:true}),build:{kind:'presentation',project:restored,code:'',map:'',recordSchemas:{},versions:{office:restored.toolchain}}}}}
   let buildModel=turn.model;
@@ -719,11 +721,10 @@ const server=http.createServer((req,res)=>fileImports.withScope(()=>identityRequ
     chartReaders.add(user);
     try{
      const {png}=await artefactFiles.pdfImage(user,input.artefact,input);
-     const result=await analyseWithModel({instructions:'Read only this chart image. Identify the legend series, category or period labels and plotted values. Values read visually are estimates. Use null when a point is unreadable or obscured. Do not guess or treat axis ticks as data. Return at most 150 points and preserve the displayed units. Return JSON.',input:null,image:png,signal:AbortSignal.timeout(45000),
-      outputSchema:{type:'object',properties:{rows:{type:'array',items:{type:'object',properties:{series:{type:'string'},category:{type:'string'},value:{type:['number','null']}},required:['series','category','value'],additionalProperties:false}}},required:['rows'],additionalProperties:false}});
+     const result=await readChartWithModel({png,selection:{fileId:input.fileId,page:input.page,region:input.region},signal:AbortSignal.timeout(45000)});
      await scopeForCheck(user,input.artefact);
      await store.authorize(user,input.artefact,'edit');
-     return json(res,200,await artefactFiles.visionCache(user,input.artefact,input,{rows:chartRows(result.output?.rows),model:result.model}));
+     return json(res,200,await artefactFiles.visionCache(user,input.artefact,input,result));
     }finally{chartReaders.delete(user)}
    }
    if(path==='/api/file-chart-save'&&req.method==='POST'){
