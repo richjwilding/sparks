@@ -632,3 +632,20 @@
 .edit-chat-analysis{padding:6px 14px;max-height:60vh;overflow:auto}.chat-calculation pre,.chat-calculation-table{max-width:100%;overflow:auto}.chat-calculation{padding:6px 0}.chat-calculation details{margin:6px 0}.chat-calculation td,.chat-calculation th{padding:2px 6px;text-align:left}
 
 .chat-trash-actions,.chat-trash-item{display:flex;align-items:center;gap:6px}.chat-trash-item{padding:8px 0;border-top:1px solid var(--cc-line)}.chat-trash-item>div{flex:1;min-width:0;overflow-wrap:anywhere}.chat-trash-item small{display:block;color:#637067}.spark-chat-picker{flex-wrap:wrap;justify-content:flex-start}.chat-trash-actions{margin-left:auto}
+
+.publication-dialog[open]{display:flex;flex-direction:column;width:min(520px,calc(100vw - 24px));max-height:calc(100dvh - 32px);padding:0;overflow:hidden}
+.publication-dialog-header,.publication-body,.publication-footer,.publication-sections{padding-inline:clamp(14px,4vw,24px)}
+.publication-dialog-header{padding-block:18px 12px}.publication-dialog-header h2{margin:0;font-size:19px}.publication-dialog-header button{border:0;background:transparent;font-size:20px;line-height:1;padding:5px}
+.publication-sections{display:flex;gap:18px;border-bottom:1px solid var(--cc-line)}
+.publication-sections button{border:0;border-radius:0;border-bottom:2px solid transparent;background:transparent;padding:8px 0;color:#56665d}
+.publication-sections button[aria-pressed=true]{color:#23553a;border-bottom-color:#30744c;font-weight:650}
+.publication-body{min-height:0;overflow:auto;padding-block:18px}.publication-body h3{margin:0 0 8px;font-size:15px}.publication-body p{margin:6px 0 16px}
+.publication-status{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}.publication-status span{font-size:12px;color:#58685f}
+.publication-modes{border-block:1px solid var(--cc-line);margin:0 0 12px}
+.publication-modes fieldset{margin:0;border:0;padding:12px 0;min-width:0}.publication-modes fieldset+fieldset{border-top:1px solid var(--cc-line)}
+.publication-modes h4{margin:0 0 6px}.publication-modes label{display:flex;align-items:baseline;gap:8px;padding:3px 0;line-height:1.45}
+.publication-dialog input[type=checkbox]{margin:0;flex:none;accent-color:#276342}
+.publication-footer{flex:none;display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding-block:12px;border-top:1px solid var(--cc-line)}
+.publication-footer .publication-reload{margin-right:auto;border-color:transparent;background:transparent;color:#56665d}
+.publication-footer .publication-primary{background:#28573e;color:white;border-color:#28573e}
+.publication-footer button{font-size:13px;line-height:1.4}
