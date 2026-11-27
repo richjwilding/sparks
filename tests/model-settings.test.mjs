@@ -1,0 +1,62 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtempSync,readFileSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {Store} from '../src/server/store.mjs';
+import {OAuthBroker} from '../src/server/connectors/oauth-broker.mjs';
+import {ModelSettings,classes} from '../src/server/model-settings.mjs';
+import {analysisFor,useModelSettings,selectedModel,providerKey,authorizeModel,proxyModel} from '../src/server/model-gateway.mjs';
+
+test('task routes and encrypted credentials survive restart, enforce policy and support key rotation',async t=>{
+ const dir=mkdtempSync(join(tmpdir(),'spark-routes-'));
+ t.after(()=>{useModelSettings(undefined);rmSync(dir,{recursive:true,force:true})});
+ function reopen(){const store=new Store(dir);return new ModelSettings({store,vault:new OAuthBroker({store,key:'ab'.repeat(32)}),admin:{require(user){if(user!=='admin')throw Error('Forbidden')}}})}
+ const service=reopen(),routes={build:{provider:'anthropic',id:'build'},chat:{provider:'openai',id:'chat'},explanation:{provider:'fireworks',id:'accounts/fireworks/models/narrator',vendor:'example'},extraction:{provider:'openrouter',id:'example/vision',vision:true},analysis:{provider:'openai',id:'analyse'}};
+ const keys=Object.fromEntries(Object.values(routes).map(r=>[r.provider,'private-fixture-'+r.provider]));
+ const input={routes,keys,expectedVersion:0};
+ await assert.rejects(service.save('reader',input),/Forbidden/);
+ for(const policy of [{denyModels:['CHAT']},{allowModels:['build']},{denyVendors:['Example']},{allowVendors:['anthropic']}]){
+  await assert.rejects(service.save('admin',{...input,policy}),/blocked/);
+ }
+ await service.save('admin',input);
+ const restarted=reopen();useModelSettings(restarted);
+ assert(!readFileSync(join(dir,'state.json'),'utf8').includes('private-fixture'));
+ assert(!JSON.stringify(await restarted.view('admin')).includes('private-fixture'));
+ await assert.rejects(restarted.save('admin',input),/reload/i);
+ for(const task of classes){
+  const model=await selectedModel(task);
+  assert.equal(model.id,routes[task].id);
+  let called=false;
+  const gateway=analysisFor(task,{fetcher:async(url,options)=>{
+   const body=JSON.parse(options.body),native=model.provider==='anthropic';
+   assert.equal(body.model,model.id);assert.equal(url,model.baseUrl+(native?'/v1/messages':'/chat/completions'));
+   assert.equal(native?options.headers['x-api-key']:options.headers.Authorization,native?keys.anthropic:'Bearer '+keys[model.provider]);
+   assert.ok(body[model.provider==='openai'?'max_completion_tokens':'max_tokens']);
+   called=true;return Response.json(native?{content:[{type:'text',text:'verified'}]}:{choices:[{message:{content:'verified'}}]});
+  }});
+  assert.equal((await gateway({instructions:'read',model:{provider:'untrusted',id:'stale-preference'}})).output,'verified');assert(called);
+  let finished=false;
+  await proxyModel({model:model.id,stream:true,max_tokens:2048},{writeHead(status){assert.equal(status,200)},end(){finished=true}},
+   {model,controller:new AbortController()},{},{fetcher:async(url,options)=>{
+    const request=JSON.parse(options.body);
+    assert.equal(url,model.baseUrl+(model.provider==='anthropic'?'/v1/messages':'/chat/completions'));
+    assert.equal(request.stream,true);assert.equal(request[model.provider==='openai'?'max_completion_tokens':'max_tokens'],2048);
+    return new Response(null);
+   }});
+  assert(finished);
+ }
+ await assert.rejects(restarted.catalog('reader',{provider:'openai'}),/Forbidden/);
+ const items=await restarted.catalog('admin',{provider:'fireworks'},async(url,options)=>{
+  assert.equal(url,'https://api.fireworks.ai/v1/accounts/fireworks/models?pageSize=200');
+  assert.equal(options.headers.Authorization,'Bearer '+keys.fireworks);
+  return Response.json({models:[{name:'accounts/fireworks/models/small',contextLength:32768}]});
+ });
+ assert.equal(items[0].contextWindow,32768);
+ const previous=await selectedModel('chat');
+ await restarted.save('admin',{routes:{...routes,chat:{provider:'openai',id:'replacement'}},keys:{openai:'rotated'},expectedVersion:1});
+ await assert.rejects(authorizeModel(previous),/no longer configured/);
+ assert.equal(await providerKey('openai'),'rotated');
+ assert.equal(await providerKey('anthropic'),keys.anthropic);
+ await assert.rejects(authorizeModel({...previous,baseUrl:'https://example.org'}),/Unsupported/);
+});

@@ -83,3 +83,11 @@ The default PI model is OpenRouter’s `anthropic/claude-haiku-5.5`. Set `PI_MOD
 The chat activity disclosure shows the latest update. Earlier updates stay in chronological order and can be browsed five at a time. Each expandable entry contains up to eight recorded steps.
 
 A Pi authoring request that times out after saving verified data, binding coverage, or passing a build check can resume automatically once from its checkpoint. Each attempt keeps its normal time and model-request limits. Chat shows “Continuing from saved work”. A repeated failed edit check during that continuation pauses for review. User decisions, cancellations and timeouts without progress remain manual.
+
+### Server model settings
+
+In **Platform administration → Models**, choose a provider and model for PI builds (including edit chats), discussion chats, explanations and calculation checks, document extraction, and general analysis. Each class can use a different provider. Enter its API key, then use **Find models** or enter an exact model ID. For a private Fireworks deployment, enter its inference model ID and publisher. Inspect the model capabilities when the provider omits them. Build models need tool calling, and reading chart images needs image input. Token settings bound the context and output used by Sparks.
+
+Model and vendor policies apply to all five classes. Entries are case-insensitive exact matches. A vendor can match the API provider or model publisher. Blocking either takes precedence. These rules govern model selection. They do not select the underlying inference host inside a provider's network.
+
+Saving activates the routes across the server and supersedes previous per-Spark model choices. Existing installations keep the operator's model configuration until an administrator saves routes. Provider keys are write-only in the UI and encrypted with the connector vault key. Back up that key with the deployment's protected configuration. A blank credential field keeps the saved key. Configuration persists in the platform store, including across server restarts. Local file parsing and Python execution continue using their respective workers.

@@ -36,7 +36,7 @@ function heuristic(operation,rows,t,focus){if(operation==='discover'){const coun
  return {labels:rows.map(r=>{const matches=t.categories.map(c=>({id:c.id,hit:c.keywords.map(w=>({word:w,index:r.text.toLowerCase().indexOf(w.toLowerCase())})).find(h=>h.index>=0)})).filter(c=>c.hit),chosen=t.multiLabel?matches:matches.length===1?matches:[];const hit=chosen[0]?.hit;return {recordId:r.id,categoryIds:chosen.map(c=>c.id),status:chosen.length?'proposed':matches.length?'needs-review':'unmatched',evidence:hit?r.text.slice(Math.max(0,hit.index-50),Math.min(r.text.length,hit.index+hit.word.length+100)):''}})};
 }
 export class Analytics{
- constructor({store,gateway,model,decision=decideWithJev,cache=null,now=()=>Date.now()}){Object.assign(this,{store,gateway,model,decision,cache,now});this.running=new Map();this.preview=new Map()}
+ constructor({store,gateway,model,extractionModel=model,decision=decideWithJev,cache=null,now=()=>Date.now()}){Object.assign(this,{store,gateway,model,extractionModel,decision,cache,now});this.running=new Map();this.preview=new Map()}
  async init(){await this.store.analysisRecover?.();await cleanSpools(this.store);this.spoolTimer=setInterval(()=>cleanSpools(this.store).catch(()=>{}),60000);this.spoolTimer.unref?.();return this}
  async tempPut(user,a,id,value){const k=user+':'+a+':'+id;this.preview.set(k,{value,expires:this.now()+900000});if(this.preview.size>200)this.preview.delete(this.preview.keys().next().value);await this.cache?.set('analysis:'+k,JSON.stringify(value),900)}
  async tempGet(user,a,id){const k=user+':'+a+':'+id,hit=this.preview.get(k);if(hit&&hit.expires>this.now())return hit.value;this.preview.delete(k);const cached=await this.cache?.get('analysis:'+k);return cached?JSON.parse(cached):this.store.recordRead('analysis-checkpoint',user,key(a,id))}
@@ -87,7 +87,7 @@ export class Analytics{
   await put({extractionFingerprint:fingerprint});const spool=await DocumentSpool.create(this.store,{user,artefact:a,id});
   try{const resolved=await this.inputs(user,a,r,controller.signal,put,spool),batchKey=(run,i)=>key(a,run+':'+i);
    const verify=async records=>{const ids=new Set(records.map(x=>x.documentId)),documents=resolved.manifest.documents.filter(d=>ids.has(d.id));await this.verify(user,a,{...resolved.manifest,documents},new Set(),controller.signal)};
-   const result=await extract({request:r,spool,model:this.model,signal:controller.signal,verify,progress:put,
+   const result=await extract({request:r,spool,model:this.extractionModel,signal:controller.signal,verify,progress:put,
     readBatch:async(i,f)=>{if(!r.resumeFrom)return null;const prior=await this.store.recordRead('analysis-checkpoint',user,batchKey(r.resumeFrom,i));return prior?.fingerprint===f?prior.result:null},
     writeBatch:async(i,f,result)=>{if(controller.signal.aborted)throw Error('Analysis cancelled');await this.store.recordTransaction(a,user,async c=>{await this.store.authorize(user,a,'view',c);await this.store.recordWrite('analysis-checkpoint',user,batchKey(id,i),{id:id+':'+i,user,artefact:a,fingerprint:f,result},c)})}});
    await this.verify(user,a,resolved.manifest,new Set(),controller.signal);

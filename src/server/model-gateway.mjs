@@ -3,8 +3,19 @@ import {authoringReasoningPolicy} from './authoring-reasoning.mjs';
 import {Rpc} from './rpc.mjs';
 import {runProcess} from './compiler.mjs';
 import {Readable} from 'node:stream';
-let modelPromise;
-export function selectedModel(){
+import {endpoints} from './model-settings.mjs';
+let modelPromise,settings;
+export function useModelSettings(value){settings=value}
+export async function configuredModel(task){return await settings?.model(task)}
+export async function authorizeModel(model){
+ const allowed=model.provider==='openrouter'?['https://openrouter.ai/api','https://openrouter.ai/api/v1']:[endpoints[model.provider]];
+ if(!Object.hasOwn(endpoints,model.provider)||!allowed.includes(model.baseUrl?.replace(/\/$/,''))||!['openai-completions','anthropic-messages'].includes(model.api))throw Error('Unsupported model endpoint');
+ await settings?.authorize(model);
+}
+export function tokenBudget(model,tokens){return model.provider==='openai'?{max_completion_tokens:tokens}:{max_tokens:tokens}}
+
+export async function selectedModel(task='build'){
+ const configured=await configuredModel(task);if(configured)return configured;
  modelPromise??=(async()=>{const args=['--mode','rpc','--offline','--no-extensions','--no-skills','--no-mcp','--no-context-files','--no-prompt-templates','--no-themes','--no-tools','--no-session'];args.push('--model',process.env.PI_MODEL||'openrouter/anthropic/claude-haiku-5.5');const rpc=new Rpc('pi',args);try{return (await rpc.command('get_state')).model}finally{rpc.close()}})();return modelPromise;
 }
 // Coding-agent conversation bodies include repeated source/tool context. Keep
@@ -12,10 +23,11 @@ export function selectedModel(){
 export function modelRequestByteLimit(model){const context=Number.isSafeInteger(model.contextWindow)&&model.contextWindow>0?model.contextWindow:32768;return Math.min(8*1024*1024,Math.max(200000,context*6+65536))}
 export function modelOutputLimit(model){const configured=process.env.MODEL_MAX_OUTPUT_TOKENS,operator=Number(configured??131072);if(!Number.isSafeInteger(operator)||operator<128||operator>131072)throw Error('MODEL_MAX_OUTPUT_TOKENS must be 128–131072');const requested=model.authoringSettings?.maxOutputTokens??Number(configured??(model.reasoningConfig?.mandatory?65536:32768));const capacity=Number.isSafeInteger(model.maxTokens)&&model.maxTokens>0?model.maxTokens:8192;return Math.min(requested,operator,capacity)}
 const keyCache=new Map();
-export async function providerKey(provider){if(provider==='openrouter'&&process.env.OPENROUTER_API_KEY){const value=process.env.OPENROUTER_API_KEY.trim();if(!value||value.includes('\n'))throw Error('Invalid host model credential');return value}const hit=keyCache.get(provider);if(hit&&hit.expires>Date.now())return hit.value;const readiness=await runProcess('pi',['auth','check','--provider',provider,'--no-refresh','--json'],undefined,{timeout:15000});if(readiness.code!==0)throw Error('Configured model credential unavailable');const kind=JSON.parse(readiness.stdout).authType==='oauth'?'print-bearer-token':'print-api-key';const result=await runProcess('pi',['auth',kind,'--provider',provider],undefined,{timeout:15000});if(result.code!==0)throw Error('Configured model credential unavailable');const value=result.stdout.trim();if(!value||value.includes('\n'))throw Error('Invalid model credential');keyCache.set(provider,{value,expires:Date.now()+300000});return value;}
+export async function providerKey(provider){const saved=await settings?.key(provider);if(saved)return saved;if(provider==='openrouter'&&process.env.OPENROUTER_API_KEY){const value=process.env.OPENROUTER_API_KEY.trim();if(!value||value.includes('\n'))throw Error('Invalid host model credential');return value}const hit=keyCache.get(provider);if(hit&&hit.expires>Date.now())return hit.value;const readiness=await runProcess('pi',['auth','check','--provider',provider,'--no-refresh','--json'],undefined,{timeout:15000});if(readiness.code!==0)throw Error('Configured model credential unavailable');const kind=JSON.parse(readiness.stdout).authType==='oauth'?'print-bearer-token':'print-api-key';const result=await runProcess('pi',['auth',kind,'--provider',provider],undefined,{timeout:15000});if(result.code!==0)throw Error('Configured model credential unavailable');const value=result.stdout.trim();if(!value||value.includes('\n'))throw Error('Invalid model credential');keyCache.set(provider,{value,expires:Date.now()+300000});return value;}
 export async function proxyModel(body,res,context,requestHeaders={},{fetcher=fetch,keyProvider=providerKey}={}){
  const model=context.model??await selectedModel();
- if(model.provider!=='openrouter'||!['openai-completions','anthropic-messages'].includes(model.api)||new URL(model.baseUrl).origin!=='https://openrouter.ai')throw Error('Container model gateway currently supports the selected configured OpenRouter endpoint only');
+ await authorizeModel(model);
+ if(body.models||body.route||body.transforms?.length||body.provider?.order||body.provider?.only||body.provider?.ignore)throw Error('Model routing overrides are not permitted');
  if(body.model!==model.id)throw Error('Model differs from configured route');
  const count=(context.modelRequests??0)+1;context.modelRequests=count;
  if(count>(context.modelRequestLimit??32)){
@@ -25,7 +37,7 @@ export async function proxyModel(body,res,context,requestHeaders={},{fetcher=fet
  }
  const key=await keyProvider(model.provider),reasoning=authoringReasoningPolicy(model),outputTokens=Math.min(Number(body.max_tokens)||modelOutputLimit(model),modelOutputLimit(model));
  await context.onModelRequest?.({model:model.id,request:count,reasoningMode:reasoning.mode,maxOutputTokens:outputTokens,...(reasoning.effort?{reasoningEffort:reasoning.effort}:{})});
- const upstream=await fetcher(`${model.baseUrl.replace(/\/$/,'')}${model.api==='anthropic-messages'?'/v1/messages':'/chat/completions'}`,{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${key}`,...(model.api==='anthropic-messages'?{'x-api-key':key,'anthropic-version':requestHeaders['anthropic-version']??'2023-06-01',...(requestHeaders['anthropic-beta']?{'anthropic-beta':requestHeaders['anthropic-beta']}:{} )}:{})},body:JSON.stringify({...body,...(reasoning.request?{reasoning:reasoning.request,reasoning_effort:undefined,include_reasoning:undefined}:{}),max_tokens:outputTokens,max_completion_tokens:undefined}),signal:context.controller.signal,redirect:'error'});
+ const upstream=await fetcher(`${model.baseUrl.replace(/\/$/,'')}${model.api==='anthropic-messages'?'/v1/messages':'/chat/completions'}`,{method:'POST',headers:{'Content-Type':'application/json',...(model.provider==='anthropic'?{}:{Authorization:`Bearer ${key}`}),...(model.api==='anthropic-messages'?{'x-api-key':key,'anthropic-version':requestHeaders['anthropic-version']??'2023-06-01',...(requestHeaders['anthropic-beta']?{'anthropic-beta':requestHeaders['anthropic-beta']}:{} )}:{})},body:JSON.stringify({...body,...(reasoning.request?{reasoning:reasoning.request,reasoning_effort:undefined,include_reasoning:undefined}:{}),max_tokens:undefined,max_completion_tokens:undefined,...tokenBudget(model,outputTokens)}),signal:context.controller.signal,redirect:'error'});
  res.writeHead(upstream.status,{'Content-Type':upstream.headers.get('content-type')??'application/json','Cache-Control':'no-store'});
  if(upstream.body)Readable.fromWeb(upstream.body).on('error',()=>res.destroy()).pipe(res);else res.end();
 }
@@ -36,7 +48,7 @@ export const ANALYSIS_TRUST_INSTRUCTIONS='Analyse the supplied data for the requ
 export function createAnalysisGateway({fetcher=fetch,keyProvider=providerKey,selectModel=selectedModel}={}){
  return async function analyse({instructions,input,outputSchema,signal,image,model:requestedModel,maxOutputTokens=8192}){
   const model=requestedModel??await selectModel();
-  if(model.provider!=='openrouter'||!['openai-completions','anthropic-messages'].includes(model.api)||new URL(model.baseUrl).origin!=='https://openrouter.ai')throw Error('Analytics currently supports the configured OpenRouter model route');
+ await authorizeModel(model);
   if(typeof instructions!=='string'||!instructions.trim()||!Number.isInteger(maxOutputTokens)||maxOutputTokens<1)throw Error('Invalid analysis instructions or output allowance');
   const schemaText=outputSchema?JSON.stringify(outputSchema):'';
   if(Buffer.byteLength(schemaText)>32768)throw Error('Analysis output schema exceeds 32 KiB');
@@ -59,7 +71,7 @@ export function createAnalysisGateway({fetcher=fetch,keyProvider=providerKey,sel
   const attachment=anthropic?{type:'image',source:{type:'base64',media_type:'image/png',data:image}}:{type:'image_url',image_url:{url:'data:image/png;base64,'+image}};
   const messages=[{role:'user',content:image?[{type:'text',text:message},attachment]:message}];
   const key=await keyProvider(model.provider),reasoning=requestedModel?authoringReasoningPolicy(model):null;
-  const response=await fetcher(model.baseUrl.replace(/\/$/,'')+(anthropic?'/v1/messages':'/chat/completions'),{method:'POST',redirect:'error',signal:signal?AbortSignal.any([signal,AbortSignal.timeout(120000)]):AbortSignal.timeout(120000),headers:{'Content-Type':'application/json',Authorization:'Bearer '+key,...(anthropic?{'x-api-key':key,'anthropic-version':'2023-06-01'}:{})},body:JSON.stringify({model:model.id,max_tokens:maxTokens,stream:false,...(reasoning?.request?{reasoning:reasoning.request}:{}),...(anthropic?{system,messages}:{messages:[{role:'system',content:system},...messages]})})});
+  const response=await fetcher(model.baseUrl.replace(/\/$/,'')+(anthropic?'/v1/messages':'/chat/completions'),{method:'POST',redirect:'error',signal:signal?AbortSignal.any([signal,AbortSignal.timeout(120000)]):AbortSignal.timeout(120000),headers:{'Content-Type':'application/json',...(model.provider==='anthropic'?{}:{Authorization:'Bearer '+key}),...(anthropic?{'x-api-key':key,'anthropic-version':'2023-06-01'}:{})},body:JSON.stringify({model:model.id,...tokenBudget(model,maxTokens),stream:false,...(reasoning?.request?{reasoning:reasoning.request}:{}),...(anthropic?{system,messages}:{messages:[{role:'system',content:system},...messages]})})});
   if(!response.ok){await response.body?.cancel();throw Error('Configured model request failed (HTTP '+response.status+')')}
   const reader=response.body.getReader(),parts=[];let bytes=0;
   for(;;){const {done,value}=await reader.read();if(done)break;bytes+=value.length;if(bytes>256000){await reader.cancel();throw Error('Model response exceeds the analysis limit')}parts.push(value)}
@@ -81,7 +93,16 @@ export function createAnalysisGateway({fetcher=fetch,keyProvider=providerKey,sel
   return {output,model:{provider:model.provider,id:model.id},usage:result.usage??null};
  };
 }
-export const analyseWithModel=createAnalysisGateway();
+export function analysisFor(task,dependencies={}){
+ const gateway=createAnalysisGateway({...dependencies,selectModel:()=>selectedModel(task)});
+ const run=async args=>gateway({...args,model:await configuredModel(task)??args.model});
+ run.batchBytes=async args=>classificationBatchBytes(await selectedModel(task),args);
+ return run;
+}
+export const analyseWithModel=analysisFor('analysis');
+export const explainWithModel=analysisFor('explanation');
+export const extractWithModel=analysisFor('extraction');
+export const chatWithModel=analysisFor('chat');
 
 // Same conservative character/token estimate as the relay, with prompt/output
 // reserves and headroom. This is a per-request target, never a collection cap.
@@ -94,4 +115,3 @@ export function classificationBatchBytes(model,{instructions='',input=[],outputS
  if(remaining<1024)throw Error('Analysis instructions and context exceed the configured model input budget');
  return Math.floor(remaining*0.7*3);
 }
-analyseWithModel.batchBytes=async args=>classificationBatchBytes(await selectedModel(),args);

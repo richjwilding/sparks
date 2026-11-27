@@ -97,7 +97,7 @@ Configure real sign-in, durable storage, the worker images and protected mounts 
 
 ## Try it locally
 
-You need Node.js 22 or later, npm, a running Docker or rootless Podman engine, and the pinned Pi CLI configured with an OpenRouter model. The application resolves model credentials on the trusted host; they are not mounted into authoring containers.
+You need Node.js 22 or later, npm, a running Docker or rootless Podman engine, and the pinned Pi CLI and a model provider. The application resolves model credentials on the trusted host; they are not mounted into authoring containers.
 
 ```sh
 npm ci
@@ -113,7 +113,7 @@ npm run build:worker
 npm run dev
 ```
 
-Use an actual eligible OpenRouter model ID in `PI_MODEL`; the example is a placeholder. Do not commit your key. You can select supported models and authoring limits in the studio. Model calls and connected searches can incur provider charges.
+The example above configures the legacy OpenRouter default. Alternatively, open **Platform administration → Models** to save provider keys, allow or block models and vendors, and choose separate models for builds, discussion chat, explanations, document extraction and general analysis. Supported providers are OpenRouter, Fireworks, OpenAI and Anthropic. See [server model settings](docs/development.md#server-model-settings). Do not commit your key. You can select supported models and authoring limits in the studio. Model calls and connected searches can incur provider charges.
 
 Open [127.0.0.1:4310](http://127.0.0.1:4310). This default development mode uses synthetic local identities and file-backed state in `.phase0`; it is for a local developer, not a shared deployment. Create a Spark with **No data** to start from a brief. An isolated preview uses `*.localhost:4311`.
 

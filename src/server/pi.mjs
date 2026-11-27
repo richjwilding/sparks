@@ -9,7 +9,7 @@ import {randomUUID,createHash} from 'node:crypto';
 import {runProcess} from './compiler.mjs';
 import {selectedModel,modelOutputLimit} from './model-gateway.mjs';
 import {FIXTURE_REVISION} from './data.mjs';
-export const authoringSessionSignature=model=>JSON.stringify(['openrouter-native-effort-v2',model.id,model.api,authoringTurnBudget(model),modelOutputLimit(model),authoringThinkingLevel(model),model.authoringSettings?.reasoningEffort]);
+export const authoringSessionSignature=model=>JSON.stringify(['platform-model-v3',model.provider,model.id,model.api,authoringTurnBudget(model),modelOutputLimit(model),authoringThinkingLevel(model),model.authoringSettings?.reasoningEffort]);
 import {PRESENTATION_SYSTEM_PROMPT,PRESENTATION_GUIDANCE_VERSION} from './presentation-guidance.mjs';
 import {PI_SYSTEM_PROMPT,AGENT_GUIDANCE_VERSION} from './agent-guidance.mjs';
 // OpenRouter documents top-level output_config.effort. Do not rely on
