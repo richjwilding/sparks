@@ -608,9 +608,7 @@
 .source-review-marker .helper-review-count{display:none}
 
 .spark-chat-picker{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 14px;border-bottom:1px solid var(--cc-line)}
-.chat-switcher{display:inline-flex;align-items:center;min-width:0;gap:6px;color:#526359}
-.chat-switcher select{min-width:0;max-width:100%;appearance:none;border:0;background:transparent;color:inherit;padding:5px 0;font-weight:550;text-overflow:ellipsis;cursor:pointer}
-.chat-switcher svg{flex:none}.chat-switcher svg:last-child{margin-left:-5px;pointer-events:none}
+.chat-switcher{appearance:auto;min-width:0;max-width:24ch;padding:3px 6px;border:1px solid var(--cc-line);border-radius:5px;background-color:white;color:var(--cc-ink);text-overflow:ellipsis;cursor:pointer}
 .new-chat-trigger{display:inline-flex;align-items:center;gap:6px;flex:none;border:1px solid #d4dfd7;background:transparent;color:#315141;border-radius:6px;padding:4px 8px;font-size:12px}
 .new-chat-trigger:hover,.chat-switcher:hover{background:#eef4f0}
 .new-chat-dialog{box-sizing:border-box;width:min(390px,calc(100vw - 28px));max-height:90vh;overflow:auto;padding:20px;color:#25382c;background:white;border:1px solid #d6e1d9;border-radius:12px;box-shadow:0 14px 54px #142d202b}

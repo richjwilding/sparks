@@ -1,13 +1,13 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
-import {MessageCircle,SquarePen,ChevronDown,Check,X} from 'lucide-react';
+import {MessageCircle,SquarePen,Check,X} from 'lucide-react';
 import {MarkdownMessage} from './chat';
 
 type Chat={id:string;title:string;type:'edit'|'discuss'};
 type Api=(path:string,body?:any)=>Promise<any>;
 export function ChatPicker({threads,current,artefact,published=false,canEdit=false,editOnly=false,toolbar=false,onSelect,api}:{threads:Chat[];current:string;artefact:string;published?:boolean;canEdit?:boolean;editOnly?:boolean;toolbar?:boolean;onSelect:(id:string)=>void;api:Api}){
  const [creating,setCreating]=useState(false),[type,setType]=useState<Chat['type']>('discuss'),[title,setTitle]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('');
- const dialog=useRef<HTMLDialogElement>(null),currentThread=threads.find(t=>t.id===current);
+ const dialog=useRef<HTMLDialogElement>(null);
  const mode=editOnly?'edit':type;
  const modeTitle=mode==='edit'?'Editing chat':'Discussion';
  let number=1;
@@ -19,11 +19,9 @@ export function ChatPicker({threads,current,artefact,published=false,canEdit=fal
   try{const thread=await api(editOnly?'/api/published/edit-chat':'/api/chats',{artefact,type:mode,title:title.trim()||defaultTitle,published});setCreating(false);onSelect(thread.id)}
   catch(e){setError(String(e))}finally{setBusy(false)}
  }
- return <div className={toolbar?'spark-new-chat-action':'spark-chat-picker'}>{!toolbar&&<label className="chat-switcher">
-  {currentThread?.type==='edit'||editOnly?<SquarePen size={15}/>:<MessageCircle size={15}/>}
-  <select aria-label={editOnly?'Editing conversation':'Conversation'} value={current} onChange={e=>onSelect(e.target.value)}>
+ return <div className={toolbar?'spark-new-chat-action':'spark-chat-picker'}>{!toolbar&&<select className="chat-switcher" aria-label={editOnly?'Editing conversation':'Conversation'} value={current} onChange={e=>onSelect(e.target.value)}>
    {editOnly&&<option value="">Open an editing chat…</option>}{threads.map(t=><option key={t.id} value={t.id}>{t.title} · {t.type==='edit'?'Edit':'Discuss'}</option>)}
-  </select><ChevronDown size={13}/></label>}
+  </select>}
  <button type="button" className="new-chat-trigger" onClick={()=>{setTitle('');setError('');setType('discuss');setCreating(true)}}><SquarePen size={14}/>{editOnly?'New editing chat':'New chat'}</button>
  {creating&&createPortal(<dialog ref={dialog} className="new-chat-dialog" aria-label="New chat" onCancel={e=>{if(busy)e.preventDefault();else setCreating(false)}}>
  <form onSubmit={create}><header><h2>{editOnly?'New editing chat':'New chat'}</h2><button type="button" disabled={busy} aria-label="Close new chat" onClick={()=>setCreating(false)}><X size={16}/></button></header>
