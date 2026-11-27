@@ -23,8 +23,9 @@ export async function selectedModel(task='build'){
 export function modelRequestByteLimit(model){const context=Number.isSafeInteger(model.contextWindow)&&model.contextWindow>0?model.contextWindow:32768;return Math.min(8*1024*1024,Math.max(200000,context*6+65536))}
 export function modelOutputLimit(model){const configured=process.env.MODEL_MAX_OUTPUT_TOKENS,operator=Number(configured??131072);if(!Number.isSafeInteger(operator)||operator<128||operator>131072)throw Error('MODEL_MAX_OUTPUT_TOKENS must be 128–131072');const requested=model.authoringSettings?.maxOutputTokens??Number(configured??(model.reasoningConfig?.mandatory?65536:32768));const capacity=Number.isSafeInteger(model.maxTokens)&&model.maxTokens>0?model.maxTokens:8192;return Math.min(requested,operator,capacity)}
 const keyCache=new Map();
+const hostEnvKeys={openai:'OPENAI_API_KEY',anthropic:'ANTHROPIC_API_KEY',fireworks:'FIREWORKS_API_KEY',openrouter:'OPENROUTER_API_KEY'};
 export async function hostCredentialSource(provider){
- if(provider==='openrouter'&&process.env.OPENROUTER_API_KEY?.trim())return 'environment';
+ if(process.env[hostEnvKeys[provider]]?.trim())return 'environment';
  try{
   const result=await runProcess('pi',['auth','check','--provider',provider,'--no-refresh','--json'],undefined,{timeout:4000});
   if(result.code===0&&JSON.parse(result.stdout).status==='ready')return 'pi';
@@ -32,7 +33,7 @@ export async function hostCredentialSource(provider){
  return null;
 }
 export async function providerKey(provider){return await settings?.key(provider)||hostProviderKey(provider)}
-export async function hostProviderKey(provider){if(provider==='openrouter'&&process.env.OPENROUTER_API_KEY){const value=process.env.OPENROUTER_API_KEY.trim();if(!value||value.includes('\n'))throw Error('Invalid host model credential');return value}const hit=keyCache.get(provider);if(hit&&hit.expires>Date.now())return hit.value;const readiness=await runProcess('pi',['auth','check','--provider',provider,'--no-refresh','--json'],undefined,{timeout:15000});if(readiness.code!==0)throw Error('Configured model credential unavailable');const kind=JSON.parse(readiness.stdout).authType==='oauth'?'print-bearer-token':'print-api-key';const result=await runProcess('pi',['auth',kind,'--provider',provider],undefined,{timeout:15000});if(result.code!==0)throw Error('Configured model credential unavailable');const value=result.stdout.trim();if(!value||value.includes('\n'))throw Error('Invalid model credential');keyCache.set(provider,{value,expires:Date.now()+300000});return value;}
+export async function hostProviderKey(provider){if(process.env[hostEnvKeys[provider]]){const value=process.env[hostEnvKeys[provider]].trim();if(!value||value.includes('\n'))throw Error('Invalid host model credential');return value}const hit=keyCache.get(provider);if(hit&&hit.expires>Date.now())return hit.value;const readiness=await runProcess('pi',['auth','check','--provider',provider,'--no-refresh','--json'],undefined,{timeout:15000});if(readiness.code!==0)throw Error('Configured model credential unavailable');const kind=JSON.parse(readiness.stdout).authType==='oauth'?'print-bearer-token':'print-api-key';const result=await runProcess('pi',['auth',kind,'--provider',provider],undefined,{timeout:15000});if(result.code!==0)throw Error('Configured model credential unavailable');const value=result.stdout.trim();if(!value||value.includes('\n'))throw Error('Invalid model credential');keyCache.set(provider,{value,expires:Date.now()+300000});return value;}
 export async function proxyModel(body,res,context,requestHeaders={},{fetcher=fetch,keyProvider=providerKey}={}){
  const model=context.model??await selectedModel();
  await authorizeModel(model,'build');

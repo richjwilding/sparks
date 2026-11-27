@@ -75,16 +75,24 @@ function descriptor(route){
 }
 export class ModelSettings{
  constructor({store,vault,admin,hostCredentialSource=async()=>null,hostProviderKey=async()=>null}){Object.assign(this,{store,vault,admin,hostCredentialSource,hostProviderKey})}
- async sources(state){
-  return Object.fromEntries(await Promise.all(Object.keys(endpoints).map(async p=>[p,state.keyProviders.includes(p)?'saved':await this.hostCredentialSource(p)])));
+ async hostSources(){
+  return Object.fromEntries(await Promise.all(Object.keys(endpoints).map(async p=>[p,await this.hostCredentialSource(p)])));
+ }
+ credentialStatus(state,hosts){
+  const sources=Object.keys(endpoints).map(p=>[p,state.keyProviders.includes(p)&&!state.useHost?.[p]?'saved':hosts[p]]);
+  return {credentialSources:Object.fromEntries(sources),hostSources:hosts};
  }
  state(c){return this.store.recordRead('operation','',record,c)}
- async view(user){await this.admin.require(user);const state=await this.state()??{version:0,routes:{},policy:validatePolicy({}),keyProviders:[]};return {...state,credentialSources:await this.sources(state),models:await Promise.all(inventory(state).map(withReasoning)),assignments:assignments(state),inheritAnalysis:state.inheritAnalysis??inheritance(assignments(state))}}
- async catalog(user,{provider,apiKey},fetcher=fetch){
+ async view(user){await this.admin.require(user);const state=await this.state()??{version:0,routes:{},policy:validatePolicy({}),keyProviders:[]};return {...state,...this.credentialStatus(state,await this.hostSources()),models:await Promise.all(inventory(state).map(withReasoning)),assignments:assignments(state),inheritAnalysis:state.inheritAnalysis??inheritance(assignments(state))}}
+ async catalog(user,{provider,apiKey,useHost},fetcher=fetch){
   await this.admin.require(user);
   if(!validProvider(provider))throw new Fault(400,'Choose a supported provider');
   if(apiKey!==undefined&&(typeof apiKey!=='string'||apiKey.length>4000||/\s/.test(apiKey)))throw new Fault(400,'Invalid API key');
-  const key=apiKey||await this.key(provider)||(provider!=='openrouter'&&await this.hostCredentialSource(provider)?await this.hostProviderKey(provider):null);
+  if(useHost!==undefined&&typeof useHost!=='boolean')throw new Fault(400,'Invalid credential source');
+  const host=useHost??(await this.state())?.useHost?.[provider]??false;
+  const saved=!host&&!apiKey?await this.savedKey(provider):null;
+  const source=host?'server credential':apiKey?'key entered in this form':saved?'key saved in Sparks':'server credential';
+  const key=(!host&&apiKey)||saved||(provider!=='openrouter'&&await this.hostCredentialSource(provider)?await this.hostProviderKey(provider):null);
   if(!key&&provider!=='openrouter')throw new Fault(400,'Enter the provider API key first');
   const urls={anthropic:endpoints.anthropic+'/v1/models?limit=1000',fireworks:'https://api.fireworks.ai/v1/accounts/fireworks/models?pageSize=200'};
   const headers=provider==='anthropic'?{'x-api-key':key,'anthropic-version':'2023-06-01'}:key?{Authorization:'Bearer '+key}:{};
@@ -92,6 +100,15 @@ export class ModelSettings{
   const timeout=AbortSignal.timeout(20000);
   for(;;){
    const response=await fetcher(url.href,{headers,redirect:'error',signal:timeout});
+   if(response.status===401||response.status===403){
+    // Provider messages can echo credentials. Surface only known error codes.
+    const detail=await boundedJson(response,16384).catch(()=>null);
+    const code=detail?.error?.code;
+    const reason={invalid_api_key:'Invalid API key',insufficient_permissions:'Missing model-list permission',account_deactivated:'Account deactivated',invalid_organization:'Invalid organization'};
+    const label={openai:'OpenAI',anthropic:'Anthropic',fireworks:'Fireworks',openrouter:'OpenRouter'}[provider];
+    const explanation=Object.hasOwn(reason,code)?' · '+reason[code]:'';
+    throw new Fault(502,label+' rejected the '+source+' (HTTP '+response.status+explanation+'). '+(response.status===403?'Check that it can list models.':'Choose a different credential or enter a replacement API key.'));
+   }
    if(!response.ok){await response.body?.cancel();throw new Fault(502,'Provider model lookup returned HTTP '+response.status)}
    const data=await boundedJson(response,8*1024*1024),page=provider==='fireworks'?data.models:data.data;
    if(!Array.isArray(page))throw new Fault(502,'Provider returned an invalid model list');
@@ -113,7 +130,7 @@ export class ModelSettings{
  }
  async save(user,input){
   await this.admin.require(user);
-  const hostSources=await this.sources({keyProviders:[]});
+  const hostSources=await this.hostSources();
   return this.store.recordTransaction('platform-admin','platform-admin',async c=>{
    await this.admin.require(user,c);
    const old=await this.state(c);
@@ -122,6 +139,12 @@ export class ModelSettings{
    for(const [provider,key] of Object.entries(keys)){
     if(!validProvider(provider)||typeof key!=='string'||!key.length||key.length>4000||/\s/.test(key))throw new Fault(400,'Invalid provider API key');
     keyProviders.add(provider);
+   }
+   const useHost={...old?.useHost};
+   for(const [provider,enabled] of Object.entries(input.useHost??{})){
+    if(!validProvider(provider)||typeof enabled!=='boolean')throw new Fault(400,'Invalid credential source');
+    if(enabled&&!hostSources[provider])throw new Fault(400,'No server credential is available for '+provider);
+    useHost[provider]=enabled;
    }
    const modern=Array.isArray(input.models);
    const entries=modern?input.models:Object.values(input.routes??{});
@@ -151,9 +174,9 @@ export class ModelSettings{
     if(refs.length)routes[task]=available.get(refs[0]);
    }
    for(const [provider,key] of Object.entries(keys))await this.vault.put('','llm:'+provider,{key},c);
-   const state={version:(old?.version??0)+1,managed:active,inheritAnalysis:links,routes,policy,models:[...available.values()],assignments:choices,keyProviders:[...keyProviders]};
+   const state={version:(old?.version??0)+1,managed:active,useHost,inheritAnalysis:links,routes,policy,models:[...available.values()],assignments:choices,keyProviders:[...keyProviders]};
    await this.store.recordWrite('operation','',record,state,c);
-   return {...state,credentialSources:{...hostSources,...Object.fromEntries([...keyProviders].map(p=>[p,'saved']))}};
+   return {...state,...this.credentialStatus(state,hostSources)};
   });
  }
  async choices(task){
@@ -182,5 +205,6 @@ export class ModelSettings{
   if(!(task?refs[task]:Object.values(refs).flat())?.includes(ref))throw new Fault(403,'This model is no longer configured on the server for this task');
   checkPolicy(state.policy,descriptor(inventory(state).find(m=>modelRef(m)===ref)));
  }
- async key(provider){const value=await this.vault.read('','llm:'+provider);return value?.key}
+ async key(provider){if((await this.state())?.useHost?.[provider])return null;return this.savedKey(provider)}
+ async savedKey(provider){const value=await this.vault.read('','llm:'+provider);return value?.key}
 }

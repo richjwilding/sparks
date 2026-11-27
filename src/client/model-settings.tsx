@@ -6,7 +6,7 @@ const providers={openrouter:'OpenRouter',fireworks:'Fireworks',openai:'OpenAI',a
 const policies={allowModels:'Allowed model IDs',denyModels:'Blocked model IDs',allowVendors:'Allowed vendors',denyVendors:'Blocked vendors'};
 type Provider=keyof typeof providers;
 type Model={provider:Provider;id:string;vendor?:string;vision?:boolean;tools?:boolean;reasoning?:boolean;contextWindow?:number;maxTokens?:number};
-type Saved={inheritAnalysis:Record<string,boolean>;version:number;models:Model[];assignments:Record<string,string[]>;policy:Record<string,string[]>;keyProviders:string[];credentialSources:Record<string,string|null>};
+type Saved={useHost?:Record<string,boolean>;hostSources:Record<string,string|null>;inheritAnalysis:Record<string,boolean>;version:number;models:Model[];assignments:Record<string,string[]>;policy:Record<string,string[]>;keyProviders:string[];credentialSources:Record<string,string|null>};
 const ref=(m:Model)=>m.provider+':'+m.id;
 const featured=['anthropic','openai','google','deepseek','qwen','z-ai'];
 const vendorLabels:Record<string,string>={...providers,qwen:'Qwen','z-ai':'Z.ai',google:'Google',deepseek:'DeepSeek'};
@@ -48,16 +48,17 @@ export function ModelSettingsPanel(){
  const [tab,setTab]=useState('providers'),[provider,setProvider]=useState<Provider>('openrouter');
  const [saved,setSaved]=useState<Saved>(),[models,setModels]=useState<Model[]>([]),[assign,setAssign]=useState<Record<string,string[]>>({}),[keys,setKeys]=useState<Record<string,string>>({}),[policy,setPolicy]=useState<Record<string,string[]>>({});
  const [catalog,setCatalog]=useState<Partial<Record<Provider,Model[]>>>({}),[filter,setFilter]=useState(''),[manual,setManual]=useState('');
+ const [useHost,setUseHost]=useState<Record<string,boolean>>({});
  const [links,setLinks]=useState<Record<string,boolean>>({explanation:true,extraction:true});
  const [reasoningOnly,setReasoningOnly]=useState(true);
  const [rule,setRule]=useState('denyVendors'),[term,setTerm]=useState(''),[vendor,setVendor]=useState('');
  const [message,setMessage]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false);
  const [loadingCatalog,setLoadingCatalog]=useState(false);
- function load(data:Saved){setSaved(data);setModels(data.models);setAssign(data.assignments);setLinks(data.inheritAnalysis);setKeys({});setPolicy(data.policy)}
+ function load(data:Saved){setSaved(data);setModels(data.models);setAssign(data.assignments);setLinks(data.inheritAnalysis);setKeys({});setUseHost(data.useHost??{});setPolicy(data.policy)}
  useEffect(()=>{let active=true;request().then(v=>{if(active){load(v);void lookup()}}).catch(e=>{if(active)setError(e.message)});return()=>{active=false}},[]);
  async function lookup(){
   setLoadingCatalog(true);setError('');setMessage('');
-  try{const rows:Model[]=await request({provider,apiKey:keys[provider]},'/api/admin/models/catalog');
+  try{const rows:Model[]=await request({provider,apiKey:keys[provider],useHost:useHost[provider]},'/api/admin/models/catalog');
    const updated=rows.map(row=>({...row,provider}));
    setCatalog(old=>({...old,[provider]:updated}));
    const metadata=new Map(updated.map(m=>[ref(m),m]));
@@ -68,7 +69,7 @@ export function ModelSettingsPanel(){
   setBusy(true);setError('');setMessage('');
   try{
    const assignments=Object.fromEntries(Object.entries(assign).map(([task,refs])=>[task,refs.filter(id=>!requiresReasoning(task)||models.some(m=>ref(m)===id&&m.reasoning===true))]));
-   load(await request({expectedVersion:saved?.version,models,assignments,inheritAnalysis:links,policy,keys:Object.fromEntries(Object.entries(keys).filter(([,key])=>key))}));window.dispatchEvent(new Event('sparks:model-settings'));setMessage('Settings saved.')}
+   load(await request({expectedVersion:saved?.version,models,assignments,inheritAnalysis:links,policy,useHost,keys:Object.fromEntries(Object.entries(keys).filter(([,key])=>key))}));window.dispatchEvent(new Event('sparks:model-settings'));setMessage('Settings saved.')}
   catch(e){setError((e as Error).message)}finally{setBusy(false)}
  }
  const all=[...new Map([...models,...Object.values(catalog).flat()].map(m=>[ref(m),m])).values()];
@@ -92,7 +93,7 @@ export function ModelSettingsPanel(){
   setMessage(emptied.length?'No model remains for '+emptied.map(t=>tasks[t as keyof typeof tasks]).join(', ')+'. Choose a replacement in Task assignments to keep using it.':'');
  }
  const staleTasks=Object.keys(tasks).filter(task=>requiresReasoning(task)&&(assign[task]??[]).some(id=>!models.some(m=>ref(m)===id&&m.reasoning===true)));
- const credential=saved?.credentialSources?.[provider];
+ const credential=useHost[provider]?saved?.hostSources?.[provider]:saved?.keyProviders.includes(provider)?'saved':saved?.hostSources?.[provider];
  function select(m:Model,enabled:boolean){
   if(enabled&&!permits(policy,m)){setError('This model is blocked by the model policy.');return}
   if(!enabled)setAssign(old=>Object.fromEntries(Object.entries(old).map(([task,ids])=>[task,ids.filter(id=>id!==ref(m))])));
@@ -102,7 +103,8 @@ export function ModelSettingsPanel(){
  {error&&<p role="alert">{error}</p>}{staleTasks.length>0&&<p role="status">Assignments without confirmed reasoning support will be removed on save from {staleTasks.map(t=>tasks[t as keyof typeof tasks]).join(', ')}. Refresh the provider catalog to update capabilities or select replacements.</p>}{!saved?<p>Loading model settings…</p>:<><fieldset disabled={busy} className="model-panel">
  {tab==='providers'?<>
  <label>Provider<select value={provider} onChange={e=>{setProvider(e.target.value as Provider);setFilter('');setManual('');setVendor('');setError('')}}>{Object.entries(providers).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
- <label>{providers[provider]} API key<input type="password" autoComplete="new-password" placeholder={credential?'Enter a replacement key':'Enter API key'} value={keys[provider]??''} onChange={e=>setKeys({...keys,[provider]:e.target.value})}/></label>
+ {saved.keyProviders.includes(provider)&&(saved.hostSources[provider]||useHost[provider])&&<label>Credential source<select value={useHost[provider]?'host':'saved'} onChange={e=>{setUseHost({...useHost,[provider]:e.target.value==='host'});if(e.target.value==='host')setKeys({...keys,[provider]:''});setError('');setMessage('')}}><option value="saved">Key saved in Sparks</option><option disabled={!saved.hostSources[provider]} value="host">Server credential</option></select></label>}
+ <label>{providers[provider]} API key<input disabled={!!useHost[provider]} type="password" autoComplete="new-password" placeholder={credential?'Enter a replacement key':'Enter API key'} value={keys[provider]??''} onChange={e=>setKeys({...keys,[provider]:e.target.value})}/></label>
  <small>{credential==='saved'?'API key saved in Sparks':credential==='environment'?'Configured on the server · environment key':credential==='pi'?'Configured on the server · Pi credentials':'No credential configured'}</small>
  <details><summary>Model and vendor policy</summary>
  <label>Rule<select value={rule} onChange={e=>{setRule(e.target.value);setTerm('')}}>{Object.entries(policies).map(([k,label])=><option key={k} value={k}>{label}</option>)}</select></label>
@@ -111,10 +113,10 @@ export function ModelSettingsPanel(){
  {Object.entries(policy).filter(([,ids])=>ids.length>0).map(([k,ids])=><div className="model-chips" key={k}><small>{policies[k as keyof typeof policies]}</small>{ids.map(v=><button aria-label={'Remove '+v+' from '+policies[k as keyof typeof policies]} onClick={()=>changeRule(k,v,false)} key={v}>{v} ×</button>)}</div>)}
  </details>
  <div className="model-library-heading"><h4>Model library</h4><button disabled={loadingCatalog} onClick={()=>void lookup()}>{loadingCatalog?'Loading models…':catalog[provider]?'Refresh model list':'Load provider models'}</button></div>
- <label><input type="checkbox" checked={reasoningOnly} onChange={e=>setReasoningOnly(e.target.checked)}/>Reasoning models only</label>
+
  <VendorPicks ids={vendorNames(permitted)} label="Filter by vendor" selected={vendor} onPick={id=>{setVendor(vendor===id?'':id);setFilter('')}}/>
  <datalist id="model-options">{permitted.filter(m=>!vendor||publisher(m)===vendor).map(m=><option key={m.id} value={m.id}/>)}</datalist>
- <input type="search" list="model-options" aria-label="Filter models" placeholder="Find a model by name or ID…" onKeyDown={e=>{if(e.key==='Enter'&&available.length===1){e.preventDefault();select(available[0],true);setFilter('')}}} value={filter} onChange={e=>setFilter(e.target.value)}/>
+ <div className="model-filters"><input type="search" list="model-options" aria-label="Filter models" placeholder="Find a model by name or ID…" onKeyDown={e=>{if(e.key==='Enter'&&available.length===1){e.preventDefault();select(available[0],true);setFilter('')}}} value={filter} onChange={e=>setFilter(e.target.value)}/><label className="model-reasoning-filter"><input type="checkbox" checked={reasoningOnly} onChange={e=>setReasoningOnly(e.target.checked)}/><span>Reasoning models only</span></label></div>
  <div className="model-transfer"><TransferColumn items={available} expand={!!filter||!!vendor} onMove={m=>select(m,true)}/><TransferColumn items={models} selected onMove={m=>select(m,false)}/></div>
  <details><summary>Add by model ID</summary><label>Model ID<input value={manual} onChange={e=>setManual(e.target.value)}/></label><button disabled={!manual.trim()} onClick={()=>{const id=manual.trim();select(catalog[provider]?.find(m=>m.id===id)??{provider,id},true);setManual('')}}>Add model</button></details>
 

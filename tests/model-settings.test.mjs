@@ -129,3 +129,25 @@ test('reasoning capability is required for restricted assignments, including inh
  assert.equal(catalogReasoning({}, {reasoning:true}),true);
  assert.equal(catalogReasoning({}),undefined);
 });
+
+
+test('catalog tests a selected credential without changing the active key and redacts upstream errors',async t=>{
+ const dir=mkdtempSync(join(tmpdir(),'spark-key-source-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ const store=new Store(dir),vault=new OAuthBroker({store,key:'cd'.repeat(32)});
+ const service=new ModelSettings({store,vault,admin:{require:async()=>{}},hostCredentialSource:async p=>p==='openai'?'environment':null,hostProviderKey:async()=>'server-fixture'});
+ await service.save('admin',{expectedVersion:0,models:[],keys:{openai:'saved-fixture'}});
+ const fetcher=async(url,options)=>{
+  assert.equal(url,'https://api.openai.com/v1/models');
+  if(options.headers.Authorization==='Bearer server-fixture')return Response.json({data:[]});
+  assert.equal(options.headers.Authorization,'Bearer saved-fixture');
+  return Response.json({error:{code:'invalid_api_key',message:'sensitive-upstream-message'}},{status:401});
+ };
+ await assert.rejects(service.catalog('admin',{provider:'openai'},fetcher),e=>e.message.includes('key saved in Sparks')&&e.message.includes('Invalid API key')&&!e.message.includes('sensitive'));
+ assert.deepEqual(await service.catalog('admin',{provider:'openai',useHost:true},fetcher),[]);
+ assert.equal(await service.key('openai'),'saved-fixture');
+ await service.save('admin',{expectedVersion:1,models:[],useHost:{openai:true}});
+ assert.equal(await service.key('openai'),null);
+ assert.deepEqual(await service.catalog('admin',{provider:'openai'},fetcher),[]);
+ await service.save('admin',{expectedVersion:2,models:[],useHost:{openai:false}});
+ assert.equal(await service.key('openai'),'saved-fixture');
+});
