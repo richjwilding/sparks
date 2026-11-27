@@ -33,6 +33,7 @@
     "docs/pi-permission-design-deferred.md",
     "docs/prompt-injection-hardening.md",
     "docs/python-analysis.md",
+    "docs/reviewing-a-spark.md",
     "docs/setup.md",
     "docs/spark-memory-chats.md",
     "docs/team-handoff.md",

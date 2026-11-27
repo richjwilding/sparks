@@ -4,6 +4,8 @@ Build interactive tools, presentations and spreadsheets by chatting with an AI a
 
 A Spark keeps its output, private conversation, saved data and version history together, with a browser preview you can use and edit. Sparks is self-hosted: you choose the sign-in provider, model access, storage and data sources. The public base is permissively licensed; optional connectors and content packs can be installed separately.
 
+[How to verify a Spark’s data and calculations](docs/reviewing-a-spark.md)
+
 ## Why Sparks
 
 As useful AI-generated artefacts become part of everyday work, organisations can quietly acquire a new dependency on the proprietary assistant that created and hosts them. The dependency can extend beyond the model to the tool's source, saved state, data structures and access controls. A collection of convenient individual tools can become business infrastructure that is difficult to oversee or move.
@@ -27,15 +29,15 @@ Word support and a universal typed connector SDK remain roadmap work. See [conne
 
 ## Confidence through inspectable data and logic
 
-Teams can review the evidence and calculations behind a Spark before depending on its output. The people who understand the business question can check what the AI has built without needing to read all of its application code.
+Someone reviewing a dashboard can start with a number on screen, trace it to the original document, inspect the calculation, and record which parts they trust.
 
-- **Check extracted data against the source.** Review extracted tables alongside their source documents. Saved PDF extracts reopen at the relevant page with the selected region highlighted, so reviewers can check headings, values, units and footnotes. They can correct results, adjust the selection or change the extraction method while retaining the connection to the source.
-- **Understand how the results are calculated.** Important data transformations are separated from interface code and exposed as named steps. Flow and code views have AI-generated explanations in plain English: which records are matched, which are left out, how missing values are handled and how measures are calculated. JavaScript preparation shows observed input/output counts and samples; Python analysis provides input/output inspection and annotated calculation walkthroughs.
-- **Inspect checks as well as explanations.** Managed Python analyses expose independent acceptance examples, expected results and actual outputs. Reviewers can see what was tested and investigate failures. JavaScript preparation captures what each step actually produced, giving reviewers evidence to compare with the explanation and the intended calculation.
+| Question | Where to look |
+| --- | --- |
+| Did the report actually say that? | Choose **View data sources** under a linked chart or table. Open the dataset and **Review source** to compare the extract with the highlighted report. Check the period, unit, scale and footnotes. For a merged dataset, select a value to see which sources contributed and resolve conflicting readings. |
+| How did these rows become that result? | Choose **Explain calculation** on a linked output, or **Inspect → Data logic**. Pick the relevant calculation to see its plain-English explanation, code and available input/output evidence. A saved Python analysis can also show worked test cases with expected and actual results. |
+| Who checked it, and what changed afterwards? | Open **Inspect → Review tracker**. Each saved extract and tracked code section has its own status, reviewer, time and comment history. Changing a reviewed item can return it to **Needs review** while an unrelated approval stays in place. |
 
-Together, source-linked data review and explained calculation steps give organisations a practical way to challenge assumptions, spot extraction or matching mistakes, and decide whether a user-built tool is ready to share or use in a business process. Explanations describe the code; they are not a correctness verdict.
-
-See [inspectable JavaScript preparation](docs/data-preparation.md) and [managed Python analysis](docs/python-analysis.md) for the implemented inspection paths and their limits.
+For a worked example that follows a figure from two reports through a percentage calculation to sign-off, see the [reviewer’s guide](docs/reviewing-a-spark.md).
 
 ## Safeguards for imported files
 
