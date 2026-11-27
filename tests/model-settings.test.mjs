@@ -164,3 +164,23 @@ test('OpenAI discovery recognises documented 6.2 models without inferring capabi
  assert.deepEqual(rows.filter(m=>m.reasoning).map(m=>m.id),['gpt-6.2-astra','gpt-6.2-sol']);
  assert.ok(rows.find(m=>m.id==='gpt-6.2-sol').contextWindow>0);
 });
+
+test('GPT-6.2 authoring streams local function calls through Responses with stateless reasoning',async()=>{
+ const id='gpt-6.2-sol',ref='openai:'+id;
+ const settings=new ModelSettings({store:{recordRead:async()=>({models:[{id,provider:'openai',reasoning:true}],assignments:{build:[ref],chat:[ref]}})}});
+ const model=await settings.model('build',ref);
+ assert.equal(model.api,'openai-responses');
+ assert.equal((await settings.model('chat',ref)).api,'openai-completions');
+ const body={model:id,input:[{role:'user',content:'Test'}],tools:[{type:'function',name:'lookup',parameters:{type:'object'}}],store:true,stream:true};
+ const context={model,controller:new AbortController()};
+ await proxyModel(body,{writeHead(){},end(){}},context,{},{
+  keyProvider:async()=>'fixture',fetcher:async(url,options)=>{
+   assert.equal(url,'https://api.openai.com/v1/responses');
+   const request=JSON.parse(options.body);
+   assert.equal(request.store,false);assert.equal(request.reasoning.effort,'medium');
+   assert.ok(request.max_output_tokens>0);assert.deepEqual(request.tools,body.tools);
+   return new Response(null);
+  }
+ });
+ await assert.rejects(proxyModel({...body,tools:[{type:'web_search'}]},null,context),/Unsupported Responses/);
+});

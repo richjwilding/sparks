@@ -9,7 +9,7 @@ export function useModelSettings(value){settings=value}
 export async function configuredModel(task,ref){return await settings?.model(task,ref)}
 export async function authorizeModel(model,task){
  const allowed=model.provider==='openrouter'?['https://openrouter.ai/api','https://openrouter.ai/api/v1']:[endpoints[model.provider]];
- if(!Object.hasOwn(endpoints,model.provider)||!allowed.includes(model.baseUrl?.replace(/\/$/,''))||!['openai-completions','anthropic-messages'].includes(model.api))throw Error('Unsupported model endpoint');
+ if(!Object.hasOwn(endpoints,model.provider)||!allowed.includes(model.baseUrl?.replace(/\/$/,''))||(!['openai-completions','anthropic-messages'].includes(model.api)&&!(model.api==='openai-responses'&&model.provider==='openai'&&task==='build')))throw Error('Unsupported model endpoint');
  await settings?.authorize(model,task);
 }
 export function tokenBudget(model,tokens){return model.provider==='openai'?{max_completion_tokens:tokens}:{max_tokens:tokens}}
@@ -45,9 +45,15 @@ export async function proxyModel(body,res,context,requestHeaders={},{fetcher=fet
   context.onModelBudget?.(error);
   throw error;
  }
- const key=await keyProvider(model.provider),reasoning=authoringReasoningPolicy(model),outputTokens=Math.min(Number(body.max_tokens)||modelOutputLimit(model),modelOutputLimit(model));
+ const responses=model.api==='openai-responses';
+ if(responses&&(body.previous_response_id||body.conversation||body.prompt||body.background||body.tools?.some(tool=>tool.type!=='function')||
+  !Array.isArray(body.input)||body.input.some(item=>!item||!['message','function_call','function_call_output','reasoning'].includes(item.type??(item.role?'message':''))||
+   Array.isArray(item.content)&&item.content.some(part=>part.file_id||part.type==='input_file'))))throw Error('Unsupported Responses API input or tool');
+ const key=await keyProvider(model.provider),reasoning=authoringReasoningPolicy(model),outputTokens=Math.min(Number(responses?body.max_output_tokens:body.max_tokens)||modelOutputLimit(model),modelOutputLimit(model));
  await context.onModelRequest?.({model:model.id,request:count,reasoningMode:reasoning.mode,maxOutputTokens:outputTokens,...(reasoning.effort?{reasoningEffort:reasoning.effort}:{})});
- const upstream=await fetcher(`${model.baseUrl.replace(/\/$/,'')}${model.api==='anthropic-messages'?'/v1/messages':'/chat/completions'}`,{method:'POST',headers:{'Content-Type':'application/json',...(model.provider==='anthropic'?{}:{Authorization:`Bearer ${key}`}),...(model.api==='anthropic-messages'?{'x-api-key':key,'anthropic-version':requestHeaders['anthropic-version']??'2023-06-01',...(requestHeaders['anthropic-beta']?{'anthropic-beta':requestHeaders['anthropic-beta']}:{} )}:{})},body:JSON.stringify({...body,...(reasoning.request&&model.provider==='openrouter'?{reasoning:reasoning.request,reasoning_effort:undefined,include_reasoning:undefined}:{}),max_tokens:undefined,max_completion_tokens:undefined,...tokenBudget(model,outputTokens)}),signal:context.controller.signal,redirect:'error'});
+ const payload=responses?{model:model.id,input:body.input,instructions:body.instructions,tools:body.tools,tool_choice:body.tool_choice,stream:body.stream,store:false,
+  include:['reasoning.encrypted_content'],reasoning:{effort:reasoning.effort},max_output_tokens:outputTokens}:null;
+ const upstream=await fetcher(`${model.baseUrl.replace(/\/$/,'')}${model.api==='anthropic-messages'?'/v1/messages':responses?'/responses':'/chat/completions'}`,{method:'POST',headers:{'Content-Type':'application/json',...(model.provider==='anthropic'?{}:{Authorization:`Bearer ${key}`}),...(model.api==='anthropic-messages'?{'x-api-key':key,'anthropic-version':requestHeaders['anthropic-version']??'2023-06-01',...(requestHeaders['anthropic-beta']?{'anthropic-beta':requestHeaders['anthropic-beta']}:{} )}:{})},body:JSON.stringify(payload??{...body,...(reasoning.request&&model.provider==='openrouter'?{reasoning:reasoning.request,reasoning_effort:undefined,include_reasoning:undefined}:{}),max_tokens:undefined,max_completion_tokens:undefined,...tokenBudget(model,outputTokens)}),signal:context.controller.signal,redirect:'error'});
  res.writeHead(upstream.status,{'Content-Type':upstream.headers.get('content-type')??'application/json','Cache-Control':'no-store'});
  if(upstream.body)Readable.fromWeb(upstream.body).on('error',()=>res.destroy()).pipe(res);else res.end();
 }

@@ -197,7 +197,14 @@ export class ModelSettings{
   const state=await this.state();if(!state)return [];
   const available=new Map(inventory(state).map(m=>[modelRef(m),m]));
   const models=await Promise.all((assignments(state)[task]??[]).map(ref=>withReasoning(available.get(ref))));
-  return models.filter(m=>!requiresReasoning(task)||m.reasoning===true).map(m=>({...descriptor(m),selectionId:modelRef(m)}));
+  return models.filter(m=>!requiresReasoning(task)||m.reasoning===true).map(m=>{
+   const descriptorForTask=descriptor(m);
+   if(task==='build'&&m.provider==='openai'&&openAI62.has(m.id)){
+    descriptorForTask.api='openai-responses';
+    descriptorForTask.reasoningConfig={mandatory:true,supportedEfforts:['low','medium','high','xhigh','max']};
+   }
+   return {...descriptorForTask,selectionId:modelRef(m)};
+  });
  }
  async buildChoices(){const state=await this.state();return state?.managed||Object.keys(state?.routes??{}).length?this.choices('build'):null}
  async model(task,ref){
