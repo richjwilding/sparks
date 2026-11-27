@@ -725,3 +725,23 @@
 
 .floating-chat:not(.chat-raised)>.chat>.artefact-file-toolbar{position:absolute;bottom:100%;left:16px;background:white;border-radius:6px}
 .floating-chat:not(.chat-raised)>.chat>.artefact-file-toolbar:not(:has([role=status],[role=alert])){display:none}
+
+.spark-rail{padding:0;z-index:55;width:54px;flex-basis:54px}
+.rail-surface{position:absolute;inset:0 auto 0 0;width:54px;display:flex;flex-direction:column;gap:14px;padding:12px 7px;background:var(--studio-ink);overflow:hidden;transition:width .18s ease,box-shadow .18s ease}
+.rail-surface:focus-within[data-library-open=false]{width:min(235px,80vw);box-shadow:6px 0 18px #102d2326}
+@media(hover:hover){.rail-surface:hover[data-library-open=false]{width:min(235px,80vw);box-shadow:6px 0 18px #102d2326}}
+.spark-rail .rail-surface button{width:100%;display:flex;justify-content:flex-start;gap:10px;height:38px;min-height:38px;padding:0;overflow:hidden;text-align:left}
+.rail-surface button>svg,.rail-shortcuts b{width:38px;flex:0 0 38px}
+.rail-surface button>span{font-size:13px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rail-shortcuts{align-items:stretch;gap:10px;padding:2px 0;overflow-x:hidden;scrollbar-width:thin}
+.rail-shortcuts b{text-align:center}.rail-settings{margin-top:auto;display:grid;gap:8px}
+@media(max-width:700px){.spark-rail+.sidebar:not([hidden]){left:54px}}
+@media(prefers-reduced-motion:reduce){.rail-surface{transition:none}}
+.conversation-menu{max-width:min(320px,94vw);max-height:var(--radix-dropdown-menu-content-available-height);overflow:auto;font-size:13px}
+.conversation-menu [role=separator]{height:1px;background:var(--studio-line);margin:4px}
+.conversation-trigger span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.conversation-menu>div:first-child{padding:5px 8px;color:var(--studio-muted);font-size:12px}
+.conversation-options{max-height:32vh;overflow:auto}.conversation-options [role=menuitem]>span{flex:1;overflow-wrap:anywhere}.conversation-options svg{flex-shrink:0}
+.spark-chat-picker .conversation-trigger{max-width:55%;min-width:0}.chat-intent{margin-left:auto;display:flex;gap:2px}
+.chat-intent button{border:0;border-radius:6px;background:transparent;color:var(--studio-muted);padding:4px 7px;font-size:12px}
+.chat-intent button[aria-pressed=true]{background:var(--studio-surface);color:var(--studio-ink)}

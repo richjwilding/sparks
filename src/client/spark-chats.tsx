@@ -1,12 +1,13 @@
 import React,{useEffect,useId,useRef,useState} from 'react';
+import * as Menu from '@radix-ui/react-dropdown-menu';
 import {createPortal} from 'react-dom';
-import {MessageCircle,SquarePen,Check,X,Trash2} from 'lucide-react';
+import {MessageCircle,SquarePen,Check,X,Trash2,ChevronDown,Plus} from 'lucide-react';
 import {DatabaseDialog} from './inspection';
 import {MarkdownMessage} from './chat';
 
 type Chat={id:string;title:string;type:'edit'|'discuss'};
 type Api=(path:string,body?:any)=>Promise<any>;
-export function ChatPicker({threads,current,artefact,published=false,canEdit=false,editOnly=false,toolbar=false,onSelect,api}:{threads:Chat[];current:string;artefact:string;published?:boolean;canEdit?:boolean;editOnly?:boolean;toolbar?:boolean;onSelect:(id:string,deletedCurrent?:boolean)=>void;api:Api}){
+export function ChatPicker({threads,current,artefact,published=false,canEdit=false,editOnly=false,toolbar=false,questions=false,onQuestions,onSelect,api}:{threads:Chat[];current:string;artefact:string;published?:boolean;canEdit?:boolean;editOnly?:boolean;toolbar?:boolean;questions?:boolean;onQuestions?:(value:boolean)=>void;onSelect:(id:string,deletedCurrent?:boolean)=>void;api:Api}){
  const [creating,setCreating]=useState(false),[type,setType]=useState<Chat['type']>('discuss'),[title,setTitle]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const [trash,setTrash]=useState<(Chat&{deletedAt:string})[]|null>(null);
  const trashDialog=useRef<HTMLDialogElement>(null);
@@ -40,13 +41,20 @@ export function ChatPicker({threads,current,artefact,published=false,canEdit=fal
   try{const thread=await api(editOnly?'/api/published/edit-chat':'/api/chats',{artefact,type:mode,title:title.trim()||defaultTitle,published});setCreating(false);onSelect(thread.id)}
   catch(e){setError(String(e))}finally{setBusy(false)}
  }
- return <div className={toolbar?'spark-new-chat-action':'spark-chat-picker'}>{!toolbar&&<select className="chat-switcher" aria-label={editOnly?'Editing conversation':'Conversation'} value={current} onChange={e=>onSelect(e.target.value)}>
-   {editOnly&&<option value="">Open an editing chat…</option>}{threads.map(t=><option key={t.id} value={t.id}>{t.title} · {t.type==='edit'?'Edit':'Discuss'}</option>)}
-  </select>}
- <button type="button" className="new-chat-trigger" onClick={()=>{setTitle('');setError('');setType('discuss');setCreating(true)}}><SquarePen size={14}/>{editOnly?'New editing chat':'New chat'}</button>
- {!editOnly&&!toolbar&&<div className="chat-trash-actions">
-  {currentThread&&current!=='original'&&<button className="new-chat-trigger" title="Delete chat" aria-label="Delete chat" disabled={busy} onClick={()=>void changeChat(currentThread,'trash')}><Trash2 size={14}/></button>}
-  <button className="new-chat-trigger" disabled={busy} onClick={()=>void openTrash()}>Chat trash</button>
+ return <div className={toolbar?'spark-new-chat-action':'spark-chat-picker'}><Menu.Root>
+  <Menu.Trigger asChild><button className="new-chat-trigger conversation-trigger" aria-label={editOnly?'Editing conversations':'Conversations'}><MessageCircle size={15}/><span>{toolbar?'Chats':currentThread?.title||'Chats'}</span><ChevronDown size={13}/></button></Menu.Trigger>
+  <Menu.Portal><Menu.Content aria-label="Conversations" className="studio-command-menu conversation-menu" sideOffset={5} align="start">
+   <Menu.Label>Conversations</Menu.Label>
+   <div className="conversation-options">{threads.map(t=><Menu.Item key={t.id} textValue={t.title} onSelect={()=>onSelect(t.id)}>
+    {t.type==='edit'?<SquarePen size={15}/>:<MessageCircle size={15}/>}<span>{t.title}</span>{t.id===current&&<Check size={14} aria-label="Current conversation"/>}
+   </Menu.Item>)}</div>
+   <Menu.Separator/><Menu.Item onSelect={()=>{setTitle('');setError('');setType('discuss');setCreating(true)}}><Plus size={15}/>{editOnly?'New editing chat':'New chat'}</Menu.Item>
+   {!editOnly&&<>{currentThread&&current!=='original'&&<Menu.Item disabled={busy} onSelect={()=>void changeChat(currentThread,'trash')}><Trash2 size={15}/>Move current chat to trash</Menu.Item>}
+   <Menu.Item disabled={busy} onSelect={()=>void openTrash()}><Trash2 size={15}/>Chat trash</Menu.Item></>}
+  </Menu.Content></Menu.Portal></Menu.Root>
+ {onQuestions&&<div className="chat-intent" role="group" aria-label="Chat mode">
+  <button aria-pressed={!questions} onClick={()=>onQuestions(false)}>Edit Spark</button>
+  <button aria-pressed={questions} onClick={()=>onQuestions(true)}>Ask a question</button>
  </div>}
  {error&&!creating&&trash===null&&<small role="alert">{error}</small>}
  {trash!==null&&createPortal(<dialog ref={trashDialog} aria-label="Chat trash" className="new-chat-dialog" onCancel={()=>setTrash(null)}>
@@ -143,14 +151,8 @@ function ReplySources({reply,artefact,chat,published,onReviewDataset}:ReplySourc
    evidence={inspecting==='connected'?{chatId:chat,replyId:reply.id}:undefined} onClose={()=>setInspecting(null)}/>}
  </div>
 }
-export function EditingDiscussion(props:React.ComponentProps<typeof Discussion>){
- const [open,setOpen]=useState(false);
- return <details className="edit-chat-analysis" onToggle={e=>setOpen(e.currentTarget.open)}>
-  <summary>Ask about the data</summary>{open&&<Discussion {...props}/>}
- </details>
-}
-export function Discussion({artefact,chat,published=false,api,onReviewDataset,stepReference,clearReference}:{artefact:string;chat:string;published?:boolean;api:Api;stepReference?:string;clearReference?:()=>void;onReviewDataset?:(name:string)=>void}){
- const [messages,setMessages]=useState<any[]>([]),[job,setJob]=useState<any>(null),[text,setText]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false);
+export function Discussion({artefact,chat,published=false,api,onReviewDataset,stepReference,clearReference,initialDraft='',onDraft}:{artefact:string;chat:string;published?:boolean;api:Api;initialDraft?:string;onDraft?:(text:string)=>void;stepReference?:string;clearReference?:()=>void;onReviewDataset?:(name:string)=>void}){
+ const [messages,setMessages]=useState<any[]>([]),[job,setJob]=useState<any>(null),[text,setText]=useState(initialDraft),[error,setError]=useState(''),[busy,setBusy]=useState(false);
  const path=published?'/api/published/chat':'/api/discussion',params='?artefact='+encodeURIComponent(artefact)+'&chatId='+encodeURIComponent(chat);
  const [canSave,setCanSave]=useState(false),[saving,setSaving]=useState(false),[saved,setSaved]=useState<string[]>([]);
  const [saveError,setSaveError]=useState({id:'',message:''});
@@ -169,7 +171,7 @@ export function Discussion({artefact,chat,published=false,api,onReviewDataset,st
   try{const question=stepReference?text+'\n\nSelected calculation step: '+stepReference:text;
    if(question.length>4000)throw Error('Question and selected step exceed 4,000 characters. Shorten the question or remove the step.');
    const input=submission.current?.text===question?submission.current:{text:question,requestId:crypto.randomUUID()};submission.current=input;
-   const next=await api(path,{artefact,chatId:chat,...input,...(modelRef?{modelRef}:{})});submission.current=null;clearReference?.();setJob(next);setText('');const d=await api(path+params);setCanSave(!!d.canSaveAnalysis);setMessages(d.chat);setBefore(d.before);setJob(d.request)}
+   const next=await api(path,{artefact,chatId:chat,...input,...(modelRef?{modelRef}:{})});submission.current=null;clearReference?.();setJob(next);setText('');onDraft?.('');const d=await api(path+params);setCanSave(!!d.canSaveAnalysis);setMessages(d.chat);setBefore(d.before);setJob(d.request)}
   catch(e){setError(String(e))}finally{setBusy(false)}
  }
  async function save(messageId:string){
@@ -183,7 +185,7 @@ export function Discussion({artefact,chat,published=false,api,onReviewDataset,st
   {active&&m.id===job.id+':user'&&<article className="message assistant"><small>SPARKS</small><p role="status">Thinking…</p></article>}
  </React.Fragment>)}</div>
  {(error||job?.error)&&<p role="alert">{error||job.error}</p>}<div className="composer-area discussion-composer"><form className="composer-editor" onSubmit={send}>
-  <textarea aria-label="Private question" placeholder="Ask about this Spark…" maxLength={4000} value={text} onChange={e=>setText(e.target.value)}
+  <textarea aria-label="Private question" placeholder="Ask about this Spark…" maxLength={4000} value={text} onChange={e=>{setText(e.target.value);onDraft?.(e.target.value)}}
    onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();e.currentTarget.form?.requestSubmit()}}}/>
   <div className="composer-bottom">{modelChoices.length>1&&<select aria-label="Discussion model" disabled={busy||active} value={modelRef||modelChoices[0].id} onChange={e=>{submission.current=null;setModelRef(e.target.value)}}>{modelChoices.map(m=><option key={m.id} value={m.id}>{m.name} · {m.provider}</option>)}</select>}{active?<button type="button" className="send stop" onClick={()=>void api(path,{artefact,chatId:chat,action:'stop',id:job.id}).catch(e=>setError(String(e)))}>Stop</button>:
    <button type="submit" className="send" aria-label="Send message" disabled={busy||!text.trim()}>↑</button>}</div>

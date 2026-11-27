@@ -32,7 +32,7 @@ export function RecentSparkButtons({items,selected,onSelect}:{items:Experiment[]
  return <div className="rail-shortcuts" role="group" aria-label="Recent Sparks">{items.map(item=>{
   const words=item.title.trim().split(/\s+/);
   const initials=(words.length>1?words[0].slice(0,1)+words[1].slice(0,1):words[0].slice(0,2)).toUpperCase();
-  return <button key={item.id} title={item.title} aria-label={'Open '+item.title} aria-current={item.id===selected?'page':undefined} onClick={()=>onSelect(item.id)}>{initials}</button>;
+  return <button key={item.id} title={item.title} aria-label={'Open '+item.title} aria-current={item.id===selected?'page':undefined} onClick={()=>onSelect(item.id)}><b aria-hidden="true">{initials}</b><span>{item.title}</span></button>;
  })}</div>;
 }
 export function ExperimentList({items,deleted,selected,onSelect,onChanged,onManage,api}:{items:Experiment[];deleted:Experiment[];selected:string;onSelect:(id:string)=>void;onChanged:()=>Promise<void>;onManage:(a:Experiment)=>void;api:(path:string,body:unknown)=>Promise<any>}){
