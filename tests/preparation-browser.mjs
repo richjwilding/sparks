@@ -15,7 +15,13 @@ try{for(let i=0;i<100;i++){if(child.exitCode!==null)throw Error('Disposable app 
  const rect=async locator=>{const box=await locator.boundingBox();assert.ok(box);return box};
  const initial=await rect(preview),overlay=await rect(chat);
  assert.ok(overlay.y<initial.y+initial.height && overlay.y+overlay.height>initial.y,'chat overlaps the preview');
+ assert.ok(overlay.height<=48,'chat starts as a single entry bar');
  await page.getByLabel('Message',{exact:true}).fill('Unsaved draft');
+ await page.getByLabel('Message',{exact:true}).press('Escape');
+ await page.waitForFunction(()=>document.querySelector('.chat')?.getBoundingClientRect().height<=48);
+ assert.equal(await page.getByRole('button',{name:'Open conversation',exact:true}).evaluate(b=>document.activeElement===b),true);
+ await page.getByRole('button',{name:'Open conversation',exact:true}).click();
+ assert.equal(await page.getByLabel('Message',{exact:true}).inputValue(),'Unsaved draft');
  await page.getByRole('button',{name:'Dock chat on left'}).click();
  const left=await rect(chat),beside=await rect(preview);assert.ok(left.x+left.width<=beside.x);
  assert.equal(await page.getByLabel('Message',{exact:true}).inputValue(),'Unsaved draft');

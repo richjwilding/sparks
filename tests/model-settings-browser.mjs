@@ -101,12 +101,14 @@ try{
  assert.ok(!Object.values(filtered.assignments).flat().includes('openrouter:different/other'));
  await page.getByLabel('Close administration').click();
  const second='openrouter:example/beta';
+ await page.getByLabel('Message',{exact:true}).focus();
  await page.getByLabel('Build model',{exact:true}).selectOption(second);
  await page.waitForFunction(value=>document.querySelector('select[aria-label="Build model"]')?.value===value,second);
  const settings=await (await context.request.get(origin+'/api/authoring-model?artefact='+spark.id)).json();
  assert.equal(settings.preference.modelId,second);
  const chat=await (await post('/api/chats',{artefact:spark.id,type:'discuss',title:'Choose a model'})).json();
  await page.goto(origin+'/?artefact='+spark.id+'&chat='+chat.id);
+ await page.getByLabel('Private question').focus();
  await page.getByLabel('Discussion model').selectOption(second);
  await page.getByLabel('Private question').fill('Describe this Spark');
  const posted=page.waitForRequest(r=>r.method()==='POST'&&new URL(r.url()).pathname==='/api/discussion');
