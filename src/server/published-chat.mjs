@@ -1,5 +1,6 @@
 import {createHash} from 'node:crypto';
 import {chatAnswerSchema,runChatCalculation,needsPython} from './chat-calculation.mjs';
+import {EXPLANATION_VERSION} from './python-explanation.mjs';
 import {getChat} from './spark-chats.mjs';
 import {Fault} from './data.mjs';
 import {connectorChatEvidence,verifyConnectorChat} from './connector-chat.mjs';
@@ -64,7 +65,7 @@ export class PublishedChat{
   }
   return {chat,before:start?messages[start].id:null};
  }
- async connectedRecords(user,a,chatId,evidence){
+ async verifiedReply(user,a,chatId,evidence){
   await this.allowed(user,a);
   const messages=await this.store.messages(user,this.bucket(a,chatId));
   const reply=messages.find(m=>m.id===evidence);
@@ -74,7 +75,34 @@ export class PublishedChat{
    if(!m?.manifest)throw new Fault(409,'Earlier evidence unavailable');
    await this.verify(user,a,m.manifest);
   }
-  return reply.contextRows??[];
+  return reply;
+ }
+ async connectedRecords(user,a,chatId,evidence){
+  return (await this.verifiedReply(user,a,chatId,evidence)).contextRows??[];
+ }
+ async explainCalculation(user,a,chatId,replyId){
+  const getContext=async()=>{
+   await getChat(this.store,user,a,chatId,!this.draft);
+   const reply=await this.verifiedReply(user,a,chatId,replyId),recipe=reply.calculation?.recipe;
+   if(!recipe)throw new Fault(404,'Calculation unavailable');
+   return {version:EXPLANATION_VERSION,source:recipe.source,parameters:recipe.parameters??{},inputs:recipe.inputs,columns:recipe.columns};
+  };
+  const jobId=String(replyId).split(':')[0];
+  const readJob=async c=>{
+   const job=await this.store.recordRead('viewer-turn',user,jobId,c);
+   if(!job||job.status!=='completed'||job.artefact!==a||job.chatId!==chatId||!!job.draft!==this.draft||replyId!==jobId+':assistant')throw new Fault(404,'Calculation unavailable');
+   return job;
+  };
+  return this.python.explainContext(user,a,getContext,false,null,{
+   scope:JSON.stringify([user,a,chatId,jobId]),
+   read:async hash=>{const saved=(await readJob()).explanation;return saved?.contextHash===hash?saved:null},
+   save:receipt=>this.store.recordTransaction(a,user,async c=>{
+    await this.allowed(user,a,c);await getChat(this.store,user,a,chatId,!this.draft,c);
+    const job=await readJob(c);if(job.explanation?.contextHash===receipt.contextHash)return job.explanation;
+    await this.store.recordWrite('viewer-turn',user,jobId,{...job,explanation:receipt},c);return receipt;
+   }),
+  });
+
  }
  async messages(user,a,options){return (await this.historyPage(user,a,options)).chat}
  async saveAnalysis(user,a,body,draftService=this){

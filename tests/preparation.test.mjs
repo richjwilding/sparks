@@ -53,10 +53,10 @@ test('camelCase preparation names work and explanation validation diagnoses the 
 });
 test('preparation explanations are source-bound, reviewed, cached and permission checked without observations',async()=>{
  const cache=new Map(),revision={id:'r1',project:{format:'spark-web-project-v1',modules:{'data/prepare.ts':module}}};let allowed=true,calls=0;
- const store={authorize:async()=>{if(!allowed)throw Error('Denied')},head:async()=>revision.id,revision:async()=>revision,recordRead:async(_,user,key)=>cache.get(user+key),recordWrite:async(_,user,key,value)=>cache.set(user+key,value)};
+ const store={recordTransaction:async(i,u,fn)=>fn(),authorize:async()=>{if(!allowed)throw Error('Denied')},head:async()=>revision.id,revision:async()=>revision,recordRead:async(_,user,key)=>cache.get(user+key),recordWrite:async(_,user,key,value)=>cache.set(user+key,value)};
  const model=async request=>{calls++;assert.ok(!JSON.stringify(request.input).includes('PRIVATE_OBSERVATION'));return {output:{summary:'Match amounts to keys and keep matched rows.',steps:[{id:'match',title:'Match each amount',text:'Match each left key to the first right key; unmatched amounts become missing.'},{id:'included',title:'Keep matched amounts',text:'Keep rows with a matched amount, including zero.'}]}}};
  const review=new PreparationReview({store,model});assert.equal((await review.inspect('a','spark')).definitions.length,1);
- await review.explain('a','spark','joined');await review.explain('a','spark','joined');assert.equal(calls,2);
+ await review.explain('a','spark','joined');await review.explain('b','spark','joined');assert.equal(calls,2);
  allowed=false;await assert.rejects(review.explain('a','spark','joined'),/Denied/);allowed=true;
  const race=new PreparationReview({store:{...store,recordRead:async()=>null},model:async request=>{const result=await model(request);revision.id='r2';return result}});revision.id='r1';await assert.rejects(race.explain('a','spark','joined'),/source changed/);
 });
@@ -72,7 +72,7 @@ test('the common inspector discovers saved Python analyses even when no JavaScri
 
 test('explanation repairs schema failures during drafting and review before saving',async()=>{
  const revision={id:'r1',project:{format:'spark-web-project-v1',modules:{'data/prepare.ts':module}}};
- const saved=[],requests=[],store={authorize:async()=>{},head:async()=>revision.id,revision:async()=>revision,recordRead:async()=>null,recordWrite:async(...args)=>saved.push(args.at(-1))};
+ const saved=[],requests=[],store={recordTransaction:async(i,u,fn)=>fn(),authorize:async()=>{},head:async()=>revision.id,revision:async()=>revision,recordRead:async()=>null,recordWrite:async(...args)=>saved.push(args[3])};
  const output={summary:'Keep records with matching keys.',steps:[{id:'match',title:'Match records',text:'Find the matching amount.'},{id:'included',title:'Keep matches',text:'Keep rows with a matching amount.'}]};
  const model=async req=>{
   requests.push(req);
@@ -110,7 +110,7 @@ test('result cards use dashboard labels from chart inputs and main table rows, e
 
 test('inspector reports real model stages and shares a draft only with its source owner and revision',async()=>{
  const revision={id:'r1',project:{format:'spark-web-project-v1',modules:{'data/prepare.ts':module}}};
- const store={authorize:async(user)=>{if(user==='denied')throw Error('Denied')},head:async()=>revision.id,revision:async()=>revision,recordRead:async()=>null,recordWrite:async()=>{}};
+ const store={recordTransaction:async(i,u,fn)=>fn(),authorize:async(user)=>{if(user==='denied')throw Error('Denied')},head:async()=>revision.id,revision:async()=>revision,recordRead:async()=>null,recordWrite:async()=>{}};
  const output={summary:'Match records.',steps:['match','included'].map(id=>({id,title:id,text:'Check matching records.'}))};
  const gates=[Promise.withResolvers(),Promise.withResolvers()],started=gates.map(()=>Promise.withResolvers());
  let calls=0;
@@ -121,7 +121,7 @@ test('inspector reports real model stages and shares a draft only with its sourc
  assert.deepEqual(await progress(),{stage:'drafting',attempt:1});
  gates[0].resolve();await started[1].promise;
  assert.deepEqual(await progress(),{stage:'review',attempt:1,draft:output});
- assert.deepEqual(await progress('other'),{stage:'waiting'});
+ assert.deepEqual(await progress('other'),{stage:'review',attempt:1,draft:output});
  await assert.rejects(progress('denied'),/Denied/);
  gates[1].resolve();assert.deepEqual(await result,output);assert.deepEqual(await progress(),{stage:'waiting'});
 });

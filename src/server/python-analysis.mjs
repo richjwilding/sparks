@@ -7,7 +7,7 @@ import {NOTEBOOK_VERSION,NOTEBOOK_SCHEMA,NOTEBOOK_INSTRUCTIONS,NOTEBOOK_REVIEW_I
 import {PythonChecks} from './python-checks.mjs';
 import {PythonWorker} from './python-worker.mjs';
 import {analyseWithModel} from './model-gateway.mjs';
-import {EXPLANATION_VERSION,EXPLANATION_INSTRUCTIONS,EXPLANATION_SCHEMA,EXPLANATION_REVIEW_INSTRUCTIONS,validateExplanation} from './python-explanation.mjs';
+import {saveSharedExplanation,EXPLANATION_VERSION,EXPLANATION_INSTRUCTIONS,EXPLANATION_SCHEMA,EXPLANATION_REVIEW_INSTRUCTIONS,validateExplanation} from './python-explanation.mjs';
 const hash=value=>createHash('sha256').update(canonical(value)).digest('hex');
 const projectKey=id=>'analysis-project:'+id,runKey=(id,run)=>'python-run:'+id+':'+run;
 const active=job=>['queued','running'].includes(job?.status);
@@ -105,12 +105,26 @@ export class PythonAnalysis{
  }
  async explain(user,id,input,notebook=false){
   const selectedModel=notebook&&this.checkModel?await this.checkModel(user,id):null;
-  const getContext=async()=>{const base=await this.explanationContext(user,id,input);return notebook?{...base,version:NOTEBOOK_VERSION,...(selectedModel?{model:{id:selectedModel.id,settings:selectedModel.authoringSettings??{}}}:{}),cells:(await this.flow(user,id,{source:input.source})).cells}:base};
+  const getContext=async()=>{const base=await this.explanationContext(user,id,input);return notebook?{...base,version:NOTEBOOK_VERSION,cells:(await this.flow(user,id,{source:input.source})).cells}:base};
+  return this.explainContext(user,id,getContext,notebook,selectedModel);
+ }
+ async explainContext(user,id,getContext,notebook,selectedModel,privateCache){
   const context=await getContext(),contextHash=hash(context),key=(notebook?'python-notebook:':'python-explanation:')+id+':'+contextHash;
-  const cached=await this.store.recordRead('operation',user,key);if(cached)return cached;
-  const pendingKey=user+':'+id+':'+contextHash;
-  if(this.explaining.has(pendingKey))return this.explaining.get(pendingKey).work;
-  if([...this.explaining.keys()].filter(key=>key.startsWith(user+':')).length>=2||this.explaining.size>=4)throw new Fault(429,'An explanation is already being generated. Try again shortly.');
+  const cached=privateCache?await privateCache.read(contextHash):await this.store.recordRead('operation','',key);
+  if(cached)return cached;
+  if(!privateCache){
+   const oldContext=notebook&&selectedModel?{...context,model:{id:selectedModel.id,settings:selectedModel.authoringSettings??{}}}:context;
+   const legacyKey=(notebook?'python-notebook:':'python-explanation:')+id+':'+hash(oldContext);
+   const previous=await this.store.recordRead('operation',user,legacyKey);
+   if(previous?.contextHash===hash(oldContext))return saveSharedExplanation(this.store,id,user,key,{...previous,contextHash});
+  }
+  const pendingKey=JSON.stringify([privateCache?.scope??'shared',key]);
+  if(this.explaining.has(pendingKey)){
+   const result=await this.explaining.get(pendingKey).work;
+   if(hash(await getContext())!==contextHash)throw new Fault(409,'Explanation inputs changed.');
+   return result;
+  }
+  if([...this.explaining.values()].filter(job=>job.user===user).length>=2||this.explaining.size>=4)throw new Fault(429,'An explanation is already being generated. Try again shortly.');
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),notebook?90000:45000);timer.unref();
   const work=Promise.resolve().then(async()=>{
    try{
@@ -130,11 +144,11 @@ export class PythonAnalysis{
     explanation=validate(result.output);
     if(hash(await getContext())!==contextHash)throw new Fault(409,'Input definitions changed. Generate the explanation again.');
     const receipt={...explanation,contextHash,version:notebook?NOTEBOOK_VERSION:EXPLANATION_VERSION,generatedAt:new Date().toISOString(),model:result.model,attempts:2,modelCalls:2,generationModel:first.model,reviewModel:result.model};
-    await this.store.recordWrite('operation',user,key,receipt);return receipt;
+    return await (privateCache?privateCache.save(receipt):saveSharedExplanation(this.store,id,user,key,receipt));
    }catch(error){if(error.status)throw error;throw new Fault(controller.signal.aborted?504:502,controller.signal.aborted?'Explanation generation timed out. Try again.':'Could not generate the explanation. Try again.');}
    finally{clearTimeout(timer);this.explaining.delete(pendingKey)}
   });
-  this.explaining.set(pendingKey,{controller,work});return work;
+  this.explaining.set(pendingKey,{user,controller,work});return work;
  }
  async flow(user,id,{source}){
   await this.store.authorize(user,id,'source');

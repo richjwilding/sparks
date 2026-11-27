@@ -1,3 +1,4 @@
+import {saveSharedExplanation} from './python-explanation.mjs';
 import {preparationLabels} from './preparation-labels.mjs';
 import {createHash} from 'node:crypto';
 import {Fault} from './data.mjs';
@@ -23,19 +24,24 @@ export class PreparationReview{
   await this.store.authorize(user,id,'source');
   if(await this.store.head(id)!==revision)throw new Fault(409,'The calculation changed. Reopen the inspector.');
   for(const job of this.pending.values()){
-   if(job.user===user&&job.id===id&&job.preparation===preparation&&job.revision===revision)return job.progress;
+   if(job.id===id&&job.preparation===preparation&&job.revision===revision)return job.progress;
   }
   return {stage:'waiting'};
  }
  async explain(user,id,preparation){
   const project=await this.inspect(user,id),definition=project.definitions.find(d=>d.id===preparation);if(!definition)throw new Fault(404,'Preparation is not available in this revision');
-  const model=await this.resolveModel?.(user,id),context={version:5,definition,source:project.modules[definition.file],model:model?{id:model.id,settings:model.authoringSettings??{}}:null},hash=createHash('sha256').update(JSON.stringify(context)).digest('hex'),key='preparation-explanation:'+id+':'+hash;
+  const context={version:5,definition,source:project.modules[definition.file]},hash=createHash('sha256').update(JSON.stringify(context)).digest('hex'),key='preparation-explanation:'+id+':'+hash;
   const current=async()=>{const next=await this.inspect(user,id);if(next.revision!==project.revision)throw new Fault(409,'The source changed. Reopen the data reviewer.')};
-  const cached=await this.store.recordRead('operation',user,key);if(cached){await current();return cached}
-  const pending=JSON.stringify([user,key,project.revision]);if(this.pending.has(pending))return this.pending.get(pending).work;
+  const cached=await this.store.recordRead('operation','',key);if(cached){await current();return cached}
+  const pending=JSON.stringify([key,project.revision]);if(this.pending.has(pending)){const result=await this.pending.get(pending).work;await current();return result}
   if(this.pending.size>=4)throw new Fault(429,'Explanation capacity reached. Try again shortly.');
   const job={user,id,preparation,revision:project.revision,progress:{stage:'drafting'}};
   const work=(async()=>{
+    const model=await this.resolveModel?.(user,id);
+    const legacyContext={...context,model:model?{id:model.id,settings:model.authoringSettings??{}}:null};
+    const legacyKey='preparation-explanation:'+id+':'+createHash('sha256').update(JSON.stringify(legacyContext)).digest('hex');
+    const previous=await this.store.recordRead('operation',user,legacyKey);
+    if(previous){await current();return saveSharedExplanation(this.store,id,user,key,validatePreparationExplanation(previous,definition))}
     const request={...(model?{model,maxOutputTokens:8192}:{}),outputSchema:schema};
     async function generate(modelCall,stage,prompt,input){
      const signal=AbortSignal.timeout(90000);
@@ -59,7 +65,7 @@ export class PreparationReview{
     const first=await generate(this.model,'drafting',instructions,context);
     job.progress={stage:'review',draft:first};
     const explanation=await generate(this.model,'review','Independently review the candidate against the complete source. Correct unsupported or missing rules. Never claim tests passed. '+instructions,{...context,candidate:first});
-    await current();await this.store.recordWrite('operation',user,key,explanation);return explanation;
+    await current();return saveSharedExplanation(this.store,id,user,key,explanation);
    })();job.work=work;this.pending.set(pending,job);try{return await work}finally{this.pending.delete(pending)}
  }
 }

@@ -364,3 +364,32 @@ test('promotion saves the private calculation as a versioned draft recipe and pr
  assert.deepEqual(project.recipes[0].inputs,x.config().inputs);
  assert.equal(x.calls(),0);
 });
+
+test('concurrent authorized readers get one stored explanation for the same Python context',async t=>{
+ let calls=0;
+ const x=await setup(t,{explainer:async()=>{calls++;return {output:explanationOutput()}}});
+ const context=await x.analyses.explanationContext('full',x.id,explanationRequest(x));
+ const explain=user=>x.analyses.explainContext(user,x.id,async()=>context,false);
+ const [first,second]=await Promise.all([explain('reader-one'),explain('reader-two')]);
+ assert.deepEqual(first,second);
+ assert.deepEqual(await explain('reader-three'),first);
+ assert.equal(calls,2);
+});
+
+test('chat explanation uses the persisted script and stays scoped to the reply and its owner',async t=>{
+ const requests=[];
+ const x=await setup(t,{explainer:async req=>{requests.push(req);return {output:explanationOutput()}}});
+ const {PublishedChat}=await import('../src/server/published-chat.mjs');
+ const service=new PublishedChat({publications:x.publications,draft:true});service.python=x.analyses;
+ const user='full',chatId='original',jobId=randomUUID(),replyId=jobId+':assistant';
+ const recipe=x.config();
+ await x.store.message(user,service.bucket(x.id,chatId),{id:replyId,manifest:{samples:[]},calculation:{recipe,rows:[{value:'SECRET_OBSERVATION'}]}});
+ await x.store.recordWrite('viewer-turn',user,jobId,{id:jobId,user,artefact:x.id,status:'completed',draft:true,chatId});
+ const result=await service.explainCalculation(user,x.id,chatId,replyId);
+ assert.deepEqual(await service.explainCalculation(user,x.id,chatId,replyId),result);
+ assert.equal(requests.length,2);
+ assert.equal(requests[0].input.sourceLines.map(line=>line.code).join('\n'),recipe.source);
+ assert.ok(!JSON.stringify(requests).includes('SECRET_OBSERVATION'));
+ assert.deepEqual((await x.store.recordRead('viewer-turn',user,jobId)).explanation,result);
+ await assert.rejects(service.explainCalculation('restricted',x.id,chatId,replyId));
+});

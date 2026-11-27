@@ -1258,6 +1258,7 @@ const server=http.createServer((req,res)=>fileImports.withScope(()=>identityRequ
     const interact=async()=>{
      await service.allowed(user,a);
      const thread=await getChat(store,user,a,body.chatId,published);if(thread.type==='edit')await store.authorize(user,a,'edit');
+     if(req.method==='POST'&&body.action==='explain')return json(res,200,await service.explainCalculation(user,a,thread.id,body.replyId));
      if(req.method==='GET'&&body.inspectEvidence){
       const records=await service.connectedRecords(user,a,thread.id,body.inspectEvidence);
       return json(res,200,connectedEvidenceInspection(records,body,[user,a,thread.id,body.inspectEvidence]));

@@ -33,7 +33,7 @@ Data modules cannot import arbitrary code, React or UI packages, perform source 
 
 Arithmetic is presented as short formula lines with business labels and explicit units/scaling; prose explains matching, blanks and other choices. The same convention applies to Python walkthroughs and editor explanations.
 
-An optional two-pass model explanation describes the actual complete module and its helpers in plain English. No runtime observations are sent for explanation. Reviewed explanations are permission checked, cached by exact code/definition/model settings and rejected if the source changes during generation. Source access is required for this inspector. Python keeps its existing input/output inspector and independent acceptance workflow.
+An optional two-pass model explanation describes the actual complete module and its helpers in plain English. No runtime observations are sent for explanation. Reviewed explanations are permission checked, shared across authorized readers of the Spark and cached by exact code, definition and explanation policy and rejected if the source changes during generation. Source access is required for this inspector. Python keeps its existing input/output inspector and independent acceptance workflow.
 
 Limits: 12 data modules, 100 KB per module/200 KB total, 12 named inputs and 16 steps per preparation. Runtime samples are bounded and large captures are not retained. JavaScript runs in the existing sandboxed browser; use managed Python for costly analysis, reusable saved outputs and independent acceptance examples.
 
