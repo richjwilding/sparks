@@ -1299,10 +1299,12 @@ const server=http.createServer((req,res)=>fileImports.withScope(()=>identityRequ
       return json(res,200,connectedEvidenceInspection(records,body,[user,a,thread.id,body.inspectEvidence]));
      }
      if(req.method==='GET'&&!body.id){
+      if(body.historyOnly==='1'&&thread.type==='edit'&&!(await store.messages(user,service.bucket(a,thread.id))).length)return json(res,200,{chat:[],before:null});
       const jobs=(await store.viewerRequests(user)).filter(j=>j.artefact===a&&!!j.draft===!published&&(j.chatId??'original')===thread.id).sort((x,y)=>y.createdMs-x.createdMs);
       return json(res,200,{...await service.historyPage(user,a,{chatId:thread.id,before:body.before}),modelChoices:(await modelSettings.choices('chat')).map(m=>({id:m.selectionId,name:m.name,provider:m.provider})),canSaveAnalysis:await publications.canSaveAnalysis(user,a,thread.type),request:jobs[0]?service.public(jobs[0]):null});
      }
      if(body.id){const job=await store.recordRead('viewer-turn',user,body.id);if((job?.chatId??'original')!==thread.id)throw new Fault(404,'Reply unavailable')}
+     if(req.method==='POST'&&thread.type==='edit'&&body.action!=='stop')throw new Fault(409,'Open an Ask chat to ask a question');
      return json(res,200,req.method==='GET'?await service.get(user,a,body.id):body.action==='stop'?await service.stop(user,a,body.id):await service.start(user,a,{text:body.text,requestId:body.requestId,chatId:thread.id,modelRef:body.modelRef,requireCalculation:body.requireCalculation}));
     };
     return published?await publications.run(user,a,null,interact):await interact();

@@ -7,7 +7,7 @@ import {MarkdownMessage} from './chat';
 
 type Chat={id:string;title:string;type:'edit'|'discuss'};
 type Api=(path:string,body?:any)=>Promise<any>;
-export function ChatPicker({threads,current,artefact,published=false,canEdit=false,editOnly=false,toolbar=false,questions=false,onQuestions,onSelect,api}:{threads:Chat[];current:string;artefact:string;published?:boolean;canEdit?:boolean;editOnly?:boolean;toolbar?:boolean;questions?:boolean;onQuestions?:(value:boolean)=>void;onSelect:(id:string,deletedCurrent?:boolean)=>void;api:Api}){
+export function ChatPicker({threads,current,artefact,published=false,canEdit=false,editOnly=false,toolbar=false,onSelect,api}:{threads:Chat[];current:string;artefact:string;published?:boolean;canEdit?:boolean;editOnly?:boolean;toolbar?:boolean;onSelect:(id:string,deletedCurrent?:boolean)=>void;api:Api}){
  const [creating,setCreating]=useState(false),[type,setType]=useState<Chat['type']>('discuss'),[title,setTitle]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const [trash,setTrash]=useState<(Chat&{deletedAt:string})[]|null>(null);
  const trashDialog=useRef<HTMLDialogElement>(null);
@@ -52,10 +52,6 @@ export function ChatPicker({threads,current,artefact,published=false,canEdit=fal
    {!editOnly&&<>{currentThread&&current!=='original'&&<Menu.Item disabled={busy} onSelect={()=>void changeChat(currentThread,'trash')}><Trash2 size={15}/>Move current chat to trash</Menu.Item>}
    <Menu.Item disabled={busy} onSelect={()=>void openTrash()}><Trash2 size={15}/>Chat trash</Menu.Item></>}
   </Menu.Content></Menu.Portal></Menu.Root>
- {onQuestions&&<div className="chat-intent" role="group" aria-label="Chat mode">
-  <button aria-pressed={!questions} onClick={()=>onQuestions(false)}>Edit Spark</button>
-  <button aria-pressed={questions} onClick={()=>onQuestions(true)}>Ask a question</button>
- </div>}
  {error&&!creating&&trash===null&&<small role="alert">{error}</small>}
  {trash!==null&&createPortal(<dialog ref={trashDialog} aria-label="Chat trash" className="new-chat-dialog" onCancel={()=>setTrash(null)}>
   <header><h2>Chat trash</h2><button aria-label="Close chat trash" onClick={()=>setTrash(null)}><X size={16}/></button></header>
@@ -151,9 +147,9 @@ function ReplySources({reply,artefact,chat,published,onReviewDataset}:ReplySourc
    evidence={inspecting==='connected'?{chatId:chat,replyId:reply.id}:undefined} onClose={()=>setInspecting(null)}/>}
  </div>
 }
-export function Discussion({artefact,chat,published=false,api,onReviewDataset,stepReference,clearReference,initialDraft='',onDraft}:{artefact:string;chat:string;published?:boolean;api:Api;initialDraft?:string;onDraft?:(text:string)=>void;stepReference?:string;clearReference?:()=>void;onReviewDataset?:(name:string)=>void}){
+export function Discussion({artefact,chat,published=false,api,onReviewDataset,stepReference,clearReference,initialDraft='',onDraft,historyOnly=false}:{artefact:string;chat:string;published?:boolean;api:Api;historyOnly?:boolean;initialDraft?:string;onDraft?:(text:string)=>void;stepReference?:string;clearReference?:()=>void;onReviewDataset?:(name:string)=>void}){
  const [messages,setMessages]=useState<any[]>([]),[job,setJob]=useState<any>(null),[text,setText]=useState(initialDraft),[error,setError]=useState(''),[busy,setBusy]=useState(false);
- const path=published?'/api/published/chat':'/api/discussion',params='?artefact='+encodeURIComponent(artefact)+'&chatId='+encodeURIComponent(chat);
+ const path=published?'/api/published/chat':'/api/discussion',params='?artefact='+encodeURIComponent(artefact)+'&chatId='+encodeURIComponent(chat)+(historyOnly?'&historyOnly=1':'');
  const [canSave,setCanSave]=useState(false),[saving,setSaving]=useState(false),[saved,setSaved]=useState<string[]>([]);
  const [saveError,setSaveError]=useState({id:'',message:''});
  const [settingsVersion,setSettingsVersion]=useState(0);
@@ -180,10 +176,15 @@ export function Discussion({artefact,chat,published=false,api,onReviewDataset,st
   try{await api('/api/chats/save-analysis',{artefact,chatId:chat,messageId,published});setSaved(ids=>[...ids,messageId])}
   catch(e){setSaveError({id:messageId,message:String(e)})}finally{setSaving(false)}
  }
- return <div className="spark-discussion"><p>Ask about the Spark or add context for this conversation. Only you can see these messages.</p>
- <div className="published-messages">{before&&<button type="button" disabled={busy||active} onClick={async()=>{setBusy(true);try{const d=await api(path+params+'&before='+encodeURIComponent(before));setMessages(m=>[...d.chat,...m]);setBefore(d.before)}catch(e){setError(String(e))}finally{setBusy(false)}}}>Earlier messages</button>}{messages.map(m=><React.Fragment key={m.id}><article className={'message '+m.role}><small>{m.role==='user'?'YOU':'SPARKS'}</small><MarkdownMessage text={m.text}/>{m.calculation&&<CalculationResult api={api} sourceProps={{reply:m,artefact,chat,published,onReviewDataset}} error={saveError.id===m.id?saveError.message:''} calculation={m.calculation} canSave={canSave} busy={saving} saved={saved.includes(m.id)} onSave={()=>void save(m.id)}/>}{!m.calculation&&m.coverage&&<ReplySources reply={m} artefact={artefact} chat={chat} published={published} onReviewDataset={onReviewDataset}/>}</article>
+ const transcript=<div className="published-messages">{before&&<button type="button" disabled={busy||active} onClick={async()=>{setBusy(true);try{const d=await api(path+params+'&before='+encodeURIComponent(before));setMessages(m=>[...d.chat,...m]);setBefore(d.before)}catch(e){setError(String(e))}finally{setBusy(false)}}}>Earlier messages</button>}{messages.map(m=><React.Fragment key={m.id}><article className={'message '+m.role}><small>{m.role==='user'?'YOU':'SPARKS'}</small><MarkdownMessage text={m.text}/>{m.calculation&&<CalculationResult api={api} sourceProps={{reply:m,artefact,chat,published,onReviewDataset}} error={saveError.id===m.id?saveError.message:''} calculation={m.calculation} canSave={canSave} busy={saving} saved={saved.includes(m.id)} onSave={()=>void save(m.id)}/>}{!m.calculation&&m.coverage&&<ReplySources reply={m} artefact={artefact} chat={chat} published={published} onReviewDataset={onReviewDataset}/>}</article>
   {active&&m.id===job.id+':user'&&<article className="message assistant"><small>SPARKS</small><p role="status">Thinking…</p></article>}
- </React.Fragment>)}</div>
+ </React.Fragment>)}</div>;
+ if(historyOnly){
+  if(!messages.length&&!error)return null;
+  return <details className="edit-chat-analysis"><summary>Earlier questions and calculations</summary>{error&&<p role="alert">{error}</p>}{transcript}</details>;
+ }
+ return <div className="spark-discussion"><p>Ask about the Spark or add context for this conversation. Only you can see these messages.</p>
+ {transcript}
  {(error||job?.error)&&<p role="alert">{error||job.error}</p>}<div className="composer-area discussion-composer"><form className="composer-editor" onSubmit={send}>
   <textarea aria-label="Private question" placeholder="Ask about this Spark…" maxLength={4000} value={text} onChange={e=>{setText(e.target.value);onDraft?.(e.target.value)}}
    onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();e.currentTarget.form?.requestSubmit()}}}/>

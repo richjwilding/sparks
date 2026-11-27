@@ -742,6 +742,7 @@
 .conversation-trigger span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .conversation-menu>div:first-child{padding:5px 8px;color:var(--studio-muted);font-size:12px}
 .conversation-options{max-height:32vh;overflow:auto}.conversation-options [role=menuitem]>span{flex:1;overflow-wrap:anywhere}.conversation-options svg{flex-shrink:0}
-.spark-chat-picker .conversation-trigger{max-width:55%;min-width:0}.chat-intent{margin-left:auto;display:flex;gap:2px}
-.chat-intent button{border:0;border-radius:6px;background:transparent;color:var(--studio-muted);padding:4px 7px;font-size:12px}
-.chat-intent button[aria-pressed=true]{background:var(--studio-surface);color:var(--studio-ink)}
+.spark-chat-picker .conversation-trigger{max-width:55%;min-width:0}
+.compact-chat-mark{width:44px;border-radius:18px;display:flex;align-items:center;justify-content:center;gap:1px}
+.compact-chat-mark svg:last-child{width:11px}
+.floating-chat:not(.chat-raised) .composer-area{padding-left:57px}
