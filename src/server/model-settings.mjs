@@ -73,6 +73,10 @@ function descriptor(route){
   input:route.vision===true?['text','image']:['text'],reasoning:route.reasoning===true,contextWindow:route.contextWindow??32768,maxTokens:route.maxTokens??Math.min(8192,Math.floor((route.contextWindow??32768)/2)),
   cost:{input:0,output:0,cacheRead:0,cacheWrite:0}};
 }
+function checkOpenAIKey(provider,key,source){
+ if(provider==='openai'&&(!key.startsWith('sk-')||key.length<32||key.startsWith('sk-or-')||/[•*…]|\.\.\./.test(key)))
+  throw new Fault(400,'The '+source+' does not look like a complete OpenAI API secret. Enter the full secret beginning with sk- in the OpenAI API key field.');
+}
 export class ModelSettings{
  constructor({store,vault,admin,hostCredentialSource=async()=>null,hostProviderKey=async()=>null}){Object.assign(this,{store,vault,admin,hostCredentialSource,hostProviderKey})}
  async hostSources(){
@@ -94,6 +98,7 @@ export class ModelSettings{
   const source=host?'server credential':apiKey?'key entered in this form':saved?'key saved in Sparks':'server credential';
   const key=(!host&&apiKey)||saved||(provider!=='openrouter'&&await this.hostCredentialSource(provider)?await this.hostProviderKey(provider):null);
   if(!key&&provider!=='openrouter')throw new Fault(400,'Enter the provider API key first');
+  if(key)checkOpenAIKey(provider,key,source);
   const urls={anthropic:endpoints.anthropic+'/v1/models?limit=1000',fireworks:'https://api.fireworks.ai/v1/accounts/fireworks/models?pageSize=200'};
   const headers=provider==='anthropic'?{'x-api-key':key,'anthropic-version':'2023-06-01'}:key?{Authorization:'Bearer '+key}:{};
   const url=new URL(urls[provider]??endpoints[provider]+'/models'),rows=[],seen=new Set();
@@ -138,6 +143,7 @@ export class ModelSettings{
    const policy=validatePolicy(input.policy),routes={},keys=input.keys??{},keyProviders=new Set(old?.keyProviders??[]);
    for(const [provider,key] of Object.entries(keys)){
     if(!validProvider(provider)||typeof key!=='string'||!key.length||key.length>4000||/\s/.test(key))throw new Fault(400,'Invalid provider API key');
+    checkOpenAIKey(provider,key,'replacement OpenAI key');
     keyProviders.add(provider);
    }
    const useHost={...old?.useHost};

@@ -15,6 +15,8 @@ test('task routes and encrypted credentials survive restart, enforce policy and 
  const service=reopen(),routes={build:{provider:'anthropic',id:'build'},chat:{provider:'openai',id:'chat'},explanation:{provider:'fireworks',id:'accounts/fireworks/models/narrator',vendor:'example'},extraction:{provider:'openrouter',id:'example/vision',vision:true},analysis:{provider:'openai',id:'analyse'}};
  for(const model of Object.values(routes))model.reasoning=true;
  const keys=Object.fromEntries(Object.values(routes).map(r=>[r.provider,'private-fixture-'+r.provider]));
+ keys.openai='sk-'+ 'a'.repeat(40);
+ const rotated='sk-proj-'+ 'b'.repeat(40);
  const input={routes,keys,expectedVersion:0};
  await assert.rejects(service.save('reader',input),/Forbidden/);
  for(const policy of [{denyModels:['CHAT']},{allowModels:['build']},{denyVendors:['Example']},{allowVendors:['anthropic']}]){
@@ -59,9 +61,9 @@ test('task routes and encrypted credentials survive restart, enforce policy and 
  });
  assert.equal(items[0].contextWindow,32768);
  const previous=await selectedModel('chat');
- await restarted.save('admin',{routes:{...routes,chat:{provider:'openai',id:'replacement',reasoning:true}},keys:{openai:'rotated'},expectedVersion:1});
+ await restarted.save('admin',{routes:{...routes,chat:{provider:'openai',id:'replacement',reasoning:true}},keys:{openai:rotated},expectedVersion:1});
  await assert.rejects(authorizeModel(previous),/no longer configured/);
- assert.equal(await providerKey('openai'),'rotated');
+ assert.equal(await providerKey('openai'),rotated);
  assert.equal(await providerKey('anthropic'),keys.anthropic);
  const view=await restarted.view('admin'),assignments={...view.assignments,build:['anthropic:build','openai:replacement'],chat:['openai:replacement','anthropic:build']};
  await restarted.save('admin',{expectedVersion:view.version,models:view.models,assignments});
@@ -134,20 +136,23 @@ test('reasoning capability is required for restricted assignments, including inh
 test('catalog tests a selected credential without changing the active key and redacts upstream errors',async t=>{
  const dir=mkdtempSync(join(tmpdir(),'spark-key-source-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
  const store=new Store(dir),vault=new OAuthBroker({store,key:'cd'.repeat(32)});
- const service=new ModelSettings({store,vault,admin:{require:async()=>{}},hostCredentialSource:async p=>p==='openai'?'environment':null,hostProviderKey:async()=>'server-fixture'});
- await service.save('admin',{expectedVersion:0,models:[],keys:{openai:'saved-fixture'}});
+ const saved='sk-'+ 's'.repeat(40),host='sk-'+ 'h'.repeat(40);
+ const service=new ModelSettings({store,vault,admin:{require:async()=>{}},hostCredentialSource:async p=>p==='openai'?'environment':null,hostProviderKey:async()=>host});
+ await service.save('admin',{expectedVersion:0,models:[],keys:{openai:saved}});
+ await assert.rejects(service.save('admin',{expectedVersion:1,models:[],keys:{openai:'incomplete'}}),/complete OpenAI API secret/);
+ assert.equal((await service.state()).version,1);
  const fetcher=async(url,options)=>{
   assert.equal(url,'https://api.openai.com/v1/models');
-  if(options.headers.Authorization==='Bearer server-fixture')return Response.json({data:[]});
-  assert.equal(options.headers.Authorization,'Bearer saved-fixture');
+  if(options.headers.Authorization==='Bearer '+host)return Response.json({data:[]});
+  assert.equal(options.headers.Authorization,'Bearer '+saved);
   return Response.json({error:{code:'invalid_api_key',message:'sensitive-upstream-message'}},{status:401});
  };
  await assert.rejects(service.catalog('admin',{provider:'openai'},fetcher),e=>e.message.includes('key saved in Sparks')&&e.message.includes('Invalid API key')&&!e.message.includes('sensitive'));
  assert.deepEqual(await service.catalog('admin',{provider:'openai',useHost:true},fetcher),[]);
- assert.equal(await service.key('openai'),'saved-fixture');
+ assert.equal(await service.key('openai'),saved);
  await service.save('admin',{expectedVersion:1,models:[],useHost:{openai:true}});
  assert.equal(await service.key('openai'),null);
  assert.deepEqual(await service.catalog('admin',{provider:'openai'},fetcher),[]);
  await service.save('admin',{expectedVersion:2,models:[],useHost:{openai:false}});
- assert.equal(await service.key('openai'),'saved-fixture');
+ assert.equal(await service.key('openai'),saved);
 });
