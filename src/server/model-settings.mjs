@@ -1,3 +1,4 @@
+import {permits} from '../shared/model-policy.mjs';
 import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -40,10 +41,7 @@ function validatePolicy(policy){
  return result;
 }
 export function checkPolicy(policy,model){
- const id=model.id.toLowerCase(),provider=model.provider,vendors=[provider,model.vendor??(provider==='openrouter'?id.split('/')[0]:provider)];
- if(policy.denyModels.includes(id)||vendors.some(v=>policy.denyVendors.includes(v))||
-    (policy.allowModels.length&&!policy.allowModels.includes(id))||
-    (policy.allowVendors.length&&!vendors.some(v=>policy.allowVendors.includes(v))))
+ if(!permits(policy,model))
   throw new Fault(403,'Model or vendor is blocked by the server model policy');
 }
 function descriptor(route){
@@ -57,14 +55,17 @@ function descriptor(route){
   cost:{input:0,output:0,cacheRead:0,cacheWrite:0}};
 }
 export class ModelSettings{
- constructor({store,vault,admin}){Object.assign(this,{store,vault,admin})}
+ constructor({store,vault,admin,hostCredentialSource=async()=>null,hostProviderKey=async()=>null}){Object.assign(this,{store,vault,admin,hostCredentialSource,hostProviderKey})}
+ async sources(state){
+  return Object.fromEntries(await Promise.all(Object.keys(endpoints).map(async p=>[p,state.keyProviders.includes(p)?'saved':await this.hostCredentialSource(p)])));
+ }
  state(c){return this.store.recordRead('operation','',record,c)}
- async view(user){await this.admin.require(user);const state=await this.state()??{version:0,routes:{},policy:validatePolicy({}),keyProviders:[]};return {...state,models:inventory(state),assignments:assignments(state)}}
+ async view(user){await this.admin.require(user);const state=await this.state()??{version:0,routes:{},policy:validatePolicy({}),keyProviders:[]};return {...state,credentialSources:await this.sources(state),models:inventory(state),assignments:assignments(state)}}
  async catalog(user,{provider,apiKey},fetcher=fetch){
   await this.admin.require(user);
   if(!validProvider(provider))throw new Fault(400,'Choose a supported provider');
   if(apiKey!==undefined&&(typeof apiKey!=='string'||apiKey.length>4000||/\s/.test(apiKey)))throw new Fault(400,'Invalid API key');
-  const key=apiKey||await this.key(provider);
+  const key=apiKey||await this.key(provider)||(provider!=='openrouter'&&await this.hostCredentialSource(provider)?await this.hostProviderKey(provider):null);
   if(!key&&provider!=='openrouter')throw new Fault(400,'Enter the provider API key first');
   const urls={anthropic:endpoints.anthropic+'/v1/models?limit=1000',fireworks:'https://api.fireworks.ai/v1/accounts/fireworks/models?pageSize=200'};
   const headers=provider==='anthropic'?{'x-api-key':key,'anthropic-version':'2023-06-01'}:key?{Authorization:'Bearer '+key}:{};
@@ -92,6 +93,8 @@ export class ModelSettings{
   }).filter(row=>validId(row.id)).sort((a,b)=>a.id.localeCompare(b.id));
  }
  async save(user,input){
+  await this.admin.require(user);
+  const hostSources=await this.sources({keyProviders:[]});
   return this.store.recordTransaction('platform-admin','platform-admin',async c=>{
    await this.admin.require(user,c);
    const old=await this.state(c);
@@ -110,24 +113,24 @@ export class ModelSettings{
     if(!Number.isSafeInteger(model.contextWindow)||model.contextWindow<2048||model.contextWindow>4000000||
        !Number.isSafeInteger(model.maxTokens)||model.maxTokens<128||model.maxTokens>model.contextWindow)throw new Fault(400,'Invalid token limits for '+model.id);
     checkPolicy(policy,model);
-    if(!keyProviders.has(model.provider))throw new Fault(400,'Enter an API key for '+model.provider);
+    if(!keyProviders.has(model.provider)&&!hostSources[model.provider])throw new Fault(400,'Enter an API key for '+model.provider);
     available.set(modelRef(model),{provider:model.provider,id:model.id,vendor:model.vendor,...(raw.vision!==undefined?{vision:!!raw.vision}:{}),...(raw.contextWindow?{contextWindow:raw.contextWindow}:{}),...(raw.maxTokens?{maxTokens:raw.maxTokens}:{}),...(typeof raw.tools==='boolean'?{tools:raw.tools}:{})});
    }
    const selected=modern?input.assignments:assignments({routes:input.routes});
-   const active=Object.values(selected??{}).some(v=>v?.length)||Object.keys(old?.routes??{}).length>0;
+   const active=!!(old?.managed||Object.keys(old?.routes??{}).length||Object.values(selected??{}).some(v=>v?.length));
    const choices={};
    for(const task of classes){
     const refs=selected?.[task]??[];
-    if(!Array.isArray(refs)||(active&&!refs.length)||new Set(refs).size!==refs.length||
+    if(!Array.isArray(refs)||new Set(refs).size!==refs.length||
        (!['chat','build'].includes(task)&&refs.length>1)||refs.some(ref=>!available.has(ref)))throw new Fault(400,'Choose available models for '+task);
     if(task==='build'&&refs.some(ref=>available.get(ref).tools===false))throw new Fault(400,'Build models must support tools');
     choices[task]=refs;
     if(refs.length)routes[task]=available.get(refs[0]);
    }
    for(const [provider,key] of Object.entries(keys))await this.vault.put('','llm:'+provider,{key},c);
-   const state={version:(old?.version??0)+1,routes,policy,models:[...available.values()],assignments:choices,keyProviders:[...keyProviders]};
+   const state={version:(old?.version??0)+1,managed:active,routes,policy,models:[...available.values()],assignments:choices,keyProviders:[...keyProviders]};
    await this.store.recordWrite('operation','',record,state,c);
-   return state;
+   return {...state,credentialSources:{...hostSources,...Object.fromEntries([...keyProviders].map(p=>[p,'saved']))}};
   });
  }
  async choices(task){
@@ -135,16 +138,20 @@ export class ModelSettings{
   const available=new Map(inventory(state).map(m=>[modelRef(m),m]));
   return (assignments(state)[task]??[]).map(ref=>({...descriptor(available.get(ref)),selectionId:ref}));
  }
+ async buildChoices(){const state=await this.state();return state?.managed||Object.keys(state?.routes??{}).length?this.choices('build'):null}
  async model(task,ref){
   const choices=await this.choices(task);
-  if(!ref)return choices[0]??null;
+  if(!ref){
+   if(!choices.length&&(await this.state())?.managed)throw new Fault(409,'No permitted model is assigned to '+task);
+   return choices[0]??null;
+  }
   const model=choices.find(m=>m.selectionId===ref);
   if(!model)throw new Fault(400,'This model is unavailable for '+task);
   return model;
  }
  async authorize(model,task){
   const state=await this.state();if(!state)return;
-  if(!Object.keys(state.routes).length){checkPolicy(state.policy,model);return}
+  if(!state.managed&&!Object.keys(state.routes).length){checkPolicy(state.policy,model);return}
   const refs=assignments(state),ref=modelRef(model);
   if(!(task?refs[task]:Object.values(refs).flat())?.includes(ref))throw new Fault(403,'This model is no longer configured on the server for this task');
   checkPolicy(state.policy,descriptor(inventory(state).find(m=>modelRef(m)===ref)));

@@ -76,3 +76,19 @@ test('task routes and encrypted credentials survive restart, enforce policy and 
  await assert.rejects(restarted.save('admin',{expectedVersion:view.version+1,models:view.models,assignments:{...assignments,chat:['openai:unknown']}}),/Choose available/);
  await assert.rejects(authorizeModel({...previous,baseUrl:'https://example.org'}),/Unsupported/);
 });
+
+test('host credentials count as configured and blocking the last managed model keeps tasks disabled after restart',async t=>{
+ const dir=mkdtempSync(join(tmpdir(),'spark-host-policy-'));
+ t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ const reopen=()=>new ModelSettings({store:new Store(dir),admin:{require:async()=>{}},vault:{read:async()=>null},hostCredentialSource:async p=>p==='openrouter'?'pi':null});
+ const service=reopen(),model={provider:'openrouter',id:'example/one'},choice='openrouter:example/one';
+ assert.equal((await service.view('admin')).credentialSources.openrouter,'pi');
+ const saved=await service.save('admin',{expectedVersion:0,models:[model],assignments:{chat:[choice]}});
+ assert.deepEqual(saved.keyProviders,[]);
+ assert.equal((await service.model('chat')).id,model.id);
+ await service.save('admin',{expectedVersion:1,models:[],assignments:{},policy:{denyVendors:['example']}});
+ const fresh=reopen();
+ assert.deepEqual(await fresh.buildChoices(),[]);
+ await assert.rejects(fresh.model('chat'),/No permitted model/);
+ await assert.rejects(fresh.authorize(model,'chat'),/no longer configured/);
+});

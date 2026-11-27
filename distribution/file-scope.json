@@ -328,6 +328,8 @@
     "src/server/workbook-guidance.mjs",
     "src/server/workbooks.mjs",
     "src/shared/admin-events.mjs",
+    "src/shared/model-policy.mjs",
+    "src/shared/model-policy.d.mts",
     "src/shared/data-freshness.d.mts",
     "src/shared/data-freshness.mjs",
     "src/shared/search-types.d.mts",

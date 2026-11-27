@@ -25,7 +25,7 @@ try{
  const context=await browser.newContext(),page=await context.newPage();
  const post=(path,data)=>context.request.post(origin+path,{data,headers:{origin}});
  assert.ok((await post('/api/login',{user:'full'})).ok());
- const ids=['example/alpha','example/beta'];
+ const ids=['example/alpha','example/beta','different/other'];
  await page.route('**/api/admin/models/catalog',route=>route.fulfill({json:ids.map(id=>({id,tools:true,vision:true,contextWindow:64000}))}));
  await page.goto(origin+'/?authentication&artefact='+spark.id);
  await page.getByRole('button',{name:'Models',exact:true}).click();
@@ -47,6 +47,17 @@ try{
  }
  await pane.getByText('Save settings').click();
  await pane.getByText('Settings saved.').waitFor();
+ await pane.getByRole('button',{name:'Providers and models'}).click();
+ await pane.getByText('Model and vendor policy',{exact:true}).click();
+ await pane.getByRole('button',{name:'Block different',exact:true}).click();
+ await pane.getByLabel('Filter models').fill('different');
+ assert.equal(await pane.locator('.model-library input').count(),0);
+ await pane.getByText('Save settings').click();
+ await pane.getByText('Settings saved.').waitFor();
+ const filtered=await (await context.request.get(origin+'/api/admin/models')).json();
+ assert.deepEqual(filtered.policy.denyVendors,['different']);
+ assert.ok(!filtered.models.some(m=>m.id.startsWith('different/')));
+ assert.ok(!Object.values(filtered.assignments).flat().includes('openrouter:different/other'));
  await page.getByLabel('Close administration').click();
  const second='openrouter:example/beta';
  await page.getByLabel('Build model',{exact:true}).selectOption(second);
