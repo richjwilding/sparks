@@ -24,7 +24,7 @@ export async function runChatCalculation({python,gateway,user,artefact,plan,sign
    const encoded=JSON.stringify(page.rows);
    bytes+=Buffer.byteLength(encoded);count+=page.rows.length;
    if(count>10000||bytes>8*1024*1024||page.totalRows>10000)throw new Fault(413,'The calculation exceeds the private analysis input limit.');
-   manifest.samples.push({query,totalRows:page.totalRows,digest:createHash('sha256').update(encoded).digest('hex')});
+   manifest.samples.push({query,returned:page.rows.length,totalRows:page.totalRows,digest:createHash('sha256').update(encoded).digest('hex')});
    rows.push(...page.rows);
    if(page.nextOffset!=null&&page.nextOffset<=offset)throw new Fault(409,'Dataset paging did not advance.');
    offset=page.nextOffset;

@@ -129,8 +129,9 @@ async function discussionContext(user,a,descriptor,text,draft){
   const query={dataset:'uploaded-file',name,limit:100};
   try{
    const page=await gateway.query(user,a,query);
-   samples.push({query,totalRows:page.totalRows,digest:createHash('sha256').update(JSON.stringify(page.rows)).digest('hex')});
-   evidence.push(discussionDataset(name,page));
+   const preview=discussionDataset(name,page);
+   samples.push({query,returned:preview.returned,totalRows:page.totalRows,digest:createHash('sha256').update(JSON.stringify(page.rows)).digest('hex')});
+   evidence.push(preview);
   }catch(error){if(![403,404,409,422,503].includes(error.status))throw error}
  }
  let source;
@@ -1256,12 +1257,13 @@ const server=http.createServer((req,res)=>fileImports.withScope(()=>identityRequ
     const interact=async()=>{
      await service.allowed(user,a);
      const thread=await getChat(store,user,a,body.chatId,published);if(thread.type==='edit')await store.authorize(user,a,'edit');
+     if(req.method==='GET'&&body.evidence)return json(res,200,await service.sourceRecords(user,a,thread.id,body));
      if(req.method==='GET'&&!body.id){
       const jobs=(await store.viewerRequests(user)).filter(j=>j.artefact===a&&!!j.draft===!published&&(j.chatId??'original')===thread.id).sort((x,y)=>y.createdMs-x.createdMs);
       return json(res,200,{...await service.historyPage(user,a,{chatId:thread.id,before:body.before}),canSaveAnalysis:await publications.canSaveAnalysis(user,a,thread.type),request:jobs[0]?service.public(jobs[0]):null});
      }
      if(body.id){const job=await store.recordRead('viewer-turn',user,body.id);if((job?.chatId??'original')!==thread.id)throw new Fault(404,'Reply unavailable')}
-     return json(res,200,req.method==='GET'?await service.get(user,a,body.id):body.action==='stop'?await service.stop(user,a,body.id):await service.start(user,a,{text:body.text,requestId:body.requestId,chatId:thread.id}));
+     return json(res,200,req.method==='GET'?await service.get(user,a,body.id):body.action==='stop'?await service.stop(user,a,body.id):await service.start(user,a,{text:body.text,requestId:body.requestId,chatId:thread.id,requireCalculation:body.requireCalculation}));
     };
     return published?await publications.run(user,a,null,interact):await interact();
    }

@@ -138,3 +138,18 @@ test('chat trash preserves history through restore and purges only the selected 
  assert.equal((await x.store.messages(u,a))[0].text,'OWNER PRIVATE CHAT');
  assert.deepEqual((await chatList(x.store,u,a)).map(c=>c.title),['Original chat','Another']);
 });
+
+test('discussion source inspection pages only the verified rows supplied to a reply',async t=>{
+ const x=await setup(t),id=x.a.id,rows=Array.from({length:30},(_,value)=>({value}));
+ const {createHash}=await import('node:crypto');
+ const sample={query:{dataset:'uploaded-file',name:'metrics',limit:100},totalRows:30,returned:25,digest:createHash('sha256').update(JSON.stringify(rows)).digest('hex')};
+ const service=new PublishedChat({publications:x.p,draft:true,gateway:{query:async()=>({rows,totalRows:30})}});
+ const reply={id:randomUUID(),role:'assistant',text:'Answer',manifest:{samples:[sample]},coverage:{records:25}};
+ await x.store.message('full',service.bucket(id,'example'),reply);
+ const get=(extra={})=>service.sourceRecords('full',id,'example',{evidence:reply.id,name:'metrics',offset:'20',...extra});
+ assert.deepEqual(await get(),{total:25,rows:rows.slice(20,25)});
+ await assert.rejects(get({name:'other'}),{status:404});
+ await assert.rejects(service.sourceRecords('full',id,'other',{evidence:reply.id,name:'metrics'}),{status:404});
+ rows[0].value=999;
+ await assert.rejects(get(),{status:409});
+});
