@@ -26,7 +26,7 @@ function modelFamily(m:Model){
  const names:Record<string,string>={glm:'GLM',gpt:'GPT',deepseek:'DeepSeek'};
  return names[family.toLowerCase()]??family[0].toUpperCase()+family.slice(1);
 }
-function TransferColumn({items,selected,expand,onMove}:{items:Model[];selected?:boolean;expand?:boolean;onMove:(m:Model)=>void}){
+function TransferColumn({items,selected,expand,onMove,empty}:{empty?:string;items:Model[];selected?:boolean;expand?:boolean;onMove:(m:Model)=>void}){
  const groups=new Map<string,Model[]>();
  for(const m of items){
   const family=modelFamily(m),group=groups.get(family);
@@ -34,7 +34,7 @@ function TransferColumn({items,selected,expand,onMove}:{items:Model[];selected?:
  }
  const title=selected?'Selected models':'Available models';
  return <section className="model-transfer-column" aria-label={title}><h4>{title}<small>{items.length}</small></h4>
- {items.length===0&&<p>{selected?'No models selected.':'No matching models.'}</p>}
+ {items.length===0&&<p>{empty??(selected?'No models selected.':'No matching models.')}</p>}
  {[...groups.keys()].sort().map(family=><details key={family} open={expand||groups.size===1||undefined}><summary>{family} <small>{groups.get(family)!.length}</small></summary>
  {groups.get(family)!.map(m=><button type="button" className="model-move" key={ref(m)} onClick={()=>onMove(m)} aria-label={(selected?'Remove ':'Add ')+ref(m)}>
  <span aria-hidden="true">{selected?'←':'→'}</span><span>{m.id}<small>{[providers[m.provider],m.reasoning?'Reasoning':'',m.vision?'Images':'',m.tools?'Tools':''].filter(Boolean).join(' · ')}</small></span></button>)}</details>)}</section>
@@ -64,7 +64,7 @@ export function ModelSettingsPanel(){
    setCatalog(old=>({...old,[provider]:updated}));
    const metadata=new Map(updated.map(m=>[ref(m),m]));
    setModels(old=>old.map(m=>metadata.has(ref(m))?{...m,...metadata.get(ref(m))}:m));
-  }catch(e){setError((e as Error).message)}finally{setLoadingCatalog(false)}
+  }catch(e){setError(/HTTP (401|403)/.test((e as Error).message)?providers[provider]+' rejected this credential. Check the API key and its permission to list models.':(e as Error).message)}finally{setLoadingCatalog(false)}
  }
  async function save(){
   setBusy(true);setError('');setMessage('');
@@ -118,7 +118,7 @@ export function ModelSettingsPanel(){
  <VendorPicks ids={vendorNames(permitted)} label="Filter by vendor" selected={vendor} onPick={id=>{setVendor(vendor===id?'':id);setFilter('')}}/>
  <datalist id="model-options">{permitted.filter(m=>!vendor||publisher(m)===vendor).map(m=><option key={m.id} value={m.id}/>)}</datalist>
  <div className="model-filters"><input type="search" list="model-options" aria-label="Filter models" placeholder="Find a model by name or ID…" onKeyDown={e=>{if(e.key==='Enter'&&available.length===1){e.preventDefault();select(available[0],true);setFilter('')}}} value={filter} onChange={e=>setFilter(e.target.value)}/><label className="model-reasoning-filter"><input type="checkbox" checked={reasoningOnly} onChange={e=>setReasoningOnly(e.target.checked)}/><span>Reasoning models only</span></label></div>
- <div className="model-transfer"><TransferColumn items={available} expand={!!filter||!!vendor} onMove={m=>select(m,true)}/><TransferColumn items={models} selected onMove={m=>select(m,false)}/></div>
+ <div className="model-transfer"><TransferColumn empty={loadingCatalog?'Loading model catalog…':error?'Model lookup failed. Check the error above.':!catalog[provider]?'Load this provider’s catalog.':filter||vendor?'No models match these filters.':'No additional eligible models.'} items={available} expand={!!filter||!!vendor} onMove={m=>select(m,true)}/><TransferColumn items={models} selected onMove={m=>select(m,false)}/></div>
  <details><summary>Add by model ID</summary><label>Model ID<input value={manual} onChange={e=>setManual(e.target.value)}/></label><button disabled={!manual.trim()} onClick={()=>{const id=manual.trim();select(catalog[provider]?.find(m=>m.id===id)??{provider,id},true);setManual('')}}>Add model</button></details>
 
  </Tabs.Content><Tabs.Content value="tasks">{models.length===0?<p>Select models in Providers and models first.</p>:Object.entries(tasks).map(([task,label])=>{
@@ -132,5 +132,5 @@ export function ModelSettingsPanel(){
  {needsReasoning&&<small>{task==='analysis'?'Linked review or extraction tasks require a reasoning model.':'Only models with confirmed reasoning support are eligible.'}</small>}
  {multi&&<><div className="model-chips"><button disabled={choices.length===eligible.length} onClick={()=>setAssign({...assign,[task]:[...choices,...eligible.map(ref).filter(id=>!choices.includes(id))]})}>Pick all</button><button disabled={!choices.length} onClick={()=>setAssign({...assign,[task]:[]})}>Unpick all</button></div><div className="model-library">{eligible.map(m=><label key={ref(m)}><input type="checkbox" checked={choices.includes(ref(m))} onChange={e=>setAssign({...assign,[task]:e.target.checked?[...choices,ref(m)]:choices.filter(k=>k!==ref(m))})}/>{m.id}<small>{providers[m.provider]}</small></label>)}</div></>}
  <label>{multi?'Default model':'Model'}<select disabled={linked} value={current?ref(current):''} onChange={e=>setAssign({...assign,[task]:e.target.value?[e.target.value,...(multi?choices.filter(k=>k!==e.target.value):[])]:[]})}><option value="" disabled={multi}>Unassigned</option>{eligible.filter(m=>!multi||choices.includes(ref(m))).map(m=><option key={ref(m)} value={ref(m)}>{m.id} · {providers[m.provider]}</option>)}</select></label></details>})}
- </Tabs.Content></fieldset><footer><button disabled={busy} onClick={()=>void save()}>{busy?'Working…':'Save settings'}</button>{message&&<span role="status">{message}</span>}</footer></>}</Tabs.Root></section>
+ </Tabs.Content></fieldset><footer>{saved&&(Object.values(keys).some(Boolean)||JSON.stringify([models,assign,policy,links,useHost])!==JSON.stringify([saved.models,saved.assignments,saved.policy,saved.inheritAnalysis,saved.useHost??{}]))&&<small>Unsaved settings</small>}<button disabled={busy} onClick={()=>void save()}>{busy?'Working…':'Save settings'}</button>{message&&<span role="status">{message}</span>}</footer></>}</Tabs.Root></section>
 }

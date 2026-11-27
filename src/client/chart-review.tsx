@@ -119,6 +119,8 @@ export function ChartReview({reviewStatus,artefact,fileId,fileName,fileUrl,pageN
  const touchSelection=useRef<Region|null>(null);
  const panDrag=useRef<{x:number;y:number;left:number;top:number}|null>(null);
  const pendingSearch=useRef<AbortController|null>(null);
+ const [adjusting,setAdjusting]=useState(!existing),[mobilePane,setMobilePane]=useState('data');
+ const [focusedPoint,setFocusedPoint]=useState<Point|null>(null);
  const [split,setSplit]=useState(50),[zoom,setZoom]=useState(100),[pan,setPan]=useState(!!existing);
  const [searchText,setSearchText]=useState(''),[searchBusy,setSearchBusy]=useState(false);
  const [searchResult,setSearchResult]=useState<{query:string;match?:SearchMatch;offset:number;total:number}|null>(null);
@@ -400,6 +402,21 @@ export function ChartReview({reviewStatus,artefact,fileId,fileName,fileUrl,pageN
   pane.scrollTop+=bounds.top+top/image.current.naturalHeight*bounds.height-pane.getBoundingClientRect().top-24;
   restoredSource.current=true;
  },[existing,busy,imageReady,canSelect,visibleRegion,layout,savedTextRows]);
+ const focusRow=focusedPoint?.sourceRow?selectedCells.filter(cell=>cell.row===focusedPoint.sourceRow):[];
+ const focusValue=focusedPoint?.sourceValue??(focusedPoint?shownValue(focusedPoint):null);
+ const matched=focusRow.filter(cell=>cell.column>0&&focusValue!=null&&cell.text.trim().replace(/,/g,'')===String(focusValue));
+ const focusCells=matched.length===1?matched:focusRow;
+ useLayoutEffect(()=>{
+  if(focusedPoint&&canSelect&&imageReady)documentPane.current?.querySelector('.focused-source-cell,.chart-region-overlay:last-child')?.scrollIntoView({block:'nearest',inline:'nearest'});
+ },[focusedPoint,canSelect,imageReady,layout]);
+ function fitSelection(){
+  const pane=documentPane.current,node=image.current;if(!pane||!node?.naturalWidth)return;
+  const boxes=focusCells.length?focusCells.map(cell=>cell.box):visibleRegion?[visibleRegion]:selectedCells.map(cell=>cell.box);
+  if(!boxes.length)return;
+  const x=Math.min(...boxes.map(b=>b[0])),y=Math.min(...boxes.map(b=>b[1])),w=Math.max(...boxes.map(b=>b[0]+b[2]))-x,h=Math.max(...boxes.map(b=>b[1]+b[3]))-y;
+  const rect=node.getBoundingClientRect(),view=pane.getBoundingClientRect();
+  applyZoom(zoom*Math.min((pane.clientWidth-40)/(w*rect.width/node.naturalWidth),(pane.clientHeight-40)/(h*rect.height/node.naturalHeight)),{point:{x:(x+w/2)/node.naturalWidth,y:(y+h/2)/node.naturalHeight},target:{x:view.left+pane.clientWidth/2,y:view.top+pane.clientHeight/2}});
+ }
  function pixels(box:Region){
   const node=image.current;
   if(!node?.naturalWidth||!node.naturalHeight)return {};
@@ -677,11 +694,12 @@ export function ChartReview({reviewStatus,artefact,fileId,fileName,fileUrl,pageN
    return updated;
   }));
  }
- return <section className="chart-review" aria-label="Inspect PDF chart">
+ return <section className="chart-review" data-pane={mobilePane} aria-label="Inspect PDF chart">
   <header className="artefact-files-header"><div className="chart-review-title">
    <button type="button" disabled={busy} onClick={onClose}>← Datasets</button>
-   <div><h2>{existing?'Edit dataset':reextract?'Re-extract '+reextract.name:'New dataset'}</h2><div className="chart-review-filename"><SourceFileLink name={fileName} url={fileUrl}/></div></div>
-  </div>{reviewStatus}{reextract&&<p>Choose the table on the report page and save it under a new dataset name.</p>}</header>
+   <div><h2>{existing?existing.name.replaceAll('_',' '):reextract?'Re-extract '+reextract.name:'New dataset'}</h2><div className="chart-review-filename"><SourceFileLink name={fileName} url={fileUrl}/></div></div>
+  </div>{existing&&!adjusting&&<button disabled={busy} onClick={()=>{setAdjusting(true);setFocusedPoint(null)}}>Adjust extraction</button>}{reviewStatus}{reextract&&<p>Choose the table on the report page and save it under a new dataset name.</p>}</header>
+  <nav className="review-pane-tabs" aria-label="Reviewer panes">{['document','data'].map(id=><button key={id} aria-pressed={mobilePane===id} onClick={()=>setMobilePane(id)}>{id==='document'?'Document':'Extracted data'}</button>)}</nav>
   <div ref={splitPane} className="chart-review-columns" style={{'--chart-document-split':split+'%'} as React.CSSProperties}>
    <section className="chart-review-source" aria-label="Report viewer">
     <div className="chart-viewer-toolbar">
@@ -699,7 +717,8 @@ export function ChartReview({reviewStatus,artefact,fileId,fileName,fileUrl,pageN
        <button type="button" aria-label="Next page" title="Next page" disabled={section>=pageNumbers.length} onClick={()=>navigate(pageNumbers[section])}><ChevronRight size={16}/></button>
       </form>
       <DocumentViewControls zoom={zoom} pan={pan} changeZoom={changeZoom} fitDocument={fitDocument}
-       togglePan={()=>setPan(current=>!current)} panOffTitle="Switch to region selection"/>
+       togglePan={()=>{if(adjusting)setPan(current=>!current)}} panOffTitle="Switch to region selection" fixedPan={!adjusting}/>
+      {existing&&<button disabled={!canSelect||!imageReady} onClick={fitSelection}>Fit to selection</button>}
       <button type="button" disabled={!png} aria-label={source?'Hide page text':'Inspect page text'} title={source?'Hide page text':'Inspect page text'}
        onClick={()=>source?setSource(null):void loadText()}><FileText size={15}/></button>
      </div>
@@ -731,7 +750,7 @@ export function ChartReview({reviewStatus,artefact,fileId,fileName,fileUrl,pageN
       event.currentTarget.setPointerCapture(event.pointerId);
       return;
      }
-     if(!canSelect||busy||(method==='vision'&&(proposed.length||lockedRegion)))return;
+     if(!adjusting||!canSelect||busy||(method==='vision'&&(proposed.length||lockedRegion)))return;
      if(method==='text'&&event.pointerType!=='touch'){cancelTable();setWaiting(true);setMapping(false);setLabelStatus('')}
      const control=(event.target as HTMLElement).closest<HTMLElement>('[data-adjust]');
      const kind=control?.dataset.adjust??'draw';
@@ -771,7 +790,7 @@ export function ChartReview({reviewStatus,artefact,fileId,fileName,fileUrl,pageN
     }}>
      <img ref={image} src={'data:image/png;base64,'+png} alt={'PDF page '+displayPage} draggable={false} onLoad={()=>setImageReady(true)}/>
      {imageReady&&activeMatch&&layout.find(row=>row.row===activeMatch.row)?.cells.map((cell,index)=><span className="chart-search-highlight" key={cell.column} ref={index===0?searchMark:undefined} style={pixels(cell.box)} aria-hidden="true"/>)}
-     {selectedCells.map(cell=><span className="chart-cell-highlight" data-selected-cell={cell.row+':'+cell.column} key={cell.row+':'+cell.column}
+     {selectedCells.map(cell=><span className={'chart-cell-highlight'+(focusCells.includes(cell)?' focused-source-cell':'')} data-selected-cell={cell.row+':'+cell.column} key={cell.row+':'+cell.column}
        aria-hidden="true" style={pixels(cell.box)}/>)}
      {canSelect&&visibleRegion&&image.current?.naturalWidth&&<div className="chart-region-overlay" style={pixels(visibleRegion)}>
       {!pan&&visibleRegion[2]>=8&&visibleRegion[3]>=8&&(method==='text'||(!lockedRegion&&!proposed.length))&&
@@ -780,7 +799,7 @@ export function ChartReview({reviewStatus,artefact,fileId,fileName,fileUrl,pageN
         aria-label={handle==='move'?'Move selection':handle==='w'?'Resize left edge':handle==='s'?'Resize bottom edge':handle==='e'?'Resize right edge':'Resize selection '+handle}/>)}
      </div>}
     </div>}
-    {canSelect&&png&&<details className="chart-review-coordinates"><summary>Enter region coordinates</summary><fieldset aria-label="Chart region in pixels" disabled={busy||(method==='vision'&&(lockedRegion||!!proposed.length))}>
+    {adjusting&&canSelect&&png&&<details className="chart-review-coordinates"><summary>Enter region coordinates</summary><fieldset aria-label="Chart region in pixels" disabled={busy||(method==='vision'&&(lockedRegion||!!proposed.length))}>
      {['Left','Top','Width','Height'].map((label,index)=><label key={label}>{label} <input type="number" min="0" max="1600"
       value={visibleRegion?.[index]??''} onChange={event=>{const next:Region=[...(visibleRegion??[0,0,0,0])];next[index]=Number(event.target.value);(method==='text'?setTableRegion:setRegion)(next)}}/></label>)}
      {method==='text'&&<button type="button" disabled={!tableRegion||mapping} onClick={()=>tableRegion&&void mapTableRegion(tableRegion)}>Apply selection</button>}
@@ -795,6 +814,7 @@ export function ChartReview({reviewStatus,artefact,fileId,fileName,fileUrl,pageN
      if(event.key==='ArrowLeft'||event.key==='ArrowRight'){event.preventDefault();resizeSplit(split+(event.key==='ArrowLeft'?-5:5))}
     }}/>
    <section className="chart-review-data">
+    {!adjusting?<><h3>Extracted data</h3>{error?<p role="alert">{error}</p>:busy?<p role="status">Loading saved values…</p>:!draft.length?<p>No saved values.</p>:<div className="saved-grid-scroll"><table className="dataset-table"><thead><tr><th>Series</th><th>Unit</th>{periods.map(period=><th key={period}>{period}</th>)}</tr></thead><tbody>{group(draft).map(([label,entries])=><tr key={label}><th>{label}</th><td>{unitBadge(entries[0].point.measurement)} {scaleOptions.find(([n])=>n!==1&&n===entries[0].point.measurement?.scale)?.[1]}</td>{periods.map(period=>{const point=entries.find(e=>e.point.category===period)?.point;return <td key={period}>{point?<button aria-pressed={focusedPoint===point} onClick={()=>{setViewPage(null);setFocusedPoint(point);setMobilePane('document')}}>{shownValue(point)??'—'}</button>:'—'}</td>})}</tr>)}</tbody></table></div>}{focusedPoint&&<small>{focusedPoint.series} · {focusedPoint.category} · {matched.length===1?'Source cell':focusRow.length?'Source row':'Source region'} on page {page}</small>}<Footnotes notes={notes}/></>:<>
     <div className="chart-review-method" aria-label="Extraction method">
      <button type="button" aria-pressed={method==='text'} onClick={()=>setMethod('text')}>Text table</button>
      <button type="button" aria-pressed={method==='vision'} onClick={()=>{cancelTable();setWaiting(false);setMapping(false);setLabelStatus('');if(!region&&tableRegion)setRegion(tableRegion);setMethod('vision')}}>Vision</button>
@@ -962,23 +982,23 @@ export function ChartReview({reviewStatus,artefact,fileId,fileName,fileUrl,pageN
 
      </div>
     </div>
-    <Footnotes notes={selection?.footnotes?.length?selection.footnotes:notes}/>
+    <Footnotes notes={selection?.footnotes?.length?selection.footnotes:notes}/></>}
     </section>
   </div>
-  <footer className="chart-review-save">
-    {existingEmpty&&<small>Keep at least one included row in the existing dataset before saving.</small>}
+  {adjusting&&<footer className="chart-review-save">
+    {!busy&&existingEmpty&&<small>Keep at least one included row in the existing dataset before saving.</small>}
     {!validNames&&(saveableSections.length>1||saveableSections.some(section=>section.name))&&<small>Check the dataset names before saving.</small>}
     <button type="button" disabled={busy||waiting||mapping||existingEmpty||!validNames||!saveableSections.length||includedDraft.some(point=>!point.series.trim())}
-     onClick={()=>void save()}>{saveableSections.length>1?'Save '+saveableSections.length+' datasets':'Save reviewed snapshot'}</button>
-  </footer>
+     onClick={()=>void save()}>{saveableSections.length>1?'Save '+saveableSections.length+' datasets':existing?'Save changes':'Save reviewed snapshot'}</button>
+  </footer>}
  </section>;
 }
 
-export function DocumentViewControls({zoom,pan,changeZoom,fitDocument,togglePan,panOffTitle}:{
- zoom:number;pan:boolean;changeZoom:(value:number)=>void;fitDocument:()=>void;togglePan:()=>void;panOffTitle:string
+export function DocumentViewControls({zoom,pan,changeZoom,fitDocument,togglePan,panOffTitle,fixedPan=false}:{
+ zoom:number;pan:boolean;changeZoom:(value:number)=>void;fitDocument:()=>void;togglePan:()=>void;panOffTitle:string;fixedPan?:boolean
 }){return <div className="chart-viewer-controls" role="group" aria-label="Zoom and pan">
        <button type="button" aria-label="Zoom out" disabled={zoom<=50} onClick={()=>changeZoom(zoom-25)}><Minus size={15}/></button>
        <button type="button" title="Fit to pane width" aria-label="Fit to pane width" onClick={fitDocument}>{zoom}%</button>
        <button type="button" aria-label="Zoom in" disabled={zoom>=300} onClick={()=>changeZoom(zoom+25)}><Plus size={15}/></button>
-       <button type="button" aria-label="Pan document" title={pan?panOffTitle:'Pan document'} aria-pressed={pan} onClick={togglePan}><Hand size={15}/></button>
+       <button type="button" hidden={fixedPan} aria-label="Pan document" title={pan?panOffTitle:'Pan document'} aria-pressed={pan} onClick={togglePan}><Hand size={15}/></button>
       </div>}

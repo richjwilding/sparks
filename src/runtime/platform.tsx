@@ -1,4 +1,4 @@
-import {configureFlowReview,configureChartReader,configureChartReview,rememberChartDataset} from './chart-datasets';
+import {chartDatasetNames,configureFlowReview,configureChartReader,configureChartReview,rememberChartDataset} from './chart-datasets';
 import {validParentOrigin} from './parent-origin.mjs';
 import {analysisClient} from './analytics';
 import {observePreparations} from './preparation.mjs';
@@ -15,7 +15,7 @@ const parentOrigin=new URLSearchParams(location.search).get('parent');
 if(!parentOrigin||!validParentOrigin(parentOrigin))throw Error('Invalid wrapper origin');
 const expectedParent=parentOrigin;
 const transport=new MessageChannel();
-observePreparations(trace=>{const bounded=JSON.stringify(trace).length<=190000?trace:{...trace,inputs:trace.inputs.map(({sample,columns,...item}:any)=>({...item,previewOmitted:true})),steps:trace.steps.map(({sample,columns,...item}:any)=>({...item,previewOmitted:true}))};transport.port1.postMessage({channel:'builder-preparation-v1',trace:bounded})});
+observePreparations((trace,input)=>{trace={...trace,inputs:trace.inputs.map((item:any)=>({...item,sources:Array.isArray(input[item.id])?chartDatasetNames(input[item.id] as object[]):[]}))};const bounded=JSON.stringify(trace).length<=190000?trace:{...trace,inputs:trace.inputs.map(({sample,columns,...item}:any)=>({...item,previewOmitted:true})),steps:trace.steps.map(({sample,columns,...item}:any)=>({...item,previewOmitted:true}))};transport.port1.postMessage({channel:'builder-preparation-v1',trace:bounded})});
 transport.port1.onmessage=event=>{
  if(event.data?.channel==='builder-chart-review-capability'){configureFlowReview(event.data.allowed?((id,step)=>transport.port1.postMessage({channel:'builder-flow-review',id,step})):undefined);configureChartReview(event.data.allowed?(name=>transport.port1.postMessage({channel:'builder-chart-review',name})):undefined);return;}
  if(event.data?.channel==='builder-records-changed-v1'){for(const listener of recordListeners)listener(event.data.types??[]);return;}

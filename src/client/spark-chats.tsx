@@ -1,3 +1,4 @@
+import {confirmAction,DialogHeader} from './studio-controls';
 import React,{useEffect,useId,useRef,useState} from 'react';
 import * as Menu from '@radix-ui/react-dropdown-menu';
 import {createPortal} from 'react-dom';
@@ -19,8 +20,8 @@ export function ChatPicker({threads,current,artefact,published=false,canEdit=fal
   catch(e){setError(String(e))}finally{setBusy(false)}
  }
  async function changeChat(chat:Chat,action:'trash'|'restore'|'purge'){
-  if(action==='trash'&&!window.confirm('Move “'+chat.title+'” to Chat trash? Any unsent message in this chat will be discarded.'))return;
-  if(action==='purge'&&!window.confirm('Permanently delete “'+chat.title+'” and its conversation history? This cannot be undone.'))return;
+  if(action==='trash'&&!await confirmAction({title:'Move “'+chat.title+'” to trash?',message:'You can restore this conversation from Chat trash. Its unsent message will be discarded.',action:'Move to trash'}))return;
+  if(action==='purge'&&!await confirmAction({title:'Delete “'+chat.title+'” permanently?',message:'The private conversation and calculation history will be erased.',action:'Delete permanently'}))return;
   setBusy(true);setError('');
   try{
    await api('/api/chats/trash',{artefact,id:chat.id,action,published,confirmed:action!=='restore'});
@@ -54,17 +55,17 @@ export function ChatPicker({threads,current,artefact,published=false,canEdit=fal
   </Menu.Content></Menu.Portal></Menu.Root>
  {error&&!creating&&trash===null&&<small role="alert">{error}</small>}
  {trash!==null&&createPortal(<dialog ref={trashDialog} aria-label="Chat trash" className="new-chat-dialog" onCancel={()=>setTrash(null)}>
-  <header><h2>Chat trash</h2><button aria-label="Close chat trash" onClick={()=>setTrash(null)}><X size={16}/></button></header>
+  <DialogHeader title="Chat trash" label="Close chat trash" close={()=>setTrash(null)}/>
   {error&&<p role="alert">{error}</p>}
   {busy&&!trash.length?<p>Loading…</p>:!trash.length&&!error?<p>No deleted chats for this Spark.</p>:null}
   {trash.map(t=><div className="chat-trash-item" key={t.id}><div><strong>{t.title}</strong><small>{t.type==='edit'?'Editing chat':'Discussion'} · Deleted {new Date(t.deletedAt).toLocaleDateString()}</small></div>
    <button disabled={busy} onClick={()=>void changeChat(t,'restore')}>Restore</button><button disabled={busy} onClick={()=>void changeChat(t,'purge')}>Delete permanently</button></div>)}
  </dialog>,document.body)}
  {creating&&createPortal(<dialog ref={dialog} className="new-chat-dialog" aria-label="New chat" onCancel={e=>{if(busy)e.preventDefault();else setCreating(false)}}>
- <form onSubmit={create}><header><h2>{editOnly?'New editing chat':'New chat'}</h2><button type="button" disabled={busy} aria-label="Close new chat" onClick={()=>setCreating(false)}><X size={16}/></button></header>
+ <form onSubmit={create}><DialogHeader title={editOnly?'New editing chat':'New chat'} label="Close new chat" disabled={busy} close={()=>setCreating(false)}/>
  {canEdit&&<fieldset><legend>Chat type</legend>{(['discuss','edit'] as const).map(value=><label key={value} className="chat-mode-option">
   <input type="radio" name="chat-mode" value={value} checked={type===value} onChange={()=>setType(value)}/>
-  {value==='discuss'?<MessageCircle size={18}/>:<SquarePen size={18}/>}<span><strong>{value==='discuss'?'Discuss this Spark':'Edit the draft'}</strong><small>{value==='discuss'?'Ask questions about the data and how the Spark works.':'Make changes to this Spark with PI.'}</small></span>
+  {value==='discuss'?<MessageCircle size={18}/>:<SquarePen size={18}/>}<span><strong>{value==='discuss'?'Ask':'Edit'}</strong><small>{value==='discuss'?'Ask questions about the data and how the Spark works.':'Make changes to this Spark with PI.'}</small></span>
   {type===value&&<Check size={15}/>}</label>)}</fieldset>}
  <label className="chat-name-label">Chat name <small>(optional)</small><input aria-label="Chat name" placeholder={defaultTitle} maxLength={100} value={title} onChange={e=>setTitle(e.target.value)}/></label>
  {error&&<p role="alert">{error}</p>}<footer><button type="button" disabled={busy} onClick={()=>setCreating(false)}>Cancel</button><button type="submit" disabled={busy}>{busy?'Creating…':'Create chat'}</button></footer></form></dialog>,document.body)}</div>
@@ -74,7 +75,7 @@ type Calculation={
  rows:Record<string,string|number|boolean|null>[];inputCount:number;
 };
 const calculationTabs=['results','explanation','code','sources'] as const;
-type ReplySourceProps={reply:any;artefact:string;chat:string;published:boolean;onReviewDataset?:(name:string)=>void};
+type ReplySourceProps={reply:any;artefact:string;chat:string;published:boolean;onReviewDataset?:(name:string,resume?:()=>void)=>void};
 type ChatExplanation={summary:string;steps:{text:string;lines:number[]}[];checks:string[];cautions:string[]};
 function CalculationExplanation({api,source}:{api:Api;source:ReplySourceProps}){
  const [result,setResult]=useState<ChatExplanation|null>(null),[error,setError]=useState(''),[attempt,setAttempt]=useState(0);
@@ -105,7 +106,7 @@ function CalculationResult({calculation,canSave,busy,saved,onSave,error,sourcePr
  return <>
   <button className="inspect-chat-calculation" type="button" aria-haspopup="dialog" onClick={()=>{setTab('results');setPage(0);setOpen(true)}}>Inspect calculation</button>
   {open&&createPortal(<dialog ref={ref} className="calculation-dialog" aria-labelledby={id+'-title'} onClose={e=>{if(e.target===e.currentTarget)setOpen(false)}}>
-   <header><h2 id={id+'-title'}>Inspect calculation</h2><button type="button" aria-label="Close calculation" onClick={()=>ref.current?.close()}><X size={17}/></button></header>
+   <DialogHeader title="Inspect calculation" id={id+'-title'} label="Close calculation" close={()=>ref.current?.close()}/>
    <section className="calculation-context"><p>{recipe.intent}</p><small>{inputCount.toLocaleString()} input rows</small></section>
    <div role="tablist" aria-label="Calculation details" className="calculation-tabs">{calculationTabs.map((name,index)=>
     <button key={name} role="tab" id={id+name} aria-controls={id+'panel'+name} aria-selected={tab===name} tabIndex={tab===name?0:-1}
@@ -125,7 +126,7 @@ function CalculationResult({calculation,canSave,busy,saved,onSave,error,sourcePr
    </div>
    <div className="calculation-output calculation-code" role="tabpanel" id={id+'panelcode'} aria-labelledby={id+'code'} hidden={tab!=='code'} tabIndex={0}><pre><code>{recipe.source}</code></pre></div>
    <div className="calculation-output" role="tabpanel" id={id+'panelsources'} aria-labelledby={id+'sources'} hidden={tab!=='sources'} tabIndex={0}>
-    <ReplySources {...sourceProps} onReviewDataset={sourceProps.onReviewDataset?name=>{ref.current?.close();sourceProps.onReviewDataset?.(name)}:undefined}/>
+    <ReplySources {...sourceProps} onReviewDataset={sourceProps.onReviewDataset?name=>{ref.current?.close();sourceProps.onReviewDataset?.(name,()=>setOpen(true))}:undefined}/>
    </div>
    {error&&<p role="alert">{error}</p>}
    <footer>{tab==='results'&&<span>{rows.length.toLocaleString()} result {rows.length===1?'row':'rows'}</span>}
@@ -147,7 +148,7 @@ function ReplySources({reply,artefact,chat,published,onReviewDataset}:ReplySourc
    evidence={inspecting==='connected'?{chatId:chat,replyId:reply.id}:undefined} onClose={()=>setInspecting(null)}/>}
  </div>
 }
-export function Discussion({artefact,chat,published=false,api,onReviewDataset,stepReference,clearReference,initialDraft='',onDraft,historyOnly=false}:{artefact:string;chat:string;published?:boolean;api:Api;historyOnly?:boolean;initialDraft?:string;onDraft?:(text:string)=>void;stepReference?:string;clearReference?:()=>void;onReviewDataset?:(name:string)=>void}){
+export function Discussion({artefact,chat,published=false,api,onReviewDataset,stepReference,clearReference,initialDraft='',onDraft,historyOnly=false}:{artefact:string;chat:string;published?:boolean;api:Api;historyOnly?:boolean;initialDraft?:string;onDraft?:(text:string)=>void;stepReference?:string;clearReference?:()=>void;onReviewDataset?:(name:string,resume?:()=>void)=>void}){
  const [messages,setMessages]=useState<any[]>([]),[job,setJob]=useState<any>(null),[text,setText]=useState(initialDraft),[error,setError]=useState(''),[busy,setBusy]=useState(false);
  const path=published?'/api/published/chat':'/api/discussion',params='?artefact='+encodeURIComponent(artefact)+'&chatId='+encodeURIComponent(chat)+(historyOnly?'&historyOnly=1':'');
  const [canSave,setCanSave]=useState(false),[saving,setSaving]=useState(false),[saved,setSaved]=useState<string[]>([]);

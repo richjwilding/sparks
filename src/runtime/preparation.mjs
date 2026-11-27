@@ -28,6 +28,6 @@ export function definePreparation(definition){
     try{value=step.run(args);freeze(value)}catch(error){trace.steps.push({id:step.id,title:step.title,inputs:step.inputs,status:'failed',error:String(error.message??error).slice(0,300)});throw error}
     values[step.id]=value;trace.steps.push({id:step.id,title:step.title,inputs:step.inputs,status:'completed',durationMs:Math.round((performance.now()-started)*100)/100,...capture(value)});
    }trace.status='completed';return values[definition.output];
-  }finally{if(trace.status!=='completed')trace.status='failed';for(const listener of observers)try{listener(trace)}catch{}}
+  }finally{if(trace.status!=='completed')trace.status='failed';for(const listener of observers)try{listener(trace,input)}catch{}}
  };
 }

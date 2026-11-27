@@ -4,12 +4,15 @@ import {mkdir,mkdtemp,rm,open} from 'node:fs/promises';import {createServer} fro
 import {chromium} from '@playwright/test';import {Store} from '../src/server/store.mjs';import {compileCandidate} from '../src/server/compiler.mjs';
 const port=()=>new Promise(resolve=>{const s=createServer();s.listen(0,'127.0.0.1',()=>{const value=s.address().port;s.close(()=>resolve(value))})});
 await mkdir('.phase0',{recursive:true});const state=await mkdtemp('.phase0/browser-test-preparation-'),control=await port(),frame=await port(),origin='http://127.0.0.1:'+control;
-const source=`import React from 'react';import {prepare} from './data/prepare';export default function App(){const rows=React.useMemo(()=>prepare({orders:[{key:'a',amount:0},{key:'b',amount:7}],labels:[{key:'a',label:'Alpha'}]}),[]);return <h1>{rows.length} matched order</h1>}`;
+const source=`import React from 'react';import {useQuery} from '@platform/sdk';import {prepare} from './data/prepare';export default function App(){const orders=useQuery({dataset:'uploaded-file',name:'fixture_orders'});const rows=React.useMemo(()=>prepare({orders:orders.data?.rows??[],labels:[{key:'a',label:'Alpha'}]}),[orders.data]);return <h1>{rows.length} matched order</h1>}`;
 const module=`import {definePreparation} from '@platform/sdk';export const prepare=definePreparation<any[]>({id:'orders',inputs:['orders','labels'],steps:[{id:'joined',title:'Match account labels',inputs:['orders','labels'],run:({orders,labels})=>orders.map((row:any)=>({...row,label:labels.find((l:any)=>l.key===row.key)?.label??null}))},{id:'matched',title:'Keep matched orders',inputs:['joined'],run:({joined})=>joined.filter((r:any)=>r.label!==null)}],output:'matched'});`;
 const store=new Store(state),artefact=await store.createExperiment('full',{title:'Preparation browser fixture',sourceArtefact:'none',requestId:crypto.randomUUID()}),build=await compileCandidate(source,{executor:'process',modules:{'data/prepare.ts':module}});assert.equal(build.ok,true,JSON.stringify(build.diagnostics));store.commit(artefact.id,null,source,build);store.message('full','discussion/'+artefact.id,{role:'user',text:'An earlier editing-chat question'});await store.close();
 const log=await open(join(state,'app.log'),'w'),child=spawn(process.execPath,['src/server/index.mjs'],{env:{...process.env,SPARKS_EXTENSIONS_CONFIG:'none',IDENTITY_MODE:'fixture',STORAGE_BACKEND:'file',STATE_DIR:state,PORT:String(control),FRAME_PORT:String(frame),STUDIO_ORIGIN:origin,PREVIEW_ORIGIN:'http://localhost:'+frame,ANALYTICS_FIXTURE:'1'},stdio:['ignore',log.fd,log.fd]});let browser;
 try{for(let i=0;i<100;i++){if(child.exitCode!==null)throw Error('Disposable app failed: '+state+'/app.log');if(await fetch(origin+'/api/auth').then(r=>r.ok).catch(()=>false))break;await new Promise(r=>setTimeout(r,100))}
  browser=await chromium.launch();const ctx=await browser.newContext({viewport:{width:1600,height:1100}});await ctx.request.post(origin+'/api/login',{headers:{origin},data:{user:'full'}});const page=await ctx.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));page.setDefaultTimeout(15000);
+ const post=async(path,data)=>{const r=await ctx.request.post(origin+path,{headers:{origin},data});assert.ok(r.ok(),await r.text());return r.json()};
+ const file=await post('/api/artefact-files',{artefact:artefact.id,name:'orders.csv',bytes:Buffer.from('key,amount\na,0\nb,7\n').toString('base64')});
+ await post('/api/file-datasets',{artefact:artefact.id,fileId:file.id,name:'fixture_orders',mode:'snapshot',expectedVersion:0,spec:{section:1,headerRow:1,startRow:2,endRow:3,delimiter:',',columns:[{key:'key',type:'text',column:1},{key:'amount',type:'number',column:2}]}});
  await page.route('**/api/preparation-review',async route=>{const input=route.request().postDataJSON();if(input.action==='explain'){await new Promise(resolve=>setTimeout(resolve,650));return route.fulfill({json:{summary:'Match labels and keep matched orders.',steps:[{id:'joined',title:'Match account labels',text:'Attach the first matching account label. Missing matches stay missing.'},{id:'matched',title:'Keep matched orders',text:'Keep matched orders, including zero amounts.'}]}})}return route.continue()});
  await page.goto(origin+'/?artefact='+artefact.id);await page.frameLocator('iframe').getByRole('heading',{name:'1 matched order'}).waitFor();const chat=page.locator('.web-workbench > .chat'),preview=page.locator('.preview-canvas');
  const rect=async locator=>{const box=await locator.boundingBox();assert.ok(box);return box};
@@ -23,7 +26,7 @@ try{for(let i=0;i<100;i++){if(child.exitCode!==null)throw Error('Disposable app 
  for(const name of ['Skills','Connections'])assert.equal(await rail.getByRole('button',{name,exact:true}).isVisible(),true);
  await page.getByRole('button',{name:'Conversations',exact:true}).click();
  await page.getByRole('menuitem',{name:'New chat',exact:true}).click();
- await page.getByRole('radio',{name:/Edit the draft/}).check();
+ await page.getByRole('radio',{name:/^Edit/}).check();
  await page.getByRole('button',{name:'Create chat',exact:true}).click();
  await page.getByRole('button',{name:'Conversations',exact:true}).filter({hasText:'Editing chat 1'}).waitFor();
  await page.getByLabel('Message',{exact:true}).focus();
@@ -45,8 +48,8 @@ try{for(let i=0;i<100;i++){if(child.exitCode!==null)throw Error('Disposable app 
  await page.getByLabel('Private question').waitFor();
  assert.equal(new URL(page.url()).searchParams.get('chat'),askId);
  await page.getByRole('button',{name:'Conversations',exact:true}).click();
- page.once('dialog',d=>d.accept());
- await page.getByRole('menuitem',{name:'Move current chat to trash'}).click();
+
+ await page.getByRole('menuitem',{name:'Move current chat to trash'}).click();await page.getByRole('button',{name:'Move to trash',exact:true}).click();
  await page.getByLabel('Message',{exact:true}).waitFor();
  await page.getByRole('button',{name:'Conversations',exact:true}).click();
  await page.getByRole('menuitem',{name:'Chat trash',exact:true}).click();
@@ -71,10 +74,34 @@ try{for(let i=0;i<100;i++){if(child.exitCode!==null)throw Error('Disposable app 
  await page.frameLocator('iframe').getByRole('heading',{name:'1 matched order'}).waitFor();
  await page.getByRole('button',{name:'Check sources'}).click();await page.getByRole('navigation',{name:'Source views'}).getByRole('button',{name:'Files'}).click();await page.getByRole('heading',{name:'Files',exact:true}).waitFor();await page.getByRole('button',{name:'How it works'}).click();const review=page.getByRole('region',{name:'Data preparation reviewer'});await review.getByRole('status',{name:'Preparing explanation'}).first().waitFor();await review.getByRole('heading',{name:'Match account labels',exact:true}).waitFor();await review.getByText('Latest preview run',{exact:false}).waitFor();
  const step=review.locator('.preparation-step').first();assert.equal(await step.locator('.calculation-detail-panel').count(),0);const bounds=await step.locator('.calculation-detail-badges button').evaluateAll(buttons=>buttons.map(b=>b.getBoundingClientRect().top));assert.equal(new Set(bounds).size,1);await step.getByText('Inspect output · 2 rows',{exact:true}).click();await step.locator('.calculation-detail-panel').getByText('Alpha',{exact:true}).waitFor();assert.equal(await step.locator('.calculation-detail-panel tbody tr').count(),2);assert.ok((await step.locator('.calculation-detail-panel tbody tr').first().innerText()).includes('0'));
+ await step.getByRole('button',{name:/Inspect inputs/}).click();
+ await step.getByRole('button',{name:'Review source · fixture_orders'}).click();
+ await page.locator('.sheet-evidence').getByRole('heading',{name:'Extracted data'}).waitFor();
+ await page.locator('.sheet-evidence-columns>section').last().getByRole('button',{name:'0',exact:true}).click();
+ assert.equal(await page.locator('.sheet-evidence td[data-active=true]').innerText(),'0');
+ await page.getByRole('button',{name:'Back to calculation'}).click();
+ await step.getByRole('button',{name:'Review source · fixture_orders'}).waitFor();
  await step.getByRole('button',{name:'Ask about this step'}).click();await page.getByLabel('Private question').waitFor();await page.getByRole('button',{name:'Remove calculation context'}).click();await step.getByRole('button',{name:/Needs review/}).first().click();await page.getByRole('button',{name:'Save review'}).click();await step.getByRole('button',{name:/Signed off/}).first().waitFor();
  await review.getByText('Keep matched orders, including zero amounts.',{exact:true}).waitFor();await review.getByRole('button',{name:'Code',exact:true}).click();assert.ok((await review.locator('pre').innerText()).includes('definePreparation'));await review.getByRole('button',{name:'Close data preparation reviewer'}).click();
- await page.getByRole('button',{name:'Inspect',exact:true}).click();await page.getByRole('menuitem',{name:'Source',exact:true}).click();await page.getByLabel('Source file').selectOption('data/prepare.ts');assert.equal(await page.locator('.whole-file-review pre').innerText(),module);
+ await page.getByRole('button',{name:'Inspect',exact:true}).click();await page.getByRole('menuitem',{name:'Source code',exact:true}).click();await page.getByLabel('Source file').selectOption('data/prepare.ts');assert.equal(await page.locator('.whole-file-review pre').innerText(),module);
  const sourceResponse=await ctx.request.get(origin+'/api/source?artefact='+artefact.id);assert.equal((await sourceResponse.json()).project.modules['data/prepare.ts'],module);const exported=await ctx.request.get(origin+'/api/source-export?artefact='+artefact.id);assert.equal((await exported.json()).files['data/prepare.ts'],module);assert.deepEqual(errors,[]);
+ await page.getByRole('button',{name:'Publish / share'}).click();
+ const publication=page.getByRole('dialog',{name:'Publish and share'});
+ await publication.getByLabel('Let viewers discuss the published Spark').uncheck();
+ await publication.getByRole('button',{name:'Close publishing'}).click();
+ await page.getByRole('dialog',{name:'Discard unsaved sharing changes?'}).getByRole('button',{name:'Cancel'}).click();
+ await publication.getByLabel('Let viewers discuss the published Spark').check();
+ await publication.getByRole('button',{name:'Publish Spark',exact:true}).click();
+ await publication.getByLabel('Published viewer link').waitFor();
+ await publication.getByRole('button',{name:'Viewer access',exact:true}).click();
+ await publication.getByRole('checkbox',{name:/Technology only/}).check();
+ await publication.getByRole('button',{name:'Save viewer access'}).click();
+ await publication.getByText('Viewer access saved',{exact:true}).waitFor();
  await ctx.request.post(origin+'/api/login',{headers:{origin},data:{user:'restricted'}});const denied=await ctx.request.post(origin+'/api/preparation-review',{headers:{origin},data:{artefact:artefact.id,action:'inspect'}});assert.equal(denied.status(),403);
+ await page.goto(origin+'/?spark='+artefact.id);
+ await page.getByRole('heading',{name:'Ask',exact:true}).waitFor();
+ assert.equal(await page.getByRole('heading',{name:'Edit the shared draft'}).count(),0);
+ await page.getByRole('button',{name:'Database',exact:true}).click();
+ await page.getByRole('dialog',{name:'Database inspector'}).getByText('Read only',{exact:true}).waitFor();
  console.log(JSON.stringify({realCompiler:true,realStepExecution:true,realBoundBridge:true,inputOutputSamples:true,explanationUI:'model-double',codeAndSourceFiles:true,sourceExport:true,permissionDenial:true,browserErrors:errors}));
 }finally{await browser?.close();child.kill('SIGTERM');await Promise.race([new Promise(r=>child.once('exit',r)),new Promise(r=>setTimeout(r,8000))]);if(child.exitCode===null)child.kill('SIGKILL');await log.close();await rm(state,{recursive:true,force:true})}

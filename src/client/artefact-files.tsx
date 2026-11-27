@@ -98,6 +98,28 @@ type CombinedRow={id:string;cells:Record<string,CombinedCell>};
 type CombinedPage={version:number;columns:{key:string}[];rows:CombinedRow[];totalRows:number;nextOffset:number|null};
 
 type SourceGrid={rows:{row:number;cells:TableRow[string][]}[];totalRows:number;nextRow:number|null};
+function SheetEvidence({artefact,dataset,file,api,onClose,onAdjust}:{artefact:string;dataset:Dataset;file:Upload;api:Api;onClose:()=>void;onAdjust:()=>void}){
+ const spec=dataset.spec as {section:number;startRow:number;columns:(RecipeColumn&{column:number;fromText?:{row:number}})[];delimiter?:string;splitColumns?:unknown};
+ const [start,setStart]=useState(Math.floor(((spec.startRow||1)-1)/100)*100+1),[offset,setOffset]=useState(0);
+ const [sheet,setSheet]=useState<SourceGrid|null>(null),[page,setPage]=useState<any>(null),[error,setError]=useState(''),[sourceError,setSourceError]=useState('');
+ const [focus,setFocus]=useState<{row:number;column?:number}|null>(null),[pane,setPane]=useState('data');
+ const focused=useRef<HTMLTableCellElement>(null);
+ useEffect(()=>{let live=true;setSheet(null);setSourceError('');api('/api/artefact-file-read',{artefact,fileId:file.id,section:spec.section,startRow:start,limit:100}).then(d=>{if(live)setSheet(d)},e=>{if(live)setSourceError(e.message)});return()=>{live=false}},[artefact,file.id,spec.section,start]);
+ useEffect(()=>{let live=true;setPage(null);setError('');api('/api/query',{artefact,query:{dataset:'uploaded-file',name:dataset.name,offset,limit:100}}).then(d=>{if(!live)return;if(d.provenance.recipeVersion!==dataset.version){setError('The saved version changed. Reopen this dataset.');return}setPage(d)},e=>{if(live)setError(e.message)});return()=>{live=false}},[artefact,dataset.name,dataset.version,offset]);
+ useEffect(()=>{focused.current?.scrollIntoView({block:'nearest',inline:'nearest'})},[sheet,focus]);
+ function selectedSourceColumn(row:SourceGrid['rows'][number]){
+  if(!focus||row.row!==focus.row)return;
+  if(row.cells.length===1&&(spec.splitColumns||spec.delimiter))return 1;
+  return focus.column;
+ }
+ return <section className="sheet-evidence" data-pane={pane}><header className="artefact-files-header"><button onClick={onClose}>← Datasets</button><div><h2>{dataset.name.replaceAll('_',' ')}</h2><SourceFileLink name={file.name} url={file.source?.url}/></div><button onClick={onAdjust}>Adjust extraction</button><ReviewControl itemKey={'dataset/'+dataset.name} version={dataset.version}/></header>
+ <nav className="review-pane-tabs">{['document','data'].map(id=><button key={id} aria-pressed={pane===id} onClick={()=>setPane(id)}>{id==='document'?'Source rows':'Extracted data'}</button>)}</nav>
+ <div className="sheet-evidence-columns"><section><h3>{file.sections[spec.section-1]?.label??'Source rows'}</h3><button disabled={start<=1} onClick={()=>setStart(Math.max(1,start-100))}>Previous source rows</button><button disabled={!sheet?.nextRow} onClick={()=>setStart(sheet!.nextRow!)}>Next source rows</button>
+ {sourceError?<p role="alert">{sourceError}</p>:!sheet?<p role="status">Loading source rows…</p>:<table className="dataset-table"><tbody>{sheet.rows.map(r=><tr key={r.row} data-active={r.row===focus?.row}><th>{r.row}</th>{r.cells.map((v,i)=><td key={i} ref={i+1===selectedSourceColumn(r)?focused:undefined} data-active={i+1===selectedSourceColumn(r)}>{displayValue(v)}</td>)}</tr>)}</tbody></table>}</section>
+ <section><h3>Extracted data</h3><button disabled={!offset} onClick={()=>setOffset(Math.max(0,offset-100))}>Previous values</button><button disabled={page?.nextOffset==null} onClick={()=>setOffset(page.nextOffset)}>Next values</button>
+ {error?<p role="alert">{error}</p>:!page?<p role="status">Loading saved values…</p>:<table className="dataset-table"><thead><tr>{spec.columns.map(c=><th key={c.key}>{c.title||c.key} {c.measurement&&unitBadge(c.measurement)}</th>)}</tr></thead><tbody>{page.rows.map((r:any)=><tr key={r.id}>{spec.columns.map(c=><td key={c.key}><button disabled={!r.source?.row} onClick={()=>{const row=c.fromText?.row??r.source.row;setFocus({row,column:c.column});setStart(Math.floor((row-1)/100)*100+1);setPane('document')}}>{displayValue(r[c.key])}</button></td>)}</tr>)}</tbody></table>}</section></div></section>;
+}
+
 const sourcePageSize=100;
 function readingUnit(reading:Reading){
  const measurement=reading.measurement;
@@ -553,6 +575,7 @@ export function ArtefactFilePanel({artefact,api,disabled,chatDrop=true,pane,pane
  const [openDataset,setOpenDataset]=useState<string|null>(null);
  const [grid,setGrid]=useState<any>(null);
  const [section,setSection]=useState(1);
+ const [sheetEvidence,setSheetEvidence]=useState<{dataset:Dataset;file:Upload}|null>(null);
  const [selectedRecipe,setSelectedRecipe]=useState<{name:string;version:number}|null>(null);
  const version=selectedRecipe?.name===name?selectedRecipe.version:0;
  const nameIssue=datasetNameIssue(name)||(!version&&inventory.datasets.some(dataset=>dataset.name===name)?'That dataset name is already in use.':'');
@@ -642,7 +665,7 @@ export function ArtefactFilePanel({artefact,api,disabled,chatDrop=true,pane,pane
   };
  },[disabled,pane,chatDrop]);
  useEffect(()=>{
-  if(!pane||paneMode==='files'){setHtml(null);setCombined(null);setComposing(false);setChartFile(null);setChartDataset(null);setEditing(false);setRemoveConfirm(null)}
+  if(!pane||paneMode==='files'){setSheetEvidence(null);setHtml(null);setCombined(null);setComposing(false);setChartFile(null);setChartDataset(null);setEditing(false);setRemoveConfirm(null)}
   if(!pane||paneMode==='dataset'){setViewFile(null);setRemoveFileConfirm(null)}
  },[pane,paneMode]);
  useEffect(()=>{
@@ -716,6 +739,7 @@ export function ArtefactFilePanel({artefact,api,disabled,chatDrop=true,pane,pane
  }
 
  function editDataset(dataset:Dataset){
+  setSheetEvidence(null);
   if(dataset.kind==='provisional'){void inspectSaved(dataset.name);return}
   if(dataset.kind==='analysis'&&onInspectAnalysis){onInspectAnalysis(dataset.name);return}
   if(dataset.kind==='analysis'){setAnalysisName(dataset.name);setAnalysisPath([]);setSourceJump(null);return}
@@ -726,9 +750,10 @@ export function ArtefactFilePanel({artefact,api,disabled,chatDrop=true,pane,pane
    setEditing(false);setRemoveConfirm(null);setOpenChartDraft(false);setChartDataset(dataset);setChartFile(file);
    return;
   }
+  if(file&&['csv','xls','xlsx'].includes(file.format)&&Array.isArray((dataset.spec as any)?.columns)){setSheetEvidence({dataset,file});return}
   selectDataset(dataset);
  }
- function returnToAnalysis(){setHtml(null);savedRequest.current++;recipeRequest.current++;gridRequest.current++;setAnalysisNavigationRevision(value=>value+1);setSourceJump(null);setCombined(null);setChartFile(null);setChartDataset(null);setEditing(false);setOpenDataset(null);setSaved(null);void refresh().catch(error=>setError(error.message))}
+ function returnToAnalysis(){setSheetEvidence(null);setHtml(null);savedRequest.current++;recipeRequest.current++;gridRequest.current++;setAnalysisNavigationRevision(value=>value+1);setSourceJump(null);setCombined(null);setChartFile(null);setChartDataset(null);setEditing(false);setOpenDataset(null);setSaved(null);void refresh().catch(error=>setError(error.message))}
  function openAnalysisSource(target:string,index:number){
   const dataset=inventory.datasets.find(item=>item.name===target);if(!dataset){setError('Source dataset is no longer available.');return}
   setError('');setCombined(null);setChartFile(null);setChartDataset(null);setEditing(false);
@@ -920,7 +945,7 @@ export function ArtefactFilePanel({artefact,api,disabled,chatDrop=true,pane,pane
      {notice&&<p role="status">{notice}</p>}
      {error&&<p role="alert">{error}</p>}
     </div>
-   </>:analysisName!==null&&!sourceJump?null:html?<HtmlSourceReview key={html.file.id+'/'+(html.dataset?.name??'new')} artefact={artefact} file={html.file} dataset={html.dataset} api={api} disabled={disabled}
+   </>:analysisName!==null&&!sourceJump?null:sheetEvidence?<SheetEvidence key={sheetEvidence.dataset.name+sheetEvidence.dataset.version} {...sheetEvidence} artefact={artefact} api={api} onClose={()=>{setSheetEvidence(null);if(sourceJump)returnToAnalysis()}} onAdjust={()=>{selectDataset(sheetEvidence.dataset);setSheetEvidence(null)}}/>:html?<HtmlSourceReview key={html.file.id+'/'+(html.dataset?.name??'new')} artefact={artefact} file={html.file} dataset={html.dataset} api={api} disabled={disabled}
     onClose={()=>sourceJump?returnToAnalysis():setHtml(null)} onSaved={()=>{setHtml(null);if(sourceJump)returnToAnalysis();else void refresh().catch(e=>setError(e.message))}}/>:combined?<CombinedReview artefact={artefact} dataset={combined} files={inventory.files} api={api} disabled={disabled}
     onClose={()=>{if(sourceJump)returnToAnalysis();else{setCombined(null);void refresh().catch(error=>setError(error.message))}}}
     onExtend={()=>{void api('/api/artefact-files?artefact='+encodeURIComponent(artefact)).then((result:Inventory)=>{

@@ -34,8 +34,8 @@ Someone reviewing a dashboard can start with a number on screen, trace it to the
 | Question | Where to look |
 | --- | --- |
 | Did the report actually say that? | Choose **View data sources** under a linked chart or table. Open the dataset and **Review source** to compare the extract with the highlighted report. Check the period, unit, scale and footnotes. For a merged dataset, select a value to see which sources contributed and resolve conflicting readings. |
-| How did these rows become that result? | Choose **Explain calculation** on a linked output, or **Inspect → Data logic**. Pick the relevant calculation to see its plain-English explanation, code and available input/output evidence. A saved Python analysis can also show worked test cases with expected and actual results. |
-| Who checked it, and what changed afterwards? | Open **Inspect → Review tracker**. Each saved extract and tracked code section has its own status, reviewer, time and comment history. Changing a reviewed item can return it to **Needs review** while an unrelated approval stays in place. |
+| How did these rows become that result? | Choose **Explain calculation** on a linked output, or **How it works**. Pick the relevant calculation to see its plain-English explanation, code and available input/output evidence. A saved Python analysis can also show worked test cases with expected and actual results. |
+| Who checked it, and what changed afterwards? | Open the **sign-off count** in the Spark toolbar. Each saved extract and tracked code section has its own status, reviewer, time and comment history. Changing a reviewed item can return it to **Needs review** while an unrelated approval stays in place. |
 
 For a worked example that follows a figure from two reports through a percentage calculation to sign-off, see the [reviewer’s guide](docs/reviewing-a-spark.md).
 

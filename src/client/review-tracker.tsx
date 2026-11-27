@@ -1,3 +1,4 @@
+import {DialogHeader} from './studio-controls';
 import {createPortal} from 'react-dom';
 import React,{createContext,useContext,useEffect,useId,useLayoutEffect,useRef,useState} from 'react';
 type Status='pending'|'changes'|'approved';
@@ -29,14 +30,15 @@ export function useReviewTracker(artefact:string,revision:string,version:number,
  }
  return {focusKey,setFocusKey,items:data?.scope===scope?data.items:[],loaded:data?.scope===scope,error,save};
 }
-export const ReviewContext=createContext<ReturnType<typeof useReviewTracker>|null>(null);
+export const ReviewContext=createContext<(ReturnType<typeof useReviewTracker>&{openItem?:(item:ReviewItem)=>void})|null>(null);
 export function ReviewControl({itemKey,version,revision,onOpenDataset,inlineCode}:{inlineCode?:string;itemKey:string;version?:number;revision?:string;onOpenDataset?:(name:string)=>void}){
  const tracker=useContext(ReviewContext),item=tracker?.items.find(i=>i.key===itemKey);
  const helpers=tracker?.items.filter(i=>item?.helperKeys?.includes(i.key))??[];
  const [openedHelpers,setOpenedHelpers]=useState<ReviewItem[]>([]);
  const opened=useRef<ReviewItem|null>(null);
+ const [justReviewed,setJustReviewed]=useState(false);
  const [open,setOpen]=useState(false),[comment,setComment]=useState(''),[status,setStatus]=useState<Status>('approved'),[busy,setBusy]=useState(false),[error,setError]=useState('');
- useEffect(()=>{setOpen(false);setComment('');setError('')},[itemKey,item?.fingerprint]);
+ useEffect(()=>{setOpen(false);setJustReviewed(false);setComment('');setError('')},[itemKey,item?.fingerprint]);
  const trigger=useRef<HTMLElement|null>(null),popup=useRef<HTMLDivElement>(null),popupId=useId();
  useLayoutEffect(()=>{
   const panel=popup.current,anchor=trigger.current;if(!open||!panel||!anchor)return;
@@ -60,28 +62,30 @@ export function ReviewControl({itemKey,version,revision,onOpenDataset,inlineCode
  if(!tracker||!item||(version!==undefined&&version!==item.version)||(revision!==undefined&&revision!==item.revision))return inlineCode??null;
  async function submit(group=false){
   if(!item||!tracker)return;setBusy(true);setError('');
-  try{await tracker.save(opened.current??item,status,comment,group?openedHelpers:[]);setOpen(false);setComment('');trigger.current?.focus({preventScroll:true})}catch(e){setError((e as Error).message)}finally{setBusy(false)}
+  try{await tracker.save(opened.current??item,status,comment,group?openedHelpers:[]);setJustReviewed(status==='approved');setOpen(false);setComment('');trigger.current?.focus({preventScroll:true})}catch(e){setError((e as Error).message)}finally{setBusy(false)}
  }
  const title=item.title+' · '+labels[item.status];
  function toggle(){if(!item)return;opened.current=item;setOpenedHelpers(helpers);setOpen(!open);setStatus(item.status==='pending'?'approved':item.status)}
- const form=open&&<div id={popupId} ref={popup} popover="auto" role="dialog" aria-label={'Review '+item.title} className="item-review-form" onToggle={e=>{if(e.newState==='closed')setOpen(false)}}><button className="item-review-close" type="button" aria-label="Close review" onClick={()=>{setOpen(false);trigger.current?.focus()}}>×</button><strong>{item.title}</strong><small>{item.version?'Saved version '+item.version:'Saved calculation'}{item.history.length>0&&item.history[0].fingerprint!==item.fingerprint?' · Changed since last review':''}</small>{onOpenDataset?<><DecisionByline item={item}/>{item.history[0]?.fingerprint===item.fingerprint&&item.history[0].comment&&<p>{item.history[0].comment}</p>}<button type="button" onClick={()=>{setOpen(false);onOpenDataset(item.title)}}>Open dataset reviewer</button></>:<><label>Status<select value={status} onChange={e=>setStatus(e.target.value as Status)}>{Object.entries(labels).map(([v,label])=><option key={v} value={v}>{label}</option>)}</select></label>
+ const form=open&&<div id={popupId} ref={popup} popover="auto" role="dialog" aria-label={'Review '+item.title} className="item-review-form" onToggle={e=>{if(e.newState==='closed')setOpen(false)}}><button className="item-review-close" type="button" aria-label="Close review" onClick={()=>{setOpen(false);trigger.current?.focus()}}>×</button><strong>{item.title}</strong><small>{item.version?'Saved version '+item.version:'Saved calculation'}{item.history.length>0&&item.history[0].fingerprint!==item.fingerprint?' · Changed since last review':''}</small>{onOpenDataset?<><DecisionByline item={item}/>{item.history[0]?.fingerprint===item.fingerprint&&item.history[0].comment&&<p>{item.history[0].comment}</p>}<button type="button" onClick={()=>{setOpen(false);onOpenDataset(item.title)}}>Open dataset reviewer</button></>:<><DecisionByline item={item}/><label>Status<select value={status} onChange={e=>setStatus(e.target.value as Status)}>{Object.entries(labels).map(([v,label])=><option key={v} value={v}>{label}</option>)}</select></label>
  <label>Review comment<textarea maxLength={2000} value={comment} onChange={e=>setComment(e.target.value)} rows={2}/></label><button disabled={busy} type="button" onClick={()=>void submit()}>{openedHelpers.length&&status==='approved'?'Sign off step only':'Save review'}</button>
- {!!openedHelpers.length&&status==='approved'&&<><ul>{openedHelpers.map(h=><li key={h.key}>{h.title} · {labels[h.status]}{tracker.items.filter(i=>i.helperKeys?.includes(h.key)).length>1?' · shared with other steps':''}</li>)}</ul><button type="button" disabled={busy} onClick={()=>void submit(true)}>Sign off step and {openedHelpers.length} {openedHelpers.length===1?'function':'functions'}</button></>}</>}{error&&<p role="alert">{error}</p>}
+ {!!openedHelpers.length&&status==='approved'&&<><ul>{openedHelpers.map(h=><li key={h.key}>{h.title} · {labels[h.status]}{tracker.items.filter(i=>i.helperKeys?.includes(h.key)).length>1?' · used by '+tracker.items.filter(i=>i.helperKeys?.includes(h.key)).map(i=>i.title).join(', '):''}</li>)}</ul><button type="button" disabled={busy} onClick={()=>void submit(true)}>Sign off step and {openedHelpers.length} {openedHelpers.length===1?'function':'functions'}</button></>}</>}{error&&<p role="alert">{error}</p>}
  {!!item.history.length&&<details><summary>Review history</summary>{item.history.map(entry=><p key={entry.id}><strong>{labels[entry.status]}</strong> · {entry.reviewer} · {new Date(entry.at).toLocaleString()}{entry.version?' · v'+entry.version:entry.revision?' · revision '+entry.revision.slice(0,8):''}{entry.fingerprint!==item.fingerprint?' · Earlier version':''}{entry.comment&&<><br/>{entry.comment}</>}</p>)}</details>}</div>;
  if(inlineCode!==undefined)return <><span ref={el=>{trigger.current=el}} className={'dataset-read-link '+item.status} role="button" tabIndex={0}
   title={title} aria-label={'Review '+title} aria-haspopup="dialog" aria-expanded={open} aria-controls={open?popupId:undefined}
   onClick={toggle} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();toggle()}}}>{inlineCode}</span>{form&&createPortal(form,document.body)}</>;
- return <div className="item-review"><button ref={el=>{trigger.current=el}} title={title} type="button" aria-haspopup="dialog" aria-controls={open?popupId:undefined} className={'review-chip '+item.status} aria-label={'Review '+item.title+' · '+labels[item.status]} aria-expanded={open} onClick={toggle}>{labels[item.status]}</button>{!onOpenDataset&&<DecisionByline item={item}/>}
+ return <div className="item-review"><button ref={el=>{trigger.current=el}} title={title} type="button" aria-haspopup="dialog" aria-controls={open?popupId:undefined} className={'review-chip '+item.status} aria-label={'Review '+item.title+' · '+labels[item.status]} aria-expanded={open} onClick={toggle}>{labels[item.status]}</button>
  {!!helpers.length&&<small className="helper-review-count">{helpers.filter(h=>h.status==='approved').length} of {helpers.length} functions signed off</small>}
- {form}</div>
+ {justReviewed&&item.status==='approved'&&tracker.openItem&&tracker.items.some(i=>i.status!=='approved')&&<button onClick={()=>tracker.openItem?.(tracker.items.find(i=>i.status!=='approved')!)}>Next outstanding</button>}{form}</div>
 }
 export function ReviewDialog({onClose,onOpen}:{onClose:()=>void;onOpen:(item:ReviewItem)=>void}){
  const dialog=useRef<HTMLDialogElement>(null),tracker=useContext(ReviewContext);
  useEffect(()=>{dialog.current?.showModal()},[]);
+ const [filter,setFilter]=useState('outstanding');
  const items=tracker?.items??[],approved=items.filter(i=>i.status==='approved').length;
- return <dialog ref={dialog} className="review-tracker-dialog" aria-labelledby="tracker-title" onCancel={onClose}><header><div><h2 id="tracker-title">Review tracker</h2>{tracker?.loaded&&<p>{approved} of {items.length} signed off · {items.length-approved} outstanding</p>}</div><button onClick={onClose} aria-label="Close review tracker">×</button></header>
+ return <dialog ref={dialog} className="review-tracker-dialog" aria-labelledby="tracker-title" onCancel={onClose}><DialogHeader id="tracker-title" title="Review tracker" label="Close review tracker" close={onClose}/>{tracker?.loaded&&<p>{approved} of {items.length} signed off · {items.length-approved} outstanding</p>}
+ <nav className="review-filters" aria-label="Review queue">{['outstanding','all'].map(f=><button aria-pressed={filter===f} key={f} onClick={()=>setFilter(f)}>{f==='all'?'All items':'Outstanding'}</button>)}</nav>{tracker?.loaded&&filter==='outstanding'&&items.length>0&&items.length===approved&&<p>Everything is signed off.</p>}
  {tracker?.error?<p role="alert">{tracker.error}</p>:!tracker?.loaded?<p>Loading review status…</p>:!items.length?<p>No saved extracts or code sections to review yet.</p>:Object.entries({dataset:'Data extracts',step:'Calculation steps',helper:'Calculation functions',python:'Python analysis',source:'Dashboard sections'}).map(([kind,title])=>{
- const group=items.filter(i=>i.kind===kind);return group.length>0&&<section key={kind}><h3>{title}</h3>{group.map(i=><button className="review-tracker-row" key={i.key} onClick={()=>{tracker?.setFocusKey(i.key);onOpen(i)}}><span>{i.title}{i.description&&<small>{i.description}</small>}<DecisionByline item={i}/></span><small className={'review-chip '+i.status}>{labels[i.status]}</small></button>)}</section>})}</dialog>
+ const group=items.filter(i=>i.kind===kind&&(filter==='all'||i.status!=='approved'));return group.length>0&&<section key={kind}><h3>{title}</h3>{group.map(i=><button className="review-tracker-row" key={i.key} onClick={()=>{tracker?.setFocusKey(i.key);onOpen(i)}}><span>{i.title.replaceAll('_',' ').replace(/([a-z])([A-Z])/g,'$1 $2')}{/[a-z][A-Z]|_/.test(i.title)&&<small>{i.title}</small>}{i.description&&<small>{i.description}</small>}<DecisionByline item={i}/></span><small className={'review-chip '+i.status}>{labels[i.status]}</small></button>)}</section>})}</dialog>
 }
 export function WholeFileReview({source,file,revision,sections,reads=[],onOpenDataset}:{source:string;file:string;revision:string;sections:ReviewItem[];reads?:{item:ReviewItem;start:number;end:number}[];onOpenDataset?:(name:string)=>void}){
  const ranges=sections.flatMap(item=>{

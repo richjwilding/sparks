@@ -54,10 +54,11 @@ export function HtmlSourceReview({artefact,file,dataset,api,disabled,onClose,onS
   try{await api('/api/file-datasets',{artefact,fileId:file.id,name,mode,spec,expectedVersion:dataset?.version??0});onSaved()}
   catch(e){setError((e as Error).message)}finally{setSaving(false)}
  }
+ const [adjusting,setAdjusting]=useState(!dataset),[mobilePane,setMobilePane]=useState('data');
  const extractionPicker=<label>Extract from <select aria-label="Extraction section" value={section} disabled={saving} onChange={e=>setSection(Number(e.target.value))}>{file.sections.map((s,i)=><option key={i} value={i+1}>{s.label}</option>)}</select></label>;
- return <div className="html-review">
-  <header className="artefact-files-header"><button onClick={onClose} disabled={saving}>← Datasets</button><div><h2>{dataset?.name??'New HTML dataset'}</h2><small><SourceFileLink name={file.name} url={file.source?.url}/></small></div>{dataset&&<ReviewControl itemKey={'dataset/'+dataset.name} version={dataset.version}/>}</header>
-  <div className="html-review-panes" ref={layout} style={{'--html-source-split':split+'%'} as React.CSSProperties}>
+ return <div className="html-review" data-pane={mobilePane}>
+  <header className="artefact-files-header"><button onClick={onClose} disabled={saving}>← Datasets</button><div><h2>{dataset?.name??'New HTML dataset'}</h2><small><SourceFileLink name={file.name} url={file.source?.url}/></small></div>{dataset&&!adjusting&&<button onClick={()=>setAdjusting(true)}>Adjust extraction</button>}{dataset&&<ReviewControl itemKey={'dataset/'+dataset.name} version={dataset.version}/>}</header>
+  <nav className="review-pane-tabs" aria-label="Reviewer panes">{['document','data'].map(id=><button key={id} aria-pressed={mobilePane===id} onClick={()=>setMobilePane(id)}>{id==='document'?'Document':'Extracted data'}</button>)}</nav><div className="html-review-panes" ref={layout} style={{'--html-source-split':split+'%'} as React.CSSProperties}>
    <section aria-label="Original HTML source" className="html-source-pane"><header><h3>Original report</h3></header>
     {page&&<OriginalDocument key={[artefact,file.id,section,page.start].join(':')} {...{api,artefact,section,focus}} fileId={file.id} extraction={page} onPick={pos=>locate(pos,'data')}/>}
    </section>
@@ -67,23 +68,23 @@ export function HtmlSourceReview({artefact,file,dataset,api,disabled,onClose,onS
     onKeyDown={e=>{if(['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();setSplit(Math.max(25,Math.min(75,split+(e.key==='ArrowLeft'?-5:5))))}}}/>
    <section aria-label="Editable extracted table"><header><h3>Extracted data</h3></header>{!dataset&&extractionPicker}<div className="html-grid-scroll" ref={dataRef}>
    {spec&&base&&page&&<table className="dataset-table html-edits"><thead><tr><th>Row</th>{spec.columns.map((c,i)=><th key={c.key}>
-    <input aria-label={'Title for '+c.key} value={c.title??c.header??c.key} maxLength={120} onChange={e=>changeColumn(i,{title:e.target.value})}/>
-    {c.type==='number'&&<div className="html-units"><select aria-label={'Unit for '+c.key} value={unitOption(c.measurement)} onChange={e=>{const [kind,currency]=e.target.value.split(':');changeColumn(i,{measurement:kind?{unit:kind as Measurement['unit'],currency:currency||null,scale:c.measurement?.scale??1,sourceUnit:''}:undefined})}}>{unitOptions.map(([v,l])=><option value={v} key={v}>{l}</option>)}</select>
+    {!adjusting?<span>{c.title??c.header??c.key} {c.measurement?.sourceUnit}</span>:<input aria-label={'Title for '+c.key} value={c.title??c.header??c.key} maxLength={120} onChange={e=>changeColumn(i,{title:e.target.value})}/>}
+    {adjusting&&c.type==='number'&&<div className="html-units"><select aria-label={'Unit for '+c.key} value={unitOption(c.measurement)} onChange={e=>{const [kind,currency]=e.target.value.split(':');changeColumn(i,{measurement:kind?{unit:kind as Measurement['unit'],currency:currency||null,scale:c.measurement?.scale??1,sourceUnit:''}:undefined})}}>{unitOptions.map(([v,l])=><option value={v} key={v}>{l}</option>)}</select>
      <select aria-label={'Reported scale for '+c.key} value={c.measurement?.scale??1} onChange={e=>changeColumn(i,{measurement:{unit:'number',currency:null,sourceUnit:'',...c.measurement,scale:Number(e.target.value)}})}>{scaleOptions.map(([v,l])=><option value={v} key={v}>{l}</option>)}</select></div>}
    </th>)}</tr></thead><tbody>{page.rows.map(r=><tr key={r.row}><th>{r.row}</th>{spec.columns.map((c,i)=>{
     const pos=r.positions[c.key],value=r.values[c.key],change=spec.corrections?.find(x=>x.row===r.row&&x.key===c.key);
     const shown=typeof value==='number'?value/(base.columns[i].measurement?.scale??1):value;
     const original=String(r.originals?.[c.key]?.original??shown??'');
-    return <td key={c.key} title={change?'Corrected · original: '+original:undefined} data-corrected={!!change} data-pos={pos?.join(':')} className={pos&&focus?.join(':')===pos.join(':')?'source-focus':''}><input aria-label={c.key+' row '+r.row} value={change?.value??original} onFocus={()=>pos&&locate(pos,'source')} onChange={e=>changeCell(r.row,c.key,e.target.value,original)}/></td>
+    return <td key={c.key} title={change?'Corrected · original: '+original:undefined} data-corrected={!!change} data-pos={pos?.join(':')} className={pos&&focus?.join(':')===pos.join(':')?'source-focus':''}><input readOnly={!adjusting} aria-label={c.key+' row '+r.row} value={change?.value??original} onFocus={()=>{if(pos){locate(pos,'source');if(!adjusting)setMobilePane('document')}}} onChange={e=>changeCell(r.row,c.key,e.target.value,original)}/></td>
    })}</tr>)}</tbody></table>}</div></section>
   </div>
   {error&&<p role="alert">{error}</p>}{!error&&!page&&<p role="status">Loading source table…</p>}
   {advanced&&<div className="html-review-recipe">{dataset&&extractionPicker}<label>Extraction recipe<textarea value={draft} onChange={e=>setDraft(e.target.value)} rows={5}/></label>
    <button onClick={async()=>{try{const next=JSON.parse(draft);if(next.section!==section)throw Error('Choose the matching extraction section first.');await api('/api/html-source-review',{artefact,fileId:file.id,spec:next});setSpec(next);setBase(next);setStart(undefined);setAdvanced(false);setError('')}catch(e){setError((e as Error).message)}}}>Apply recipe</button></div>}
-  <footer className="html-review-footer"><button aria-expanded={advanced} disabled={!spec||saving} onClick={()=>{setDraft(JSON.stringify(spec,null,2));setAdvanced(!advanced)}}>Recipe</button>{page&&<div><button disabled={page.start===1||saving} onClick={()=>setStart(Math.max(1,page.start-30))}>Previous</button><small>Source rows {page.start}–{page.end} of {page.total}</small><button disabled={page.end===page.total||saving} onClick={()=>setStart(page.end+1)}>Next</button></div>}
+  <footer className="html-review-footer"><button hidden={!adjusting} aria-expanded={advanced} disabled={!spec||saving} onClick={()=>{setDraft(JSON.stringify(spec,null,2));setAdvanced(!advanced)}}>Recipe</button>{page&&<div><button disabled={page.start===1||saving} onClick={()=>setStart(Math.max(1,page.start-30))}>Previous</button><small>Source rows {page.start}–{page.end} of {page.total}</small><button disabled={page.end===page.total||saving} onClick={()=>setStart(page.end+1)}>Next</button></div>}
   {!dataset&&<label>Dataset name <input value={name} onChange={e=>setName(normalizeDatasetName(e.target.value))}/></label>}
-  <select aria-label="Dataset mode" value={mode} onChange={e=>setMode(e.target.value as typeof mode)}><option value="snapshot">Snapshot</option><option value="live">Live</option></select>
-  <button disabled={disabled||!page||saving||!!datasetNameIssue(name)} onClick={()=>void save()}>{saving?'Saving…':'Save dataset'}</button></footer>
+  <select hidden={!adjusting} aria-label="Dataset mode" value={mode} onChange={e=>setMode(e.target.value as typeof mode)}><option value="snapshot">Snapshot</option><option value="live">Live</option></select>
+  <button hidden={!adjusting} disabled={disabled||!page||saving||!!datasetNameIssue(name)} onClick={()=>void save()}>{saving?'Saving…':'Save dataset'}</button></footer>
  </div>
 }
 

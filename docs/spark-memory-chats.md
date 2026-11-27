@@ -2,7 +2,7 @@
 
 ## Available chats
 
-In Studio, open the conversation menu and choose **New chat**. This creates a private conversation on the current Spark. The name is optional. When Preview is expanded, its toolbar offers the same menu under **Chats**. Creating a chat opens its composer, and cancelling keeps Preview expanded. **Edit the draft** starts an independent PI session against the same files, datasets and current draft. **Discuss this Spark** answers questions and accepts context pasted into that conversation. Use the conversation selector to reopen previous chats. Existing messages remain under **Original chat**.
+In Studio, open the conversation menu and choose **New chat**. This creates a private conversation on the current Spark. The name is optional. When Preview is expanded, its toolbar offers the same menu under **Chats**. Creating a chat opens its composer, and cancelling keeps Preview expanded. **Edit** starts an independent PI session against the same files, datasets and current draft. **Ask** answers questions and accepts context pasted into that conversation. Use the conversation selector to reopen previous chats. Existing messages remain under **Original chat**.
 
 Use **Move current chat to trash** in the conversation menu to move the selected chat to **Chat trash** after confirmation. The original chat is permanent. Chat trash is private to each user and Spark, with separate lists for Studio and published discussions. Restore reopens the conversation. **Delete permanently** asks for confirmation and removes that conversation’s history, private calculation replies and run records. Spark files, saved analyses and draft revisions remain available. A running chat must finish or be stopped before deletion.
 

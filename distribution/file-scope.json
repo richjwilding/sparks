@@ -158,6 +158,7 @@
     "src/client/spark-chats.tsx",
     "src/client/slide-format-toolbar.tsx",
     "src/client/slide-viewport.tsx",
+    "src/client/studio-controls.tsx",
     "src/client/style.css",
     "src/client/use-preview-debounce.ts",
     "src/client/web-search-options.tsx",
