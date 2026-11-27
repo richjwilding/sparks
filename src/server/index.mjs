@@ -2,7 +2,7 @@ import {chatTrash,manageChat,chatList,getChat,newChat,editBucket,defaultChatMode
 import {gatheringOperation} from '../worker/acquisition-tools.mjs';
 import {comparisonIntent,sourceChoice,passageAction,coverageStatus,requestsStructuredOutput,decisionGuidance,coveredInputs,coverageBindingDiagnostics,requiresBuiltView,requestsProvisionalReview,startsFileCoverage,downloadRestriction,incompleteAcquisition} from './acquisition-workflow.mjs';
 import {DataAcquisition} from './data-acquisition.mjs';
-import {SourceDataReview} from './source-data-review.mjs';
+import {SourceDataReview,connectedReadReceipt} from './source-data-review.mjs';
 import {FileImports,addSearchFileChoices,userFileUrls,webFileUrl} from './file-imports.mjs';
 import {decideChartLabels} from './decisions.mjs';
 import {ArtefactFiles,localFileObjects,UPLOAD_MAX,chartRows,pdfTableContext,preferredPdfTableRegion} from './artefact-files.mjs';
@@ -210,10 +210,12 @@ async function processTurn(turn,mode,dataDecision){
  const failedWebDownloads=new Map();
  const uploadedSourceFiles=new Set(turn.checkpoint?.uploadedSourceFiles??[]);
  let sourceEvidenceSeen=!!turn.checkpoint?.sourceEvidenceSeen,hasAttachedFiles=false,acquisitionActive=!!turn.checkpoint?.acquisitionActive;
+ const connectedReads=new Map((turn.checkpoint?.connectedReads??[]).map(r=>[JSON.stringify(r),r]));
  const pdfReviewFiles=new Set(turn.checkpoint?.pdfReviewFiles??[]);
  const saveEvidenceCheckpoint=async()=>{
   turn.checkpoint.acquisitionActive=acquisitionActive;turn.checkpoint.coveragePlanId=coveragePlanId;turn.checkpoint.originalsOnly=originalsOnly;turn.checkpoint.needsCoveragePlan=needsCoveragePlan;turn.checkpoint.unplannedSave=unplannedSave;
   if(sourceEvidenceSeen)turn.checkpoint.sourceEvidenceSeen=true;
+  if(connectedReads.size)turn.checkpoint.connectedReads=[...connectedReads.values()];
   if(uploadedSourceFiles.size)turn.checkpoint.uploadedSourceFiles=[...uploadedSourceFiles];
   if(pdfReviewFiles.size)turn.checkpoint.pdfReviewFiles=[...pdfReviewFiles];
   await store.saveBuildCheckpoint(turn,turn.checkpoint);
@@ -315,7 +317,7 @@ async function processTurn(turn,mode,dataDecision){
   }
   diagnostics.push(...observationDiagnostics);
   if(!diagnostics.length&&(researchContext||names.length)){
-   diagnostics.push(...await sourceDataReview.check({source,intent:turn.checkpoint?.originalPrompt??turn.prompt,datasets:inventory.datasets,plan:acquisition.plan,verified:acquisition.verifiedDatasets??[],model:turn.model,signal:controller.signal}));
+   diagnostics.push(...await sourceDataReview.check({source,intent:turn.checkpoint?.originalPrompt??turn.prompt,datasets:inventory.datasets,connectedReads:[...connectedReads.values()],plan:acquisition.plan,verified:acquisition.verifiedDatasets??[],model:turn.model,signal:controller.signal}));
   }
   return diagnostics;
  };
@@ -673,7 +675,10 @@ async function processTurn(turn,mode,dataDecision){
   if(operation==='schema')return gateway.schema(turn.user,turn.artefact,turn.dataSelection?.documents,turn.dataSelection?.queries);
   if(operation==='analytics'&&turn.dataSelection&&payload?.request?.inputs?.query)throw new Fault(409,'Analyse newly selected sources through the runtime SDK after this request completes');
   if(operation==='analytics')return analytics.invoke(turn.user,turn.artefact,payload);
-  if(operation==='query'){sourceEvidenceSeen=true;let result=await gateway.query(turn.user,turn.artefact,payload,turn.dataSelection?.documents,turn.dataSelection?.queries,{live:!!turn.dataSelection,signal:controller.signal});if(payload.dataset==='uploaded-file'&&result.rows?.length){await dataAcquisition.verifyDataset(turn.user,turn.artefact,payload.name);if(coveragePlanId)await refreshCoverage();else if(!needsCoveragePlan)acquisitionActive=false}if(payload.dataset==='exa'){
+  if(operation==='query'){sourceEvidenceSeen=true;let result=await gateway.query(turn.user,turn.artefact,payload,turn.dataSelection?.documents,turn.dataSelection?.queries,{live:!!turn.dataSelection,signal:controller.signal});
+   const receipt=connectedReadReceipt(payload,result);
+   if(receipt&&connectedReads.size<64)connectedReads.set(JSON.stringify(receipt),receipt);
+   if(payload.dataset==='uploaded-file'&&result.rows?.length){await dataAcquisition.verifyDataset(turn.user,turn.artefact,payload.name);if(coveragePlanId)await refreshCoverage();else if(!needsCoveragePlan)acquisitionActive=false}if(payload.dataset==='exa'){
    result=await dataAcquisition.capture(turn.user,turn.artefact,payload,result);
    addSearchFileChoices(result.rows??[],webImportUrls);
   }
@@ -748,7 +753,7 @@ async function processTurn(turn,mode,dataDecision){
    }
    const uploadDiagnostics=await checkUploadedSources(projectSource(payload.source,editingModules));
    if(uploadDiagnostics.length){
-    if(!literalUploadedDatasetNames(projectSource(payload.source,editingModules)).length)acquisitionActive=true;
+    if(!connectedReads.size&&!literalUploadedDatasetNames(projectSource(payload.source,editingModules)).length)acquisitionActive=true;
     candidate=null;repairDiagnostics=uploadDiagnostics;lastRejection=new Error(repairDiagnostics.join('\n'));
     event(turn,{type:'diagnostics',diagnostics:repairDiagnostics});
     if(sourceBudget.checked(false))sourcePause=Object.assign(new Fault(429,'Several consecutive data-provenance checks failed. Pending work is saved for resume.'),{code:'BUILD_SOURCE_PAUSED'});
@@ -931,6 +936,7 @@ async function processTurn(turn,mode,dataDecision){
    if(uploadedSourceFiles.size)turn.checkpoint.uploadedSourceFiles=[...uploadedSourceFiles];
    turn.checkpoint.acquisitionActive=acquisitionActive;turn.checkpoint.coveragePlanId=coveragePlanId;turn.checkpoint.originalsOnly=originalsOnly;turn.checkpoint.needsCoveragePlan=needsCoveragePlan;turn.checkpoint.unplannedSave=unplannedSave;
    if(sourceEvidenceSeen)turn.checkpoint.sourceEvidenceSeen=true;
+  if(connectedReads.size)turn.checkpoint.connectedReads=[...connectedReads.values()];
    if(pdfReviewFiles.size)turn.checkpoint.pdfReviewFiles=[...pdfReviewFiles];
    if(comparisonPlan)turn.checkpoint.comparisonPlan=comparisonPlan;
 

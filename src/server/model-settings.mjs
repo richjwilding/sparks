@@ -50,9 +50,13 @@ function profilesFor(provider){
 }
 async function withReasoning(model){
  if(!model||!validProvider(model.provider)||!validId(model.id))throw new Fault(400,'Invalid model reference');
- if(typeof model.reasoning==='boolean')return model;
+ if(typeof model.reasoning==='boolean'&&model.contextWindow&&model.maxTokens)return model;
  const known=modelProfile(model.provider,model.id,await profilesFor(model.provider));
- return known?{...model,reasoning:known.reasoning}:model;
+ if(!known)return model;
+ const contextWindow=model.contextWindow??known.contextWindow;
+ return {...model,reasoning:model.reasoning??known.reasoning,contextWindow,
+  maxTokens:model.maxTokens??Math.min(known.maxTokens??8192,contextWindow??32768),
+  vision:model.vision??known.input?.includes('image'),tools:model.tools??known.tools};
 }
 export function catalogReasoning(row,profile){
  if(Array.isArray(row.supported_parameters))return row.supported_parameters.some(p=>p==='reasoning'||p==='reasoning_effort');

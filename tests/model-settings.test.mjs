@@ -170,6 +170,7 @@ test('GPT-6.2 authoring streams local function calls through Responses with stat
  const settings=new ModelSettings({store:{recordRead:async()=>({models:[{id,provider:'openai',reasoning:true}],assignments:{build:[ref],chat:[ref]}})}});
  const model=await settings.model('build',ref);
  assert.equal(model.api,'openai-responses');
+ assert.ok(model.maxTokens>8192);assert.ok(model.contextWindow>32768);
  assert.equal((await settings.model('chat',ref)).api,'openai-completions');
  const body={model:id,input:[{role:'user',content:'Test'}],tools:[{type:'function',name:'lookup',parameters:{type:'object'}}],store:true,stream:true};
  const context={model,controller:new AbortController()};

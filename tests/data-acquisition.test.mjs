@@ -7,7 +7,7 @@ import {randomUUID} from 'node:crypto';
 import {Store} from '../src/server/store.mjs';
 import {ArtefactFiles,localFileObjects} from '../src/server/artefact-files.mjs';
 import {DataAcquisition,provisionalSources} from '../src/server/data-acquisition.mjs';
-import {SourceDataReview} from '../src/server/source-data-review.mjs';
+import {SourceDataReview,connectedReadReceipt} from '../src/server/source-data-review.mjs';
 import {UploadedData} from '../src/server/uploaded-data.mjs';
 import {Publications} from '../src/server/publications.mjs';
 
@@ -505,4 +505,18 @@ test('an attached but incomplete original enables targeted recovery without auth
  assert.ok(wf.nextActions.some(a=>a.stage==='search-alternatives'&&a.requirementId==='north'));
  await x.service.invoke('full',x.id,{action:'recover',requirementId:'north',query:'North historical daily archives'},{search:async()=>({rows:[]})});
  await assert.rejects(x.propose(),e=>e.status===409||e.status===400);
+});
+
+test('source review sees the exact authorized connected dataset separately from saved uploads',async()=>{
+ const query={dataset:'ccbrain-dataset',name:'source-id',limit:8};
+ const result={rows:[{margin:12345}],provenance:{connector:'example'}};
+ const receipt=connectedReadReceipt(query,result);
+ assert.deepEqual(receipt,{dataset:query.dataset,name:query.name,connector:'example',columns:['margin']});
+ assert.equal(connectedReadReceipt({dataset:'exa'},result),null);
+ assert.equal(connectedReadReceipt(query,{...result,rows:[]}),null);
+ const review=new SourceDataReview({model:async({input})=>{
+  assert.deepEqual(input.datasets,[]);assert.deepEqual(input.connectedReads,[receipt]);
+  assert.ok(!JSON.stringify(input).includes('12345'));return {output:{allowed:true,diagnostics:[]}};
+ }});
+ assert.deepEqual(await review.check({source:'useQuery({dataset:"ccbrain-dataset",name:"source-id",limit:100})',intent:'Show margins',datasets:[],connectedReads:[receipt]}),[]);
 });
