@@ -156,3 +156,11 @@ test('catalog tests a selected credential without changing the active key and re
  await service.save('admin',{expectedVersion:2,models:[],useHost:{openai:false}});
  assert.equal(await service.key('openai'),saved);
 });
+
+test('OpenAI discovery recognises documented 6.2 models without inferring capabilities for variants',async()=>{
+ const service=new ModelSettings({admin:{require(){}},store:{recordRead:async()=>null}});
+ const ids=['gpt-6.2-sol','gpt-6.2-astra','gpt-6.2-sol-unverified'];
+ const rows=await service.catalog('admin',{provider:'openai',apiKey:'sk-'+'a'.repeat(40)},async()=>Response.json({data:ids.map(id=>({id}))}));
+ assert.deepEqual(rows.filter(m=>m.reasoning).map(m=>m.id),['gpt-6.2-astra','gpt-6.2-sol']);
+ assert.ok(rows.find(m=>m.id==='gpt-6.2-sol').contextWindow>0);
+});

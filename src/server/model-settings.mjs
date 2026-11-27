@@ -36,6 +36,14 @@ async function readProfiles(provider){
 }
 
 const registry=new Map();
+// OpenAI's model list omits capabilities. Exact documented profiles bridge gaps
+// until the pinned registry catches up: https://developers.openai.com/api/docs/models
+const openAI62=new Set(['gpt-6.2-astra','gpt-6.2-sol']);
+function modelProfile(provider,id,profiles){
+ return profiles.get(id)??(provider==='openai'&&openAI62.has(id)
+  ? {reasoning:true,input:['text','image'],contextWindow:1050000,maxTokens:128000,tools:true}
+  : undefined);
+}
 function profilesFor(provider){
  if(!registry.has(provider))registry.set(provider,readProfiles(provider));
  return registry.get(provider);
@@ -43,7 +51,7 @@ function profilesFor(provider){
 async function withReasoning(model){
  if(!model||!validProvider(model.provider)||!validId(model.id))throw new Fault(400,'Invalid model reference');
  if(typeof model.reasoning==='boolean')return model;
- const known=(await profilesFor(model.provider)).get(model.id);
+ const known=modelProfile(model.provider,model.id,await profilesFor(model.provider));
  return known?{...model,reasoning:known.reasoning}:model;
 }
 export function catalogReasoning(row,profile){
@@ -125,9 +133,9 @@ export class ModelSettings{
   }
   const profiles=provider==='openrouter'?new Map():await profilesFor(provider);
   return rows.map(row=>{
-   const id=provider==='fireworks'?row.name:row.id,profile=profiles.get(id);
+   const id=provider==='fireworks'?row.name:row.id,profile=modelProfile(provider,id,profiles);
    return {id,reasoning:catalogReasoning(row,profile),vendor:provider==='fireworks'?row.huggingFaceId?.split('/')[0]?.toLowerCase():undefined,
-    tools:Array.isArray(row.supported_parameters)?row.supported_parameters.includes('tools'):undefined,
+    tools:Array.isArray(row.supported_parameters)?row.supported_parameters.includes('tools'):profile?.tools,
     vision:row.architecture?.input_modalities?.includes('image')??row.supportsImageInput??row.supportsImage??row.capabilities?.image_input?.supported??profile?.input?.includes('image'),
     contextWindow:row.context_length??row.contextLength??row.max_input_tokens??profile?.contextWindow,
     maxTokens:row.top_provider?.max_completion_tokens??row.max_tokens??profile?.maxTokens};
