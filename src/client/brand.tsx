@@ -1,6 +1,7 @@
 import React from 'react';
 // Official wordmark from https://www.co-created.com/, viewed 28 October 2026.
-export function Brand(){return <a className="brand" href="/" aria-label="Sparks by Co-Created"><span className="brand-product"><svg aria-hidden="true" viewBox="0 0 24 24" width="25" height="25"><path fill="currentColor" d="M13 1 4 13h7l-1 10 10-14h-7z"/></svg><span>Sparks</span></span><span className="brand-company"><span>BY</span><svg aria-hidden="true" width="90" height="20" viewBox="0 0 135 30" fill="none" >
+export function SparkMark(){return <svg aria-hidden="true" viewBox="0 0 24 24" width="25" height="25"><path fill="currentColor" d="M13 1 4 13h7l-1 10 10-14h-7z"/></svg>}
+export function Brand(){return <a className="brand" href="/" aria-label="Sparks by Co-Created"><span className="brand-product"><SparkMark/><span>Sparks</span></span><span className="brand-company"><span>BY</span><svg aria-hidden="true" width="90" height="20" viewBox="0 0 135 30" fill="none" >
   <path d="M57.0791 30H60.4267V16.2819H64.9348V30H68.2824V17.3163C68.2824 16.1469 67.8806 15.2474 67.0326 14.6627C67.8806 14.1229 68.2824 13.3583 68.2824 12.3238V3.82309C68.2824 1.25937 67.0326 0 64.4884 0H57.0791V30ZM60.4267 3.37332H64.9348V12.9085H60.4267V3.37332Z" fill="currentColor"></path>
   <path d="M71.627 30H80.1556V26.6267H75.0113V16.2819H80.1556V12.9085H75.0113V3.37332H80.1104V0H71.627V30Z" fill="currentColor"></path>
   <path d="M94.7023 30V3.82309C94.7023 1.25937 93.4525 0 90.9083 0H87.293C84.7488 0 83.499 1.25937 83.499 3.82309V30H86.8466V16.2819H91.3547V30H94.7023ZM91.3547 3.37332V12.9085H86.8466V3.37332H91.3547Z" fill="currentColor"></path>

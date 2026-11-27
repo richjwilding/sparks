@@ -3,6 +3,38 @@ import {isExampleSpark} from './example-sparks.mjs';
 import {WebSearchOptions,type WebSearchSettings} from './web-search-options';
 import React,{useMemo,useState,useRef,useEffect} from 'react';
 export type Experiment={id:string;kind?:string;title:string;owner?:string;tags?:string[];created?:string;sourceArtefact?:string;mcpSources?:string[];mcpTenants?:Record<string,string>;metadataVersion?:number;dataVersion?:number;exa?:WebSearchSettings;canManage?:boolean;deletedAt?:string};
+const recentLimit=6;
+export function useRecentSparks(user:string|undefined,items:Experiment[],selected:string){
+ const [visits,setVisits]=useState<{user:string;ids:string[]}>({user:'',ids:[]});
+ const available=items.some(item=>item.id===selected);
+ useEffect(()=>{
+  if(!user||!available)return;
+  const key='sparks.recent.'+user;
+  let stored:string[]=[];
+  try{
+   const raw:unknown=JSON.parse(localStorage.getItem(key)??'[]');
+   if(Array.isArray(raw))stored=raw.filter((id):id is string=>typeof id==='string');
+  }catch{/* Storage can be unavailable in a private browser. */}
+  const ids=[selected,...stored.filter(id=>id!==selected)].slice(0,recentLimit);
+  try{localStorage.setItem(key,JSON.stringify(ids))}catch{/* Keep this session usable. */}
+  setVisits(previous=>{
+   if(stored.length||previous.user!==user)return {user,ids};
+   return {user,ids:[selected,...previous.ids.filter(id=>id!==selected)].slice(0,recentLimit)};
+  });
+ },[user,selected,available]);
+ const byId=new Map(items.map(item=>[item.id,item]));
+ const recent=(visits.user===user?visits.ids:[]).flatMap(id=>byId.get(id)??[]);
+ // Fill a new browser's unused shortcuts with the newest available Sparks.
+ const newest=items.filter(item=>item.created&&!recent.includes(item)).sort((a,b)=>b.created!.localeCompare(a.created!));
+ return [...recent,...newest].slice(0,recentLimit);
+}
+export function RecentSparkButtons({items,selected,onSelect}:{items:Experiment[];selected:string;onSelect:(id:string)=>void}){
+ return <div className="rail-shortcuts" role="group" aria-label="Recent Sparks">{items.map(item=>{
+  const words=item.title.trim().split(/\s+/);
+  const initials=(words.length>1?words[0].slice(0,1)+words[1].slice(0,1):words[0].slice(0,2)).toUpperCase();
+  return <button key={item.id} title={item.title} aria-label={'Open '+item.title} aria-current={item.id===selected?'page':undefined} onClick={()=>onSelect(item.id)}>{initials}</button>;
+ })}</div>;
+}
 export function ExperimentList({items,deleted,selected,onSelect,onChanged,onManage,api}:{items:Experiment[];deleted:Experiment[];selected:string;onSelect:(id:string)=>void;onChanged:()=>Promise<void>;onManage:(a:Experiment)=>void;api:(path:string,body:unknown)=>Promise<any>}){
  const [search,setSearch]=useState(''),[sort,setSort]=useState('newest'),[tag,setTag]=useState(''),[trash,setTrash]=useState(false),[error,setError]=useState(''),[busy,setBusy]=useState(false);
  const source=trash?deleted:items.map(a=>a.sourceArtefact?a:{...a,title:({technology:'Technology scope',timeline:'Project timeline',knowledge:'CC Brain workspace'} as Record<string,string>)[a.id]??a.title}),allTags=[...new Set(source.flatMap(a=>a.tags??[]))].sort();
