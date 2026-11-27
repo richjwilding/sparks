@@ -723,6 +723,21 @@ test('HTML review edits retain original cells and use the source scale on replay
  assert.equal(sections[0].rows[1][1],'3');
 });
 
+test('single HTML table inspection returns bounded source rows and leaves ambiguous pages for search',async t=>{
+ const dir=await mkdtemp(join(tmpdir(),'sparks-table-inspection-'));
+ const store=new Store(dir),files=new ArtefactFiles(store,localFileObjects(join(dir,'objects')));
+ t.after(async()=>{await store.close();await rm(dir,{recursive:true,force:true})});
+ const table='<table><tr><th>Month</th><th>Value</th></tr><tr><td>June</td><td>3</td></tr><tr><td>May</td><td>2</td></tr><tr><td>April</td><td>1</td></tr></table>';
+ const upload=html=>files.upload('full','dashboard',{name:'observations.html',bytes:Buffer.from(html).toString('base64')});
+ const {id}=await upload(table);
+ assert.deepEqual(await files.inspectSingleHtmlTable('full','dashboard',id),{fileId:id,section:2,rowCount:4,sampleRows:[
+  {row:1,cells:['Month','Value']},{row:2,cells:['June','3']},{row:4,cells:['April','1']}
+ ]});
+ const multiple=await upload(table+table);
+ assert.equal(await files.inspectSingleHtmlTable('full','dashboard',multiple.id),undefined);
+ assert.equal((await files.list('full','dashboard')).datasets.length,0);
+});
+
 test('review an HTML original, save a correction, reopen it and query the snapshot',async t=>{
  const dir=await mkdtemp(join(tmpdir(),'sparks-review-'));
  const store=new Store(dir),files=new ArtefactFiles(store,localFileObjects(join(dir,'objects')));

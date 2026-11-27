@@ -409,6 +409,19 @@ export class ArtefactFiles {
    return {removed:file.id};
   });
  }
+ async inspectSingleHtmlTable(user,id,fileId){
+  const file=this.file(await this.state(user,id),fileId);
+  // The first HTML section is page text. Multiple tables need a targeted search.
+  if(!['html','htm'].includes(file.format)||file.sections.length!==2)return;
+  const sections=await this.content(file);
+  await this.state(user,id);
+  const rows=sections[1].rows;
+  if(rows.length<2)return;
+  const sampleRows=[...new Set([0,1,rows.length-1])].map(index=>({
+   row:index+1,cells:rows[index].slice(0,12).map(value=>String(value??'').slice(0,100))
+  }));
+  return {fileId,section:2,rowCount:rows.length,sampleRows};
+ }
  async raw(user,id,input,{maxRows=30}={}) {
   if(!inputKeys(input,['fileId','section','startRow','limit','query','offset','context','row','characterOffset']))
    throw new Fault(400,'Invalid file read');

@@ -268,8 +268,18 @@ async function processTurn(turn,mode,dataDecision){
   if(candidates.length)inspectedSourceContent.add(file.id);
   return {fileId:file.id,query,candidates:candidates.map(({page,candidateId,assessment,labels})=>({page,candidateId,assessment,labels:labels?.slice(0,10)}))};
  };
- const inspectAfterSave=async()=>{
-  try{return await inspectPlannedOriginal()}catch(error){
+ const inspectAfterSave=async(file,requirements=[])=>{
+  try{
+   if(requirements.length&&['html','htm'].includes(file?.format)){
+    const sample=await artefactFiles.inspectSingleHtmlTable(turn.user,turn.artefact,file.id);
+    if(sample){
+     inspectedSourceContent.add(file.id);
+     return {...sample,requirementIds:requirements.map(item=>item.id),
+      guidance:'Assess this original now with acquire_data assess. Cite the section and a sample row, choose fit and describe coverage against the request. The first and last rows are samples. Read further if continuity or units are unclear. For a sufficient source use suggest_file_dataset on this section, then configure_file_dataset to save it.'};
+    }
+   }
+   return await inspectPlannedOriginal();
+  }catch(error){
    // Candidate inspection cannot undo an already completed attachment or plan save.
    return {unavailable:true,reason:error.message};
   }
@@ -382,7 +392,15 @@ async function processTurn(turn,mode,dataDecision){
    await dataAcquisition.recordOriginal(turn.user,turn.artefact,{url:payload.url??payload.uri,fileId:result.id,status:'attached'});
    if(sparkKind==='web'){uploadedSourceFiles.add(result.id);hasAttachedFiles=true}
    pdfFiles=(await artefactFiles.list(turn.user,turn.artefact)).files.filter(file=>file.format==='pdf');comparisonRequired=isPdfComparison(requestIntent,pdfFiles);
-   event(turn,{type:'activity',text:'Attached file '+result.name});return {...result,fileId:result.id,datasetSaved:false,candidateInspection:await inspectAfterSave(),acquisition:await acquisitionWorkflow()};
+   event(turn,{type:'activity',text:'Attached file '+result.name});
+   const acquisition=await acquisitionWorkflow();
+   const requirements=web&&coveragePlanId===acquisition.planId?acquisition.coverage.filter(item=>
+    item.shortlist?.some(candidate=>candidate.url===payload.url&&!candidate.assessment)):[];
+   const candidateInspection=await inspectAfterSave(result,requirements);
+   // In a batch each receipt should direct PI to this original. The full plan is available via inspect.
+   const progress=candidateInspection?.sampleRows?{stage:acquisition.stage,planId:acquisition.planId,
+    nextActions:acquisition.nextActions.filter(action=>action.arguments?.fileId===result.id)}:acquisition;
+   return {...result,fileId:result.id,datasetSaved:false,candidateInspection,acquisition:progress};
   }
   if(operation==='read-artefact-files'){
    const result=await artefactFiles.raw(turn.user,turn.artefact,payload);
