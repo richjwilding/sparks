@@ -33,3 +33,49 @@ test('email access is pending until a verified workspace identity signs in, pers
  await assert.rejects(fresh.share('full',x.a.id,{expectedVersion:2,members:[{email:'bob@example.test',write:false},{email:'BOB@example.test',write:true}],requestId:randomUUID()}),e=>e.status===400);
 });
 test('a published release does not inherit a new draft MCP connector binding',async t=>{const x=await setup(t);await x.p.update('full',x.a.id,x.publish());x.base.state.experiments[x.a.id].mcpSources=['xero'];await x.p.run('full',x.a.id,null,async()=>assert.deepEqual((await x.store.artefact(x.a.id)).mcpSources,[]));assert.deepEqual((await x.store.artefact(x.a.id)).mcpSources,['xero'])});
+
+test('private conversations preserve the original, isolate edit transcripts and reject cross-chat request replays',async t=>{
+ const {chatList,newChat,getChat,editBucket}=await import('../src/server/spark-chats.mjs');
+ const x=await setup(t),id=x.a.id;
+ const edit=await newChat(x.store,'full',id,'edit','Follow-up edit'),qa=await newChat(x.store,'full',id,'discuss','Check the figures');
+ assert.deepEqual((await chatList(x.store,'full',id)).map(c=>c.id),['original',edit.id,qa.id]);
+ await assert.rejects(getChat(x.store,'full',id,edit.id,true),e=>e.status===404);
+ await assert.rejects(getChat(x.store,'restricted',id,edit.id),e=>e.status===403);
+ const key=randomUUID(),{turn}=x.store.turn('full',id,'private prompt',key,{chatId:edit.id});
+ assert.equal((await x.store.messages('full',editBucket(id,edit.id)))[0].text,'private prompt');
+ assert.equal((await x.store.messages('full',id)).length,1);
+ assert.equal((await x.store.turns('full',id,'original')).length,0);
+ assert.equal((await x.store.turns('full',id,edit.id))[0].id,turn.id);
+ assert.throws(()=>x.store.turn('full',id,'private prompt',key,{chatId:'original'}),/identity already used/);
+});
+
+test('independent release chat modes never confer a draft edit grant',async t=>{
+ const x=await setup(t),a=x.a.id;
+ await x.p.share('full',a,{expectedVersion:0,members:[{user:'restricted',write:true}],requestId:randomUUID()});
+ const service=new PublishedChat({publications:x.p,model:async()=>{throw Error('unexpected model call')}});
+ let v=0;
+ for(const discuss of [false,true])for(const edit of [false,true]){
+  await x.p.update('full',a,{...x.publish(v++),chatModes:{discuss,edit}});
+  await x.p.run('restricted',a,null,async()=>{
+   assert.deepEqual((await x.store.artefact(a)).chatModes,{discuss,edit});
+   if(discuss)await service.allowed('restricted',a);
+   else await assert.rejects(service.start('restricted',a,{text:'Ask',requestId:randomUUID()}),e=>e.status===403);
+  });
+  await assert.rejects(x.base.authorize('restricted',a,'edit'),e=>e.status===403);
+ }
+});
+
+test('discussion follows up with private context, keeps different chats separate and leaves the draft untouched',async t=>{
+ const x=await setup(t),id=x.a.id,seen=[];
+ const chat=new PublishedChat({publications:x.p,gateway:new ExperimentGateway(new DataGateway(randomBytes(32)),x.store,randomBytes(32)),draft:true,
+  model:async({input})=>{seen.push(input);return {output:'Answered privately'}}});
+ t.after(()=>chat.close());
+ for(const [chatId,text] of [['one','Our reporting year starts in June'],['two','What data is available?'],['one','What did I say?']]){
+  const job=await chat.start('full',id,{chatId,text,requestId:randomUUID()});
+  for(let n=0;n<1000;n++){const j=await chat.get('full',id,job.id);if(j.status==='completed')break;if(j.status==='failed')throw Error(j.error);await new Promise(r=>setTimeout(r,2))}
+ }
+ assert.equal(seen.length,3);assert.ok(!JSON.stringify(seen[1].history).includes('June'));
+ assert.ok(JSON.stringify(seen[2].history).includes('June'));
+ assert.equal((await chat.messages('full',id,{chatId:'one'})).length,4);
+ assert.equal(await x.base.head(id),x.r.id);assert.equal((await x.base.messages('full',id)).length,1);
+});

@@ -21,6 +21,8 @@ Portability includes the data and schema, not just a screenshot or exported docu
 
 The studio includes streaming agent activity, model/reasoning/budget controls, resumable authoring, history, tagging/search, publishing and named-user sharing. Published outputs and source data have separate permissions. Connected data goes through a backend gateway; models and generated pages do not receive source credentials.
 
+Use **New chat** on an existing Spark to discuss its data or edit its draft. Switch conversations to return to earlier work. On publication, the owner chooses whether viewers can discuss the released version and whether existing editors can start or resume a draft editing chat. [Chat modes and history](docs/spark-memory-chats.md#available-chats)
+
 Word support and a universal typed connector SDK remain roadmap work. See [connector contracts](docs/connector-interface-contract.md) for implemented versus proposed extension boundaries.
 
 ## Confidence through inspectable data and logic

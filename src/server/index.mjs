@@ -1,3 +1,4 @@
+import {chatList,getChat,newChat,editBucket,defaultChatModes} from './spark-chats.mjs';
 import {gatheringOperation} from '../worker/acquisition-tools.mjs';
 import {comparisonIntent,sourceChoice,passageAction,coverageStatus,requestsStructuredOutput,decisionGuidance,coveredInputs,coverageBindingDiagnostics,requiresBuiltView,requestsProvisionalReview,startsFileCoverage,downloadRestriction,incompleteAcquisition} from './acquisition-workflow.mjs';
 import {DataAcquisition} from './data-acquisition.mjs';
@@ -117,7 +118,28 @@ let connectorRegistry;const oauthBroker=new OAuthBroker({store,key:vaultKey,orig
 
 const analytics=await new Analytics({store,gateway,...(process.env.FAST_RELEVANCE_FIXTURE==='1'?{decision:await (async()=>{if(!/^\.phase0\/browser-test-/.test(process.env.STATE_DIR??'')||process.env.ANALYTICS_FIXTURE!=='1')throw Error('Decision double requires disposable analytics-test state');return (await import('../../tests/fixtures/relevance-model.mjs')).relevanceDecision})()}:{}),model:process.env.ANALYTICS_FIXTURE==='1'?await (async()=>{if(!/^\.phase0\/browser-test-/.test(process.env.STATE_DIR??''))throw Error('Analytics double requires disposable test state');return (await import('../../tests/fixtures/analytics-model.mjs')).analyticsModel})():analyseWithModel,cache:storage.cache}).init();
 if(process.env.PUBLICATION_FIXTURE==='1'&&!/^\.phase0\/browser-test-/.test(process.env.STATE_DIR??''))throw Error('Publication model double requires disposable test state');
-const viewerChat=new PublishedChat({publications,gateway,model:process.env.CHAT_STREAM_FIXTURE==='1'||process.env.PUBLICATION_FIXTURE==='1'?async({input})=>({output:'Private answer for '+input.question+' · '+input.coverage.records+' records'}):analyseWithModel});
+const viewerChat=new PublishedChat({publications,gateway,context:discussionContext,model:process.env.CHAT_STREAM_FIXTURE==='1'||process.env.PUBLICATION_FIXTURE==='1'?async({input})=>({output:'Private answer for '+input.question+' · '+input.coverage.records+' records'}):analyseWithModel});
+const discussion=new PublishedChat({publications,gateway,draft:true,context:discussionContext,model:viewerChat.model});
+async function discussionContext(user,a,descriptor,text,draft){
+ const inventory=draft?await artefactFiles.state(user,a,'view',undefined,{metadataOnly:true}):null;
+ const datasets=inventory?(inventory.dataPolicy?.mode==='snapshot'?inventory.dataPolicy.datasets:inventory.datasets):descriptor.uploadedDatasets??[];
+ const names=datasets.map(d=>d.name),rank=name=>name.toLowerCase().split(/[_ -]+/).filter(word=>word&&text.toLowerCase().includes(word)).length;
+ const samples=[],evidence=[];
+ for(const name of [...names].sort((x,y)=>rank(y)-rank(x)).slice(0,3)){
+  const query={dataset:'uploaded-file',name,limit:5};
+  try{
+   const page=await gateway.query(user,a,query);
+   samples.push({query,digest:createHash('sha256').update(JSON.stringify(page.rows)).digest('hex')});
+   evidence.push({name,returned:page.rows.length,totalRows:page.totalRows,sample:JSON.stringify(page.rows).slice(0,5000)});
+  }catch(error){if(![403,404,409,422,503].includes(error.status))throw error}
+ }
+ let source;
+ if(draft){
+  try{await store.authorize(user,a,'source');const r=await store.revision(await store.head(a));if(r)source=[r.source,...Object.values(webModules(r))].join('\n').slice(0,16000)}
+  catch(error){if(error.status!==403)throw error}
+ }
+ return {spark:{title:descriptor.title,datasets:evidence,source},manifest:{samples,sourceCode:!!source}};
+}
 const initialDataIdentity=registeredBrain&&(identityConfig?.adapter==='oidc'||brainRegistryManaged)?registeredBrain:brainIdentity;let discovery=initialDataIdentity?new BrainDiscovery(randomBytes(32),initialDataIdentity,store,gateway.base.client):null;
 const collaborationOptions={allowMember:p=>workspaceMember(identityConfig,p)};
 // A configured document worker also serves native development with local file storage.
@@ -178,7 +200,7 @@ async function processTurn(turn,mode,dataDecision){
  let initialDataVersion=turn.checkpoint?.dataVersion??0;
  if(turn.checkpoint?.dataSelection)turn.dataSelection=structuredClone(turn.checkpoint.dataSelection);
  const sparkKind=(await store.artefact(turn.artefact))?.kind??'web';
- const webImportUrls=new Set([...(turn.checkpoint?.webImportUrls??[]),...userFileUrls(turn.checkpoint?.originalPrompt??turn.prompt),...(await store.messages(turn.user,turn.artefact)).filter(message=>message.role==='user').flatMap(message=>userFileUrls(message.text))].slice(0,100));
+ const webImportUrls=new Set([...(turn.checkpoint?.webImportUrls??[]),...userFileUrls(turn.checkpoint?.originalPrompt??turn.prompt),...(await store.messages(turn.user,editBucket(turn.artefact,turn.chatId))).filter(message=>message.role==='user').flatMap(message=>userFileUrls(message.text))].slice(0,100));
  const failedWebDownloads=new Map();
  const uploadedSourceFiles=new Set(turn.checkpoint?.uploadedSourceFiles??[]);
  let sourceEvidenceSeen=!!turn.checkpoint?.sourceEvidenceSeen,hasAttachedFiles=false,acquisitionActive=!!turn.checkpoint?.acquisitionActive;
@@ -639,7 +661,7 @@ async function processTurn(turn,mode,dataDecision){
    const project=await pythonAnalysis.inspect(turn.user,turn.artefact);
    const analysisProject={format:project.format,version:project.version,files:project.files.map(({path,version})=>({path,version})),recipes:project.recipes.map(({name,version,path})=>({name,version,path}))};
    const comparison=comparisonPlan??(comparisonRequired?{required:true,files:pdfFiles.map(({id,name})=>({id,name})),next:'Start or inspect plan_file_extraction, then use prepare_report_comparison to inspect saved extracts and validate matching measures before update_artefact.'}:undefined);
-   return {currentDate:new Date().toISOString().slice(0,10),acquisition:await acquisitionWorkflow(),source,files:editingModules,analysisProject,uploadedFiles,uploadedFileGuidance:uploadedFiles.length?'These files are already uploaded. Inspect them with read_artefact_files before asking for another upload. Extract requested spreadsheet data using suggest_file_dataset and configure_file_dataset; use select_pdf_table for PDFs.':undefined,uploadedDataWarning,comparison,extractionPlan,chartGuidance:extractionPlan?'For comparison graphs preserve the mapped measures for every subject, the same chart type and common periods. Use separate labelled panels for distinct currencies. Read data guidance before editing graphs.':undefined,pending:editingSource!==null,baseRevision:turn.base,recordPolicies:await authoringRecordPolicies(store,turn.user,turn.artefact,turn.base),artefact:{id:turn.artefact,title:(await store.artefact(turn.artefact)).title},dataSources:sourceDescription(await store.artefact(turn.artefact)),dataAcquisition:await dataAcquisition.inspect(turn.user,turn.artefact),sdk:SDK_OVERVIEW,latestReview:(await store.messages(turn.user,turn.artefact)).findLast(m=>m.outcome==='review')?.review??null};;
+   return {currentDate:new Date().toISOString().slice(0,10),acquisition:await acquisitionWorkflow(),source,files:editingModules,analysisProject,uploadedFiles,uploadedFileGuidance:uploadedFiles.length?'These files are already uploaded. Inspect them with read_artefact_files before asking for another upload. Extract requested spreadsheet data using suggest_file_dataset and configure_file_dataset; use select_pdf_table for PDFs.':undefined,uploadedDataWarning,comparison,extractionPlan,chartGuidance:extractionPlan?'For comparison graphs preserve the mapped measures for every subject, the same chart type and common periods. Use separate labelled panels for distinct currencies. Read data guidance before editing graphs.':undefined,pending:editingSource!==null,baseRevision:turn.base,recordPolicies:await authoringRecordPolicies(store,turn.user,turn.artefact,turn.base),artefact:{id:turn.artefact,title:(await store.artefact(turn.artefact)).title},dataSources:sourceDescription(await store.artefact(turn.artefact)),dataAcquisition:await dataAcquisition.inspect(turn.user,turn.artefact),sdk:SDK_OVERVIEW,latestReview:(await store.messages(turn.user,editBucket(turn.artefact,turn.chatId))).findLast(m=>m.outcome==='review')?.review??null};;
   }
   if(operation==='datasets'){const result=await gateway.inspectDataset(turn.user,turn.artefact,payload,controller.signal);return research?research.capture({dataset:'ccbrain-metadata',...(payload?.name?{name:payload.name}:{})},{...result,guidance:'Use the named typed dataset to research this native document. Capture the relevant values in its saved contents with source/as-of notes; do not build runtime React queries.'}):result}
   if(operation==='schema')return gateway.schema(turn.user,turn.artefact,turn.dataSelection?.documents,turn.dataSelection?.queries);
@@ -795,10 +817,10 @@ async function processTurn(turn,mode,dataDecision){
    event(turn,{type:'activity',text:'Deterministic fixture example (not model generation)'});
    await context.invoke('update',{source:seeds[turn.artefact]});
   }else{
-   let session=pool.sessions.get(`${turn.user}:${turn.artefact}`);if(session&&turn.model&&session.modelId!==turn.model.id)session=null;
+   let session=pool.sessions.get(`${turn.user}:${turn.artefact}`);if(session&&((session.chatId??'original')!==(turn.chatId??'original')||turn.model&&session.modelId!==turn.model.id))session=null;
    const token=session&&!session.rpc.failure?session.token:randomBytes(32).toString('hex');
    toolContexts.set(token,context);
-   session=await pool.create(turn.user,turn.artefact,token,buildModel,sparkKind);
+   session=await pool.create(turn.user,turn.artefact,token,buildModel,sparkKind,turn.chatId);
    const state=await session.rpc.command('get_state');
    event(turn,{type:'agent-guidance',version:AGENT_GUIDANCE_VERSION});
    event(turn,{type:'pi-isolation',executor:containerEngine().engine,upstreamModel:session.model});
@@ -877,7 +899,7 @@ async function processTurn(turn,mode,dataDecision){
   if(!candidate&&!lastRejection&&!documentPlanRejection&&attempts===0&&progress.result().text.trim()){
    turn.outcome=turn.dataSelection||turn.uploadedDataChanged?'data':'answer';turn.durationMs=Date.now()-turn.started;
    await store.authorize(turn.user,turn.artefact,'view');const finished=await store.finishTurn(turn,'succeeded');
-   if(finished?.status==='succeeded')await store.message(turn.user,turn.artefact,{id:turn.id+':assistant',role:'assistant',...progress.result(),outcome:turn.outcome,turnId:turn.id,revision:turn.base,durationMs:turn.durationMs+(turn.started-(turn.activityStarted??turn.started))});return;
+   if(finished?.status==='succeeded')await store.message(turn.user,editBucket(turn.artefact,turn.chatId),{id:turn.id+':assistant',role:'assistant',...progress.result(),outcome:turn.outcome,turnId:turn.id,revision:turn.base,durationMs:turn.durationMs+(turn.started-(turn.activityStarted??turn.started))});return;
   }
   if(layoutDecision)throw layoutDecision;
   if(recovery?.unresolved)await recovery.decision();
@@ -894,7 +916,7 @@ async function processTurn(turn,mode,dataDecision){
   await event(turn,{type:'preview-ready',revision:revision.id,timeToCheckedBuildMs:(turn.events.find(e=>e.type==='build')?.at??Date.now())-turn.started,timeToPreviewReadyMs:Date.now()-turn.started});
   if(sparkKind==='presentation')await documentCoherence.schedule(turn.user,turn.artefact);
   turn.revision=revision.id;turn.durationMs=Date.now()-turn.started;await store.finishTurn(turn,'succeeded');
-  await store.message(turn.user,turn.artefact,{id:turn.id+':assistant',role:'assistant',...progress.result(),text:progress.result().text||(mode==='seed'?'Validated fixture example ready. This example is deterministic; use Pi mode for model generation.':'Your changes are now visible in the preview.'),turnId:turn.id,outcome:'edit',revision:revision.id,durationMs:turn.durationMs+(turn.started-(turn.activityStarted??turn.started)),timings:candidate.build.timings});
+  await store.message(turn.user,editBucket(turn.artefact,turn.chatId),{id:turn.id+':assistant',role:'assistant',...progress.result(),text:progress.result().text||(mode==='seed'?'Validated fixture example ready. This example is deterministic; use Pi mode for model generation.':'Your changes are now visible in the preview.'),turnId:turn.id,outcome:'edit',revision:revision.id,durationMs:turn.durationMs+(turn.started-(turn.activityStarted??turn.started)),timings:candidate.build.timings});
  }catch(e){
   e=guardedTools.failure??layoutDecision??sourcePause??modelPause??e;if(guardedTools.failure)turn.failure={code:e.code,retryable:false,requiresSetup:true};
   if((['BUILD_TIMEOUT','PRESENTATION_DECISION','BUILD_SOURCE_PAUSED','BUILD_MODEL_REQUEST_PAUSED'].includes(e.code))&&!guardedTools.failure){
@@ -920,7 +942,7 @@ async function processTurn(turn,mode,dataDecision){
   }
   if(attempts>0&&!guardedTools.failure)progress.applicationFailed();
   await progress.flush().catch(()=>{});await eventQueues.get(turn.id)?.catch(()=>{});
-  try{const current=await store.getTurn(turn.id);if(current?.status==='running'){await store.finishTurn(turn,'failed',e.message);await store.message(turn.user,turn.artefact,{id:turn.id+':assistant',role:'assistant',text:guardedTools.failure?terminalFailureMessage(e):failureMessage(e.message),outcome:'failed',activity:progress.result().activity,turnId:turn.id,revision:turn.base})}}catch{console.error('Unable to persist turn outcome; reconcile from durable state after recovery')}
+  try{const current=await store.getTurn(turn.id);if(current?.status==='running'){await store.finishTurn(turn,'failed',e.message);await store.message(turn.user,editBucket(turn.artefact,turn.chatId),{id:turn.id+':assistant',role:'assistant',text:guardedTools.failure?terminalFailureMessage(e):failureMessage(e.message),outcome:'failed',activity:progress.result().activity,turnId:turn.id,revision:turn.base})}}catch{console.error('Unable to persist turn outcome; reconcile from durable state after recovery')}
  }finally{controller.abort();progress.dispose();turnBus.emit(turn.id);eventQueues.delete(turn.id);controllers.delete(turn.id);for(const [k,v]of toolContexts)if(v.turn.id===turn.id)toolContexts.delete(k);
   if(continuation){const task=processTurn(continuation,'pi');processing.add(task);task.finally(()=>processing.delete(task))}
  }
@@ -928,8 +950,8 @@ async function processTurn(turn,mode,dataDecision){
 }
 async function processPresentationImport(turn,input){
  const controller=new AbortController();controllers.set(turn.id,controller);
- try{await event(turn,{type:'activity',text:'Checking the uploaded presentation'});const update=await presentations.build(turn.user,turn.artefact,turn.base,{operation:'import',...input},{signal:controller.signal});if(controller.signal.aborted||(await store.getTurn(turn.id))?.status!=='running')return;const revision=await store.commit(turn.artefact,turn.base,update.candidate.source,update.candidate.build,turn.id);await store.message(turn.user,turn.artefact,{id:turn.id+':assistant',role:'assistant',text:'Your presentation is saved and ready to preview.',turnId:turn.id,outcome:'edit',revision:revision.id});}
- catch(e){if((await store.getTurn(turn.id))?.status==='running'){await store.finishTurn(turn,'failed',e.message);await store.message(turn.user,turn.artefact,{id:turn.id+':assistant',role:'assistant',text:'The presentation was not imported: '+e.message,turnId:turn.id,outcome:'failed',revision:turn.base})}}
+ try{await event(turn,{type:'activity',text:'Checking the uploaded presentation'});const update=await presentations.build(turn.user,turn.artefact,turn.base,{operation:'import',...input},{signal:controller.signal});if(controller.signal.aborted||(await store.getTurn(turn.id))?.status!=='running')return;const revision=await store.commit(turn.artefact,turn.base,update.candidate.source,update.candidate.build,turn.id);await store.message(turn.user,editBucket(turn.artefact,turn.chatId),{id:turn.id+':assistant',role:'assistant',text:'Your presentation is saved and ready to preview.',turnId:turn.id,outcome:'edit',revision:revision.id});}
+ catch(e){if((await store.getTurn(turn.id))?.status==='running'){await store.finishTurn(turn,'failed',e.message);await store.message(turn.user,editBucket(turn.artefact,turn.chatId),{id:turn.id+':assistant',role:'assistant',text:'The presentation was not imported: '+e.message,turnId:turn.id,outcome:'failed',revision:turn.base})}}
  finally{controllers.delete(turn.id);turnBus.emit(turn.id);eventQueues.delete(turn.id)}
 }
 async function processReview(turn,session,{interactive}){
@@ -950,8 +972,8 @@ async function processReview(turn,session,{interactive}){
   const review={revision:turn.base,interactive,issues:[...new Set([...result.issues,...rendered.errors])].slice(0,8),observations:[...new Set(limitations)].slice(0,12),visual:result.visual,model:result.model,widths:rendered.reports.map(r=>r.width),blockedActions:rendered.blockedWrites};
   const text=(review.issues.length?'I found these issues:\n\n'+review.issues.map(x=>'- '+x).join('\n'):'No clear issues found in the views inspected.')+(review.observations.length?'\n\nReview scope and limitations:\n\n'+review.observations.map(x=>'- '+x).join('\n'):'');
   await event(turn,{type:'review-completed',revision:turn.base,issues:review.issues.length,widths:review.widths});progress.accept({type:'tool_execution_end',toolName:'inspect_preview',toolCallId:'review',isError:false});await progress.complete();await eventQueues.get(turn.id);
-  if((await store.getTurn(turn.id))?.status!=='running')return;turn.outcome='review';const finished=await store.finishTurn(turn,'succeeded');if(finished?.status==='succeeded')await store.message(turn.user,turn.artefact,{id:turn.id+':assistant',role:'assistant',text,outcome:'review',review,turnId:turn.id,revision:turn.base,durationMs:Date.now()-turn.started});
- }catch(e){await progress.flush().catch(()=>{});if((await store.getTurn(turn.id))?.status==='running'){await store.finishTurn(turn,'failed',e.message);await store.message(turn.user,turn.artefact,{id:turn.id+':assistant',role:'assistant',text:'The review could not finish: '+e.message+'. Your Spark was not changed.',outcome:'review',turnId:turn.id,revision:turn.base})}}
+  if((await store.getTurn(turn.id))?.status!=='running')return;turn.outcome='review';const finished=await store.finishTurn(turn,'succeeded');if(finished?.status==='succeeded')await store.message(turn.user,editBucket(turn.artefact,turn.chatId),{id:turn.id+':assistant',role:'assistant',text,outcome:'review',review,turnId:turn.id,revision:turn.base,durationMs:Date.now()-turn.started});
+ }catch(e){await progress.flush().catch(()=>{});if((await store.getTurn(turn.id))?.status==='running'){await store.finishTurn(turn,'failed',e.message);await store.message(turn.user,editBucket(turn.artefact,turn.chatId),{id:turn.id+':assistant',role:'assistant',text:'The review could not finish: '+e.message+'. Your Spark was not changed.',outcome:'review',turnId:turn.id,revision:turn.base})}}
  finally{controller.abort();progress.dispose();if(association)await frames.revoke(session,association.binding).catch(()=>{});controllers.delete(turn.id);turnBus.emit(turn.id);eventQueues.delete(turn.id)}
 }
 
@@ -962,8 +984,8 @@ async function processActivation(turn,revision){
   const nativeKind=(await store.artefact(turn.artefact))?.kind;const native=['presentation','workbook'].includes(nativeKind);
   const activated=native?await (nativeKind==='workbook'?workbooks:presentations).restore(turn,revision,{signal:controller.signal}):await activateHistoricalRevision(store,turn,revision,checkedCompiler,{signal:controller.signal,onActivity:text=>event(turn,{type:'activity',text})});
   await eventQueues.get(turn.id);turn.revision=activated.id;await store.finishTurn(turn,'succeeded');
-  await store.message(turn.user,turn.artefact,{id:turn.id+':assistant',role:'assistant',text:native?'The earlier document is active. Later versions remain in history.':`Historical revision ${revision.slice(0,9)} activated as a new validated draft. Saved scenarios and settings are unchanged.`,revision:activated.id});
- }catch(e){try{if((await store.getTurn(turn.id))?.status==='running'){await store.finishTurn(turn,'failed',e.message);await store.message(turn.user,turn.artefact,{id:turn.id+':assistant',role:'assistant',text:'Activation did not replace your preview: '+e.message,revision:turn.base})}}catch{console.error('Unable to persist activation outcome; reconcile from durable state after recovery')}}
+  await store.message(turn.user,editBucket(turn.artefact,turn.chatId),{id:turn.id+':assistant',role:'assistant',text:native?'The earlier document is active. Later versions remain in history.':`Historical revision ${revision.slice(0,9)} activated as a new validated draft. Saved scenarios and settings are unchanged.`,revision:activated.id});
+ }catch(e){try{if((await store.getTurn(turn.id))?.status==='running'){await store.finishTurn(turn,'failed',e.message);await store.message(turn.user,editBucket(turn.artefact,turn.chatId),{id:turn.id+':assistant',role:'assistant',text:'Activation did not replace your preview: '+e.message,revision:turn.base})}}catch{console.error('Unable to persist activation outcome; reconcile from durable state after recovery')}}
  finally{turnBus.emit(turn.id);eventQueues.delete(turn.id);controllers.delete(turn.id)}
 }
 const server=http.createServer((req,res)=>fileImports.withScope(()=>identityRequests.run({epoch:identityEpoch},async()=>{
@@ -1195,8 +1217,38 @@ const server=http.createServer((req,res)=>fileImports.withScope(()=>identityRequ
    if(path==='/api/publication'&&req.method==='GET')return json(res,200,await publications.status(user,url.searchParams.get('artefact')));
    if(path==='/api/publication'&&req.method==='POST'){const {artefact,...input}=await readBody(req);return json(res,200,await publications.update(user,artefact,input))}
    if(path==='/api/publication/access'&&req.method==='POST'){const {artefact,...input}=await readBody(req);return json(res,200,await publications.share(user,artefact,input))}
-   if(path==='/api/published'&&req.method==='GET'){const a=url.searchParams.get('artefact');return await publications.run(user,a,null,async()=>{const descriptor=await store.artefact(a),p=await publications.pointer(a);await scopeForCheck(user,a);return json(res,200,{title:descriptor.title,provisionalData:(await artefactFiles.state(user,a,'view',undefined,{metadataOnly:true})).datasets.filter(dataset=>dataset.provisional).map(dataset=>({name:dataset.name,...dataset.provisional})),head:await store.head(a),releaseId:p.releaseId,version:p.version,user:await store.principal(user),recordClock:(await store.recordRead('record-clock','',a))?.version??0,recordTypes:Object.keys(await store.recordDefinitions(a,await store.head(a))),...(url.searchParams.get('meta')==='1'?{}:{chat:await viewerChat.messages(user,a),request:await (async()=>{const jobs=(await store.viewerRequests(user)).filter(j=>j.artefact===a).sort((x,y)=>y.createdMs-x.createdMs);return jobs[0]?viewerChat.public(jobs[0]):null})()})})})}
-   if(path==='/api/published/chat'){const body=req.method==='GET'?Object.fromEntries(url.searchParams):await readBody(req),a=body.artefact;return await publications.run(user,a,null,async()=>json(res,200,req.method==='GET'?await viewerChat.get(user,a,body.id):body.action==='stop'?await viewerChat.stop(user,a,body.id):await viewerChat.start(user,a,{text:body.text,requestId:body.requestId})))}
+   if(path==='/api/published'&&req.method==='GET'){const a=url.searchParams.get('artefact');return await publications.run(user,a,null,async()=>{const descriptor=await store.artefact(a),p=await publications.pointer(a);await scopeForCheck(user,a);const modes=descriptor.chatModes??defaultChatModes;
+    let editDraft=false;if(modes.edit)try{await publications.base.authorize(user,a,'edit');editDraft=!!(await store.principal(user)).editor}catch(e){if(e.status!==403)throw e}
+    return json(res,200,{chatModes:modes,editDraft,editThreads:editDraft?(await chatList(publications.base,user,a)).filter(t=>t.type==='edit'):[],threads:modes.discuss?await chatList(store,user,a,true):[],title:descriptor.title,provisionalData:(await artefactFiles.state(user,a,'view',undefined,{metadataOnly:true})).datasets.filter(dataset=>dataset.provisional).map(dataset=>({name:dataset.name,...dataset.provisional})),head:await store.head(a),releaseId:p.releaseId,version:p.version,user:await store.principal(user),recordClock:(await store.recordRead('record-clock','',a))?.version??0,recordTypes:Object.keys(await store.recordDefinitions(a,await store.head(a))),...(url.searchParams.get('meta')==='1'||!modes.discuss?{}:{chat:await viewerChat.messages(user,a),request:await (async()=>{const jobs=(await store.viewerRequests(user)).filter(j=>j.artefact===a&&!j.draft&&(j.chatId??'original')==='original').sort((x,y)=>y.createdMs-x.createdMs);return jobs[0]?viewerChat.public(jobs[0]):null})()})})})}
+   if(path==='/api/published/edit-chat'&&req.method==='POST'){
+    const body=await readBody(req,2000),a=body.artefact;
+    return await publications.run(user,a,null,async()=>{
+     if(!(await store.artefact(a)).chatModes?.edit)throw new Fault(403,'Editing chat is disabled for this release');
+     await publications.base.authorize(user,a,'edit');
+     const chat=await newChat(publications.base,user,a,'edit',body.title);
+     return json(res,201,chat);
+    });
+   }
+   if(path==='/api/chats'&&req.method==='POST'){
+    const body=await readBody(req,2000),a=body.artefact;
+    const create=async()=>{if(body.published)await viewerChat.allowed(user,a);return json(res,201,await newChat(store,user,a,body.type,body.title,body.published===true))};
+    return body.published===true?await publications.run(user,a,null,create):await create();
+   }
+   if(path==='/api/published/chat'||path==='/api/discussion'){
+    const published=path==='/api/published/chat',service=published?viewerChat:discussion;
+    const body=req.method==='GET'?Object.fromEntries(url.searchParams):await readBody(req),a=body.artefact;
+    const interact=async()=>{
+     await service.allowed(user,a);
+     const thread=await getChat(store,user,a,body.chatId,published);if(thread.type!=='discuss')throw new Fault(400,'Choose a discussion chat');
+     if(req.method==='GET'&&!body.id){
+      const jobs=(await store.viewerRequests(user)).filter(j=>j.artefact===a&&!!j.draft===!published&&(j.chatId??'original')===thread.id).sort((x,y)=>y.createdMs-x.createdMs);
+      return json(res,200,{...await service.historyPage(user,a,{chatId:thread.id,before:body.before}),request:jobs[0]?service.public(jobs[0]):null});
+     }
+     if(body.id){const job=await store.recordRead('viewer-turn',user,body.id);if((job?.chatId??'original')!==thread.id)throw new Fault(404,'Reply unavailable')}
+     return json(res,200,req.method==='GET'?await service.get(user,a,body.id):body.action==='stop'?await service.stop(user,a,body.id):await service.start(user,a,{text:body.text,requestId:body.requestId,chatId:thread.id}));
+    };
+    return published?await publications.run(user,a,null,interact):await interact();
+   }
    if(path==='/api/source-data-settings'&&req.method==='POST'){const {artefact,...input}=await readBody(req);return json(res,200,await retainedData.update(user,artefact,input));}
    if(path==='/api/mcp-data-mode'&&req.method==='POST'){const body=await readBody(req);if(!body||Object.keys(body).some(k=>!['artefact','mode','sharing','expectedVersion','refresh'].includes(k)))throw new Fault(400,'Invalid connector data settings');const {artefact,...settings}=body;return json(res,200,await retainedData.updateLegacy(user,artefact,'connectors',settings));}
    if(path==='/api/data-mode'&&req.method==='POST'){
@@ -1239,12 +1291,12 @@ const server=http.createServer((req,res)=>fileImports.withScope(()=>identityRequ
     return json(res,202,{id:turn.id,status:turn.status});
    }
    if(path==='/api/workspace'&&req.method==='GET'){
-    await scopeForCheck(user,artefact);const head=await store.head(artefact);let sourceAllowed=true,editAllowed=true;try{await store.authorize(user,artefact,'edit')}catch(e){if(e.status===403)editAllowed=false;else throw e}try{await store.authorize(user,artefact,'source')}catch(e){if(e.status===403)sourceAllowed=false;else throw e}const shared=await sharedExperiment(store,user,artefact),sharedIds=new Set(shared?.messages.map(m=>m.id)??[]),chat=(await store.messages(user,artefact)).filter(m=>!sharedIds.has(m.id));await store.authorize(user,artefact,'view');const artefactInfo=await store.artefact(artefact);if(identity&&artefact==='knowledge'&&!artefactInfo.owner)editAllowed=false;const currentRevision=sourceAllowed?await store.revision(head):null,collaboration=await store.collaboration(artefact),recordClock=(await store.recordRead('record-clock','',artefact))?.version??0,recordTypes=[];
+    await scopeForCheck(user,artefact);const head=await store.head(artefact);let sourceAllowed=true,editAllowed=true;try{await store.authorize(user,artefact,'edit')}catch(e){if(e.status===403)editAllowed=false;else throw e}try{await store.authorize(user,artefact,'source')}catch(e){if(e.status===403)sourceAllowed=false;else throw e}const threads=await chatList(store,user,artefact),thread=threads.find(t=>t.id===(url.searchParams.get('chat')??'original'));if(!thread)throw new Fault(404,'Chat unavailable');const shared=thread.id==='original'?await sharedExperiment(store,user,artefact):null,sharedIds=new Set(shared?.messages.map(m=>m.id)??[]),chat=(thread.type==='discuss'?[]:await store.messages(user,editBucket(artefact,thread.id))).filter(m=>!sharedIds.has(m.id));await store.authorize(user,artefact,'view');const artefactInfo=await store.artefact(artefact);if(identity&&artefact==='knowledge'&&!artefactInfo.owner)editAllowed=false;const currentRevision=sourceAllowed?await store.revision(head):null,collaboration=await store.collaboration(artefact),recordClock=(await store.recordRead('record-clock','',artefact))?.version??0,recordTypes=[];
     if(head)for(const type of Object.keys(await store.recordDefinitions(artefact,head)))recordTypes.push(await managedRecordInfo(store,user,artefact,head,{type}));
     await store.authorize(user,artefact);
     const acquisition=await dataAcquisition.inspect(user,artefact),fileIndex=await artefactFiles.state(user,artefact,'view',undefined,{metadataOnly:true});
     const currentDefinitions=fileIndex.dataPolicy?.mode==='snapshot'?fileIndex.dataPolicy.datasets:fileIndex.datasets;
-    return json(res,200,{head,kind:artefactInfo.kind??'web',project:['presentation','workbook'].includes(artefactInfo.kind)?publicProject(await (artefactInfo.kind==='workbook'?workbooks:presentations).current(user,artefact,head)):null,dataSources:sourceDescription(artefactInfo),dataAcquisition:{...acquisition,coverage:coverageStatus(acquisition.plan,currentDefinitions)},provisionalData:fileIndex.datasets.filter(dataset=>dataset.provisional).map(dataset=>({name:dataset.name,...dataset.provisional})),recordState:{canManage:artefactInfo.owner===user,version:collaboration.version,clock:recordClock,types:recordTypes},dataVersion:(await store.artefact(artefact)).dataVersion??0,uploadedDatasetVersion:artefact==='none'?0:await artefactFiles.version(user,artefact),dataPolicy:await retainedData.info(user,artefact,{unmanaged:!!(sourceAllowed&&currentRevision&&artefactInfo.sourceArtefact==='knowledge'&&!connectedSourcePolicy(currentRevision.source).ok)}),permissions:{source:sourceAllowed,edit:editAllowed},sharedExample:shared,chat,turns:(await store.turns(user,artefact)).map(publicTurn),source:sourceAllowed?currentRevision?.source??EMPTY_SOURCE:undefined,modules:sourceAllowed?webModules(currentRevision):undefined,saves:await store.saves(user,artefact)});
+    return json(res,200,{head,kind:artefactInfo.kind??'web',project:['presentation','workbook'].includes(artefactInfo.kind)?publicProject(await (artefactInfo.kind==='workbook'?workbooks:presentations).current(user,artefact,head)):null,dataSources:sourceDescription(artefactInfo),dataAcquisition:{...acquisition,coverage:coverageStatus(acquisition.plan,currentDefinitions)},provisionalData:fileIndex.datasets.filter(dataset=>dataset.provisional).map(dataset=>({name:dataset.name,...dataset.provisional})),recordState:{canManage:artefactInfo.owner===user,version:collaboration.version,clock:recordClock,types:recordTypes},dataVersion:(await store.artefact(artefact)).dataVersion??0,uploadedDatasetVersion:artefact==='none'?0:await artefactFiles.version(user,artefact),dataPolicy:await retainedData.info(user,artefact,{unmanaged:!!(sourceAllowed&&currentRevision&&artefactInfo.sourceArtefact==='knowledge'&&!connectedSourcePolicy(currentRevision.source).ok)}),permissions:{source:sourceAllowed,edit:editAllowed},threads,thread,sharedExample:shared,chat,turns:(await store.turns(user,artefact,thread.id)).map(publicTurn),source:sourceAllowed?currentRevision?.source??EMPTY_SOURCE:undefined,modules:sourceAllowed?webModules(currentRevision):undefined,saves:await store.saves(user,artefact)});
    }
    if(path==='/api/frame'&&req.method==='POST'){
     const body=await readBody(req);if(['presentation','workbook'].includes((await store.artefact(body.artefact))?.kind))throw new Fault(400,'Native documents use their document preview');const f=body.published===true?await publications.run(user,body.artefact,null,()=>frames.issue(session,body.artefact,body.previous)):await frames.issue(session,body.artefact,body.previous);let links={};
@@ -1262,8 +1314,9 @@ const server=http.createServer((req,res)=>fileImports.withScope(()=>identityRequ
     await editor(session);const body=validateTurnInput(await readBody(req,TURN_BODY_BYTES));const nativeTurn=['presentation','workbook'].includes((await store.artefact(body.artefact))?.kind);const review=nativeTurn?null:reviewIntent(body.prompt,body.intent);if(review&&!await store.head(body.artefact))throw new Fault(409,'Build a Spark before reviewing it');await scopeForCheck(user,body.artefact);if(identity&&body.artefact==='knowledge'&&!(await store.artefact(body.artefact)).owner)throw new Fault(409,'Use New Spark to create a named Spark before editing this starter');
     let modelSelection;if(body.mode==='pi'||review){const preference=await authoringModels.preference(store,user,body.artefact);const scripted=(process.env.CHAT_STREAM_FIXTURE==='1'||process.env.PRESENTATION_FIXTURE==='1'||process.env.WORKBOOK_FIXTURE==='1')&&/^\.phase0\/browser-test-/.test(process.env.STATE_DIR??'');const model=scripted?(preference.modelId?await authoringModels.resolve(preference.modelId):{provider:'fixture',id:'scripted',contextWindow:200000,maxTokens:65536,input:['text']}):await authoringModels.configured(preference.modelId,preference.settings);if(scripted)model.authoringSettings=preference.settings;if(!scripted)checkPromptContext(body.prompt,PI_SYSTEM_PROMPT,model,modelOutputLimit(model));modelSelection={version:preference.version,model};}
     await store.authorize(user,body.artefact,'edit');
+    const thread=await getChat(store,user,body.artefact,body.chatId);if(thread.type!=='edit')throw new Fault(403,'Use an editing chat to change this Spark');
     const decision=body.dataDecision?await dataAcquisition.continuation(user,body.artefact,body.dataDecision):undefined;
-    const {turn,duplicate}=await store.turn(user,body.artefact,body.prompt,body.requestId,{modelSelection,inputHash:decision?.proposalId,kind:review?'review':'authoring'});if(!duplicate){const task=review?processReview(turn,session,review):processTurn(turn,body.mode,decision);processing.add(task);task.finally(()=>processing.delete(task));}return json(res,202,{id:turn.id,status:turn.status});
+    const {turn,duplicate}=await store.turn(user,body.artefact,body.prompt,body.requestId,{chatId:thread.id,modelSelection,inputHash:decision?.proposalId,kind:review?'review':'authoring'});if(!duplicate){const task=review?processReview(turn,session,review):processTurn(turn,body.mode,decision);processing.add(task);task.finally(()=>processing.delete(task));}return json(res,202,{id:turn.id,status:turn.status});
    }
    if(path==='/api/turn/resume'&&req.method==='POST'){
     await editor(session);const body=await readBody(req);if(typeof body?.id!=='string'||body.reply!==undefined&&(typeof body.reply!=='string'||!body.reply.trim()||body.reply.length>1000))throw new Fault(400,'Paused build and a bounded reply are required');const parent=await store.getTurn(body.id);if(!parent||parent.user!==user)throw new Fault(404,'Paused build unavailable');await scopeForCheck(user,parent.artefact);await store.authorize(user,parent.artefact,'edit');
@@ -1324,5 +1377,5 @@ server.listen(port,deploy.bindHost,()=>console.log(`Workspace ${origin} · ${pro
 frameServer.listen(framePort,deploy.bindHost,()=>console.log(`Isolated frames ${deploy.previewBase} (one hostname per Spark)`));
 const cancellationPoll=setInterval(()=>{for(const [id,controller]of controllers)store.getTurn(id).then(t=>{if(t?.status!=='running')controller.abort()}).catch(()=>{})},2000);cancellationPoll.unref();
 let stopping=false;
-async function shutdown(){if(stopping)return;stopping=true;clearInterval(cancellationPoll);for(const stop of streamStops)stop();server.close();frameServer.close();for(const c of controllers.values())c.abort();analytics.close();await pythonAnalysis.close();await documentCoherence.close();viewerChat.close();pool.close();await Promise.allSettled([...processing]);server.closeAllConnections();frameServer.closeAllConnections();await gateway.base.client?.close?.();await mcpRunner.close();await storage.close();}
+async function shutdown(){if(stopping)return;stopping=true;clearInterval(cancellationPoll);for(const stop of streamStops)stop();server.close();frameServer.close();for(const c of controllers.values())c.abort();analytics.close();await pythonAnalysis.close();await documentCoherence.close();viewerChat.close();discussion.close();pool.close();await Promise.allSettled([...processing]);server.closeAllConnections();frameServer.closeAllConnections();await gateway.base.client?.close?.();await mcpRunner.close();await storage.close();}
 process.on('SIGINT',()=>shutdown().catch(()=>process.exitCode=1));process.on('SIGTERM',()=>shutdown().catch(()=>process.exitCode=1));

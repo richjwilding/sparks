@@ -606,3 +606,11 @@
 .source-review-toolbar>small{flex-basis:100%;color:#58645e}
 
 .source-review-marker .helper-review-count{display:none}
+
+.spark-chat-picker{display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:6px 12px;border-bottom:1px solid var(--cc-line)}
+.spark-chat-picker form{display:flex;flex-wrap:wrap;align-items:center;gap:6px;width:100%}
+.spark-chat-picker select,.spark-chat-picker input{max-width:100%;min-width:0}
+.spark-discussion{display:flex;flex:1;min-height:0;flex-direction:column;padding:12px;overflow:auto}
+.spark-discussion>p{color:#58645e;font-size:13px}.spark-discussion .published-messages{flex:1;overflow:auto}
+.spark-discussion textarea{width:100%;resize:vertical}
+.published-panels:has(>.published-canvas:only-child){grid-template-columns:1fr;grid-template-rows:minmax(0,1fr)}

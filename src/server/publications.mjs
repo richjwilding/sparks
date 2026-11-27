@@ -1,3 +1,4 @@
+import {defaultChatModes} from './spark-chats.mjs';
 import {artefactFilesKey} from './artefact-files.mjs';
 import {normalizeEmail} from './identity-email.mjs';
 import {AsyncLocalStorage} from 'node:async_hooks';
@@ -36,9 +37,10 @@ export class Publications{
  async run(user,a,id,fn){const p=await this.pointer(a);if(!p.releaseId)throw new Fault(404,'This Spark has not been published');if(id&&p.releaseId!==id)throw new Fault(409,'The published version changed; reload the viewer');const r=await this.base.recordRead('release',a,p.releaseId);if(!r)throw new Fault(404,'Published release unavailable');await this.access(user,a,r);return this.scope.run(r,fn)}
  async binding(b,fn){return b.releaseId?this.run(b.user,b.artefact,b.releaseId,fn):fn()}
  async status(user,a){const value=await this.owner(user,a),p=await this.pointer(a),access=await this.base.recordRead('publication-access','',a)??{version:0,members:[]},users=[];for(const u of await this.base.principalList()){if(u.id===user||!this.allowMember(u))continue;try{await this.base.authorize(u.id,value.sourceArtefact);users.push({id:u.id,label:u.label??u.id,email:u.verifiedEmail??null})}catch(e){if(e.status!==403)throw e}}
- const r=p.releaseId?await this.base.recordRead('release',a,p.releaseId):null;return {...p,revision:r?.revision??null,draft:await this.base.head(a),dataVersion:value.dataVersion??0,url:`/?spark=${a}`,accessVersion:access.version,members:access.members,users};}
+ const r=p.releaseId?await this.base.recordRead('release',a,p.releaseId):null;return {...p,chatModes:r?.data?.chatModes??defaultChatModes,revision:r?.revision??null,draft:await this.base.head(a),dataVersion:value.dataVersion??0,url:`/?spark=${a}`,accessVersion:access.version,members:access.members,users};}
  async update(user,a,input){
-  if(!fields(input,['action','expectedVersion','expectedRevision','expectedDataVersion','requestId'])||!['publish','unpublish'].includes(input.action)||!Number.isSafeInteger(input.expectedVersion)||input.expectedVersion<0||!requestId(input.requestId))throw new Fault(400,'Invalid publication request');
+  if(!fields(input,['action','expectedVersion','expectedRevision','expectedDataVersion','requestId','chatModes'])||!['publish','unpublish'].includes(input.action)||!Number.isSafeInteger(input.expectedVersion)||input.expectedVersion<0||!requestId(input.requestId))throw new Fault(400,'Invalid publication request');
+  if(input.chatModes!==undefined&&(!fields(input.chatModes,['discuss','edit'])||['discuss','edit'].some(k=>typeof input.chatModes[k]!=='boolean')))throw new Fault(400,'Choose both publication chat settings');
   await this.owner(user,a);const hash=fingerprint({artefact:a,...input});
   return this.base.recordTransaction(a,user,async c=>{
    const data=await this.owner(user,a,c),op='publication:'+input.requestId,old=await this.base.recordRead('operation',user,op,c);if(old){if(old.fingerprint!==hash)throw new Fault(409,'Request identity already used');return old.result}
@@ -46,7 +48,8 @@ export class Publications{
    if(input.action==='publish'){
     const head=await this.base.head(a,c);if(!head||head!==input.expectedRevision||(data.dataVersion??0)!==input.expectedDataVersion)throw new Fault(409,'Draft or data selection changed; review the current version before publishing');
     const r=await this.base.revision(head);if(!r?.runtime?.id||!r.code)throw new Fault(409,'A validated build is required');if(data.sourceArtefact==='knowledge'&&!connectedSourcePolicy(r.source).ok)throw new Fault(409,'Connect this Spark to managed runtime data before publishing');await this.base.checkRecordSchemas(a,r.recordSchemas??{},c);
-    const pinned={sourceArtefact:data.sourceArtefact,mcpSources:data.mcpSources??[],mcpTenants:data.mcpTenants??{},exa:data.exa??{enabled:false,searchTypes:['auto']},documents:data.documents??[],queries:data.queries??[],dataMode:data.dataMode??'live',snapshot:data.snapshot??null,dataVersion:data.dataVersion??0,sourceEpoch:data.sourceEpoch??0,connectorDataPolicy:await this.base.recordRead('operation',data.owner,'mcp-data-policy:'+a,c),connectorQueryPlans:await this.connectorQueries(data,c)};if(pinned.dataMode==='snapshot'&&!await this.base.dataSnapshot(user,a,pinned.snapshot?.id))throw new Fault(409,'Captured source data is unavailable');
+    const lastRelease=previous.releaseId?await this.base.recordRead('release',a,previous.releaseId,c):null;
+    const pinned={chatModes:input.chatModes??lastRelease?.data?.chatModes??defaultChatModes,sourceArtefact:data.sourceArtefact,mcpSources:data.mcpSources??[],mcpTenants:data.mcpTenants??{},exa:data.exa??{enabled:false,searchTypes:['auto']},documents:data.documents??[],queries:data.queries??[],dataMode:data.dataMode??'live',snapshot:data.snapshot??null,dataVersion:data.dataVersion??0,sourceEpoch:data.sourceEpoch??0,connectorDataPolicy:await this.base.recordRead('operation',data.owner,'mcp-data-policy:'+a,c),connectorQueryPlans:await this.connectorQueries(data,c)};if(pinned.dataMode==='snapshot'&&!await this.base.dataSnapshot(user,a,pinned.snapshot?.id))throw new Fault(409,'Captured source data is unavailable');
     const uploaded=await this.base.recordRead('operation','',artefactFilesKey(a),c);
     // Preserve the release recipe and snapshot. File access still requires the underlying Spark grant.
     if(uploaded?.datasets.length){

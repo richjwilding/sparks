@@ -489,7 +489,7 @@ function PdfFileViewer({artefact,file,section,onSection,api}:{artefact:string;fi
  </div>;
 }
 
-export function ArtefactFilePanel({artefact,api,disabled,pane,paneMode,sourceNames,onInspectPreparation,coverageState,inventoryVersion,onContent,onFiles,onBusy,reviewName,onReviewOpened,onInspectAnalysis,editAnalysis,onEditOpened}:{artefact:string;api:Api;disabled:boolean;pane:HTMLDivElement|null;paneMode:'dataset'|'files';sourceNames?:string[];onInspectPreparation?:()=>void;coverageState:any;inventoryVersion:string;onContent:(content:{artefact:string;files:boolean;datasets:boolean})=>void;reviewName?:string|null;onInspectAnalysis?:(name:string)=>void;editAnalysis?:string|null;onEditOpened?:()=>void;onReviewOpened?:()=>void;onFiles:()=>void;onBusy:(busy:boolean)=>void}){
+export function ArtefactFilePanel({artefact,api,disabled,chatDrop=true,pane,paneMode,sourceNames,onInspectPreparation,coverageState,inventoryVersion,onContent,onFiles,onBusy,reviewName,onReviewOpened,onInspectAnalysis,editAnalysis,onEditOpened}:{artefact:string;api:Api;disabled:boolean;chatDrop?:boolean;pane:HTMLDivElement|null;paneMode:'dataset'|'files';sourceNames?:string[];onInspectPreparation?:()=>void;coverageState:any;inventoryVersion:string;onContent:(content:{artefact:string;files:boolean;datasets:boolean})=>void;reviewName?:string|null;onInspectAnalysis?:(name:string)=>void;editAnalysis?:string|null;onEditOpened?:()=>void;onReviewOpened?:()=>void;onFiles:()=>void;onBusy:(busy:boolean)=>void}){
  const picker=useRef<HTMLInputElement>(null);
  const toolbar=useRef<HTMLDivElement>(null);
  const uploadCurrent=useRef<(files:File[])=>Promise<void>>(async()=>{});
@@ -612,7 +612,7 @@ export function ArtefactFilePanel({artefact,api,disabled,pane,paneMode,sourceNam
   if(!chat)return;
   const hasFiles=(event:DragEvent)=>event.dataTransfer?.types.includes('Files');
   const insideChat=(event:DragEvent)=>event.target instanceof Node&&chat.contains(event.target);
-  const inside=(event:DragEvent)=>insideChat(event)||(event.target instanceof Node&&!!pane?.contains(event.target));
+  const inside=(event:DragEvent)=>chatDrop&&insideChat(event)||(event.target instanceof Node&&!!pane?.contains(event.target));
   function dragOver(event:DragEvent){
    if(!hasFiles(event))return;
    event.preventDefault();
@@ -640,7 +640,7 @@ export function ArtefactFilePanel({artefact,api,disabled,pane,paneMode,sourceNam
    window.removeEventListener('dragend',stop);
    window.removeEventListener('drop',drop);
   };
- },[disabled,pane]);
+ },[disabled,pane,chatDrop]);
  useEffect(()=>{
   if(!pane||paneMode==='files'){setHtml(null);setCombined(null);setComposing(false);setChartFile(null);setChartDataset(null);setEditing(false);setRemoveConfirm(null)}
   if(!pane||paneMode==='dataset'){setViewFile(null);setRemoveFileConfirm(null)}

@@ -1,3 +1,4 @@
+import {editBucket} from '../spark-chats.mjs';
 import {chartRuntime} from '../chart-runtime.mjs';
 import {checkIdentityEpoch,identityRequests} from '../identity-epoch.mjs';
 import {manualBatch} from '../presentation-history.mjs';
@@ -135,14 +136,14 @@ export class PostgresStore{
  async publishSharedExample(artefact,snapshot){await this.write('shared-example','',artefact,snapshot)}
  async messages(user,artefact){return (await this.pool.query("SELECT data FROM documents WHERE kind='message' AND owner=$1 AND data->>'artefact'=$2 ORDER BY sequence",[user,artefact])).rows.map(r=>r.data)}
  async message(user,artefact,value,c=this.pool){const msg={id:value.id??randomUUID(),artefact,...value};await c.query("INSERT INTO documents(kind,owner,key,data) VALUES('message',$1,$2,$3) ON CONFLICT DO NOTHING",[user,msg.id,JSON.stringify(msg)]);return msg}
- async turns(user,artefact){return (await this.pool.query("SELECT data FROM (SELECT data,sequence FROM documents WHERE kind='turn' AND owner=$1 AND data->>'artefact'=$2 ORDER BY sequence DESC LIMIT 10) t ORDER BY sequence",[user,artefact])).rows.map(r=>r.data)}
+ async turns(user,artefact,thread){return (await this.pool.query("SELECT data FROM (SELECT data,sequence FROM documents WHERE kind='turn' AND owner=$1 AND data->>'artefact'=$2 AND ($3::text IS NULL OR COALESCE(data->>'chatId','original')=$3) ORDER BY sequence DESC LIMIT 10) t ORDER BY sequence",[user,artefact,thread??null])).rows.map(r=>r.data)}
  async getTurn(id){return (await this.pool.query("SELECT data FROM documents WHERE kind='turn' AND key=$1",[id])).rows[0]?.data??null}
- async turn(user,artefact,prompt,requestId,{expectedBase,kind='authoring',modelSelection,resumeOf,inputHash,automaticContinuation=false}={}){
+ async turn(user,artefact,prompt,requestId,{expectedBase,kind='authoring',modelSelection,resumeOf,inputHash,chatId,automaticContinuation=false}={}){
   if(typeof requestId!=='string'||requestId.length<8||requestId.length>100)throw new Fault(400,'Request identity required');
   return this.transaction(async c=>{
    await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',[this.schema+':user:'+user]);await this.authorize(user,artefact,'edit',c);
    const old=(await c.query("SELECT data FROM documents WHERE kind='turn' AND owner=$1 AND data->>'requestId'=$2",[user,requestId])).rows[0]?.data;
-   if(old){if(old.artefact!==artefact||old.prompt!==prompt||(old.kind??'authoring')!==kind||(old.resumeOf??null)!==(resumeOf??null)||(old.inputHash??null)!==(inputHash??null))throw new Fault(409,'Request identity already used for different input');return {turn:old,duplicate:true}}
+   if(old){if((!resumeOf&&(old.chatId??'original')!==(chatId??'original'))||old.artefact!==artefact||old.prompt!==prompt||(old.kind??'authoring')!==kind||(old.resumeOf??null)!==(resumeOf??null)||(old.inputHash??null)!==(inputHash??null))throw new Fault(409,'Request identity already used for different input');return {turn:old,duplicate:true}}
    if(modelSelection&&((await this.read('authoring-model',user,artefact,c))?.version??0)!==modelSelection.version)throw new Fault(409,'Build model changed; send again');
    await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',[this.schema+':native-edit:'+artefact]);
    if((await c.query("SELECT 1 FROM documents WHERE kind='turn' AND data->>'artefact'=$1 AND data->>'status' IN ('running','queued') AND ($2::boolean OR data->>'kind'='manual') LIMIT 1",[artefact,kind==='manual'])).rowCount)throw new Fault(409,'Wait for the current edit to finish');
@@ -151,8 +152,9 @@ export class PostgresStore{
    const activeTurns=(await c.query("SELECT data FROM documents WHERE kind='turn' AND owner=$1 AND data->>'status' IN ('running','queued')",[user])).rows.map(r=>r.data);
    if(activeTurns.length>=2||activeTurns.some(t=>t.artefact===artefact))throw new Fault(429,'An agent turn is already active for this Spark or your turn limit is reached');
    const parent=resumeOf?await this.read('turn',user,resumeOf,c):null,checkpoint=resumeOf?resumeCheckpoint(parent,{user,artefact,base,dataVersion:(await this.artefact(artefact,c))?.dataVersion??0}):null;
-   const turn={...(checkpoint?{checkpoint,resumeOf}:{}),...(automaticContinuation?{automaticContinuation:true,activityStarted:parent?.activityStarted??parent?.started}:{}),id:randomUUID(),user,artefact,prompt,requestId,kind,...(inputHash?{inputHash}:{}),...(modelSelection?{model:modelSelection.model,modelPreferenceVersion:modelSelection.version}:{}),base,worker:this.worker,status:'running',events:[],started:Date.now()};
-   if(parent){parent.resumedBy=turn.id;await this.write('turn',user,parent.id,parent,c)}await this.write('turn',user,turn.id,turn,c);kind!=='manual'&&!automaticContinuation&&await this.message(user,artefact,{role:'user',text:prompt,turnId:turn.id,revision:turn.base},c);return {turn,duplicate:false};
+   const thread=parent?.chatId??chatId;
+    const turn={...(thread?{chatId:thread}:{}),...(checkpoint?{checkpoint,resumeOf}:{}),...(automaticContinuation?{automaticContinuation:true,activityStarted:parent?.activityStarted??parent?.started}:{}),id:randomUUID(),user,artefact,prompt,requestId,kind,...(inputHash?{inputHash}:{}),...(modelSelection?{model:modelSelection.model,modelPreferenceVersion:modelSelection.version}:{}),base,worker:this.worker,status:'running',events:[],started:Date.now()};
+   if(parent){parent.resumedBy=turn.id;await this.write('turn',user,parent.id,parent,c)}await this.write('turn',user,turn.id,turn,c);kind!=='manual'&&!automaticContinuation&&await this.message(user,editBucket(artefact,thread),{role:'user',text:prompt,turnId:turn.id,revision:turn.base},c);return {turn,duplicate:false};
   });
  }
  async updateProgress(turn,progress){await this.pool.query("UPDATE documents SET data=jsonb_set(data,'{progress}',$1::jsonb) WHERE kind='turn' AND owner=$2 AND key=$3",[JSON.stringify(progress),turn.user,turn.id])}

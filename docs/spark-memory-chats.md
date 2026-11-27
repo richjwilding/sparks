@@ -1,6 +1,16 @@
 # Spark memory and multiple authoring chats — proposed scope
 
-Status: scoped proposal, 24 November 2026. Not implemented. This covers PI authoring chats for web, presentation and workbook Sparks; published viewer Q&A remains separate. Current file/prompt-injection safeguards and unfinished hardening are described in [architecture](architecture.md#models-and-prompt-injection-boundary) and the [hardening plan](file-ingestion-hardening-plan.md).
+## Available chats
+
+In Studio, **New chat** creates a named, private conversation on the current Spark. **Edit the draft** starts an independent PI session against the same files, datasets and current draft. **Discuss this Spark** answers questions and accepts context pasted into that conversation. Use the conversation selector to reopen previous chats. Existing messages remain under **Original chat**.
+
+Discuss has no editing tools. It can retrieve bounded evidence from configured sources under the caller’s permissions and sample up to five rows from each of three relevant saved datasets. Studio discussions can use a bounded source excerpt when the caller has source access. Conversation context is private. Uploads, editing the data model and saving shared context are separate authoring operations.
+
+**Publish and share** has independent controls for discussion of the published version and editing the shared draft. Existing releases default to discussion enabled and editing disabled. Apply changes by publishing. Enabling editing exposes existing edit chats and a new edit chat action only to people who already have draft edit permission; on owner-managed Sparks this currently means the owner with an editor account. Editing never updates the release until the owner publishes again. Published discussion history is private and separate from Studio.
+
+## Further scope
+
+The memory documents, archive/rename and automatic memory capture described below remain proposals. Current chat isolation and the publication controls above can be used independently of those proposals.
 
 ## Intended experience
 
@@ -58,7 +68,7 @@ Keep one active authoring operation per Spark under existing build locks. Select
 
 ## Storage and PI context contract
 
-Current implementation keys messages and PI sessions by user + Spark. Changing only the UI list would not create an independent conversation. The implementation must cover:
+Conversation isolation covers storage and PI history as well as the UI. The combined chats and proposed memory contract includes:
 
 - A server-generated conversation ID, owner, Spark, title, creation/activity times and archive state. IDs never substitute for current user/Spark authorization.
 - Conversation identity on messages, turns, streaming/polling, activity, tool context and checkpoints/resume. Idempotency checks must include the conversation; a replay cannot move a request into another chat.

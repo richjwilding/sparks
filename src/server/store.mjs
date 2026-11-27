@@ -1,3 +1,4 @@
+import {editBucket} from './spark-chats.mjs';
 import {checkIdentityEpoch} from './identity-epoch.mjs';
 import {manualBatch} from './presentation-history.mjs';
 import { mkdirSync, readFileSync, writeFileSync, renameSync } from 'node:fs';
@@ -40,7 +41,7 @@ export class Store {
   async sharedExample(artefact){return structuredClone(this.state.sharedExamples?.[artefact]??null)}
   async publishSharedExample(artefact,snapshot){this.state.sharedExamples??={};this.state.sharedExamples[artefact]=structuredClone(snapshot);this.flush()}
   async heads(){return {...this.state.heads}}
-  async turns(user,artefact){return Object.values(this.state.turns).filter(t=>t.user===user&&t.artefact===artefact).slice(-10)}
+  async turns(user,artefact,thread){return Object.values(this.state.turns).filter(t=>t.user===user&&t.artefact===artefact&&(!thread||(t.chatId??'original')===thread)).slice(-10)}
   async getTurn(id){return this.state.turns[id]??null}
   async scenarios(user,artefact){return (await this.saves(user,artefact)).slice(0,1001)}
   async scenario(user,artefact,name){return this.state.saves[JSON.stringify([user,artefact,name])]??null}
@@ -136,20 +137,21 @@ export class Store {
   }
   messages(user, artefact) { return this.state.chat[`${user}:${artefact}`] ?? []; }
   message(user, artefact, value) { (this.state.chat[`${user}:${artefact}`] ??= []).push({id:randomUUID(), ...value}); this.flush(); }
-  turn(user, artefact, prompt, requestId, {expectedBase,kind='authoring',modelSelection,resumeOf,inputHash,automaticContinuation=false}={}) {
+  turn(user, artefact, prompt, requestId, {expectedBase,kind='authoring',modelSelection,resumeOf,inputHash,chatId,automaticContinuation=false}={}) {
     checkIdentityEpoch(this.state.operations[':identity-provider-policy-v1']?.epoch??0);
     if (typeof requestId !== 'string' || requestId.length < 8 || requestId.length > 100) throw new Fault(400,'Request identity required');
     const key = `${user}:turn:${requestId}`;
     const old = this.state.operations[key];
-    if (old) { const t=this.state.turns[old]; if(t.artefact!==artefact || t.prompt!==prompt||(t.kind??'authoring')!==kind||(t.resumeOf??null)!==(resumeOf??null)||(t.inputHash??null)!==(inputHash??null)) throw new Fault(409,'Request identity already used for different input'); return {turn:t, duplicate:true}; }
+    if (old) { const t=this.state.turns[old]; if((!resumeOf&&(t.chatId??'original')!==(chatId??'original'))||t.artefact!==artefact || t.prompt!==prompt||(t.kind??'authoring')!==kind||(t.resumeOf??null)!==(resumeOf??null)||(t.inputHash??null)!==(inputHash??null)) throw new Fault(409,'Request identity already used for different input'); return {turn:t, duplicate:true}; }
     if(modelSelection&&(this.state.authoringModels?.[user+':'+artefact]?.version??0)!==modelSelection.version)throw new Fault(409,'Build model changed; send again');
     if(expectedBase!==undefined&&this.head(artefact)!==expectedBase)throw new Fault(409,'Draft changed; refresh history before activating.');
     if(Object.values(this.state.turns).some(t=>t.artefact===artefact&&['running','queued'].includes(t.status)&&(kind==='manual'||t.kind==='manual')))throw new Fault(409,'Wait for the current edit to finish');
     const active=Object.values(this.state.turns).filter(t=>t.user===user && ['running','queued'].includes(t.status));
     if(active.length>=2 || active.some(t=>t.artefact===artefact)) throw new Fault(429,'An agent turn is already active for this Spark or your turn limit is reached');
     const parent=resumeOf?this.state.turns[resumeOf]:null,checkpoint=resumeOf?resumeCheckpoint(parent,{user,artefact,base:this.head(artefact),dataVersion:(this.state.experiments?.[artefact]??artefacts[artefact])?.dataVersion??0}):null;
-    const turn={...(checkpoint?{checkpoint,resumeOf}:{}),...(automaticContinuation?{automaticContinuation:true,activityStarted:parent?.activityStarted??parent?.started}:{}),id:randomUUID(),user,artefact,prompt,requestId,kind,...(inputHash?{inputHash}:{}),...(modelSelection?{model:modelSelection.model,modelPreferenceVersion:modelSelection.version}:{}),base:this.head(artefact),status:'running',events:[],started:Date.now()};
-    if(parent)parent.resumedBy=turn.id;this.state.turns[turn.id]=turn; this.state.operations[key]=turn.id; if(kind!=='manual'&&!automaticContinuation)this.message(user,artefact,{role:'user',text:prompt,turnId:turn.id,revision:turn.base});else this.flush(); return {turn,duplicate:false};
+    const thread=parent?.chatId??chatId;
+    const turn={...(thread?{chatId:thread}:{}),...(checkpoint?{checkpoint,resumeOf}:{}),...(automaticContinuation?{automaticContinuation:true,activityStarted:parent?.activityStarted??parent?.started}:{}),id:randomUUID(),user,artefact,prompt,requestId,kind,...(inputHash?{inputHash}:{}),...(modelSelection?{model:modelSelection.model,modelPreferenceVersion:modelSelection.version}:{}),base:this.head(artefact),status:'running',events:[],started:Date.now()};
+    if(parent)parent.resumedBy=turn.id;this.state.turns[turn.id]=turn; this.state.operations[key]=turn.id; if(kind!=='manual'&&!automaticContinuation)this.message(user,editBucket(artefact,thread),{role:'user',text:prompt,turnId:turn.id,revision:turn.base});else this.flush(); return {turn,duplicate:false};
   }
   save(user, artefact, input) {
     const { requestId, name, value, expectedVersion = 0, scope = 'personal' }=input;
