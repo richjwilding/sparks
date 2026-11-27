@@ -96,7 +96,7 @@ export function WholeFileReview({source,file,revision,sections}:{source:string;f
   <div className="whole-file-layout" style={{minHeight:nextLabelLine+'lh'}}>
    <pre tabIndex={0} aria-label={file}>{source}</pre>
    {annotations.map(({item,line,height,labelLine})=><React.Fragment key={item.key}>
-    <span aria-hidden="true" className="source-review-rule" style={{top:line+'lh',height:height+'lh'}}/>
+    <span aria-hidden="true" className="source-review-rule" data-status={item.status} style={{top:line+'lh',height:height+'lh'}}/>
     <header className="source-review-marker" style={{top:labelLine+'lh'}}>
      <span title={item.title}>{item.title}</span><ReviewControl itemKey={item.key} revision={revision}/>
     </header>
