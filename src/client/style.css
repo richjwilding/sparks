@@ -654,5 +654,3 @@
 .discussion-composer textarea{display:block;border:0;background:transparent;min-height:48px;margin:0;padding:2px;resize:vertical;font:inherit}
 .discussion-composer .send{background:var(--cc-green);color:var(--cc-ink);padding:0}.discussion-composer .stop{width:auto;padding-inline:8px}
 .reply-evidence{min-width:0;margin:6px 0;color:#56665c}.reply-evidence summary{cursor:pointer}.reply-source-list{display:flex;flex-wrap:wrap;gap:5px;margin:6px 0}.reply-source-list button,.reply-evidence nav button{font:inherit;font-size:12px;border:1px solid var(--cc-line);border-radius:5px;background:#fff;color:inherit;padding:3px 7px;overflow-wrap:anywhere}.reply-source-list button[aria-pressed=true]{background:#eaf4ed}.reply-evidence nav{display:flex;gap:6px}.reply-evidence td{max-width:280px;min-width:48px;overflow-wrap:anywhere;vertical-align:top}
-
-.discussion-python{margin-right:auto;display:flex;align-items:center;gap:4px;font-size:12px;color:#56665c}
