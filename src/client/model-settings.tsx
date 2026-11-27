@@ -1,11 +1,11 @@
-import {permits,publisher} from '../shared/model-policy.mjs';
+import {permits,publisher,requiresReasoning} from '../shared/model-policy.mjs';
 import React,{useEffect,useState} from 'react';
 
 const tasks={build:'Build and editing chat',chat:'Discussion chat',analysis:'General analysis',explanation:'Explanations and calculation checks',extraction:'Document extraction'};
 const providers={openrouter:'OpenRouter',fireworks:'Fireworks',openai:'OpenAI',anthropic:'Anthropic'};
 const policies={allowModels:'Allowed model IDs',denyModels:'Blocked model IDs',allowVendors:'Allowed vendors',denyVendors:'Blocked vendors'};
 type Provider=keyof typeof providers;
-type Model={provider:Provider;id:string;vendor?:string;vision?:boolean;tools?:boolean;contextWindow?:number;maxTokens?:number};
+type Model={provider:Provider;id:string;vendor?:string;vision?:boolean;tools?:boolean;reasoning?:boolean;contextWindow?:number;maxTokens?:number};
 type Saved={inheritAnalysis:Record<string,boolean>;version:number;models:Model[];assignments:Record<string,string[]>;policy:Record<string,string[]>;keyProviders:string[];credentialSources:Record<string,string|null>};
 const ref=(m:Model)=>m.provider+':'+m.id;
 const featured=['anthropic','openai','google','deepseek','qwen','z-ai'];
@@ -36,7 +36,7 @@ function TransferColumn({items,selected,expand,onMove}:{items:Model[];selected?:
  {items.length===0&&<p>{selected?'No models selected.':'No matching models.'}</p>}
  {[...groups.keys()].sort().map(family=><details key={family} open={expand||groups.size===1||undefined}><summary>{family} <small>{groups.get(family)!.length}</small></summary>
  {groups.get(family)!.map(m=><button type="button" className="model-move" key={ref(m)} onClick={()=>onMove(m)} aria-label={(selected?'Remove ':'Add ')+ref(m)}>
- <span aria-hidden="true">{selected?'←':'→'}</span><span>{m.id}<small>{[providers[m.provider],m.vision?'Images':'',m.tools?'Tools':''].filter(Boolean).join(' · ')}</small></span></button>)}</details>)}</section>
+ <span aria-hidden="true">{selected?'←':'→'}</span><span>{m.id}<small>{[providers[m.provider],m.reasoning?'Reasoning':'',m.vision?'Images':'',m.tools?'Tools':''].filter(Boolean).join(' · ')}</small></span></button>)}</details>)}</section>
 }
 async function request(body?:object,path='/api/admin/models'){
  const response=await fetch(path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:undefined);
@@ -49,6 +49,7 @@ export function ModelSettingsPanel(){
  const [saved,setSaved]=useState<Saved>(),[models,setModels]=useState<Model[]>([]),[assign,setAssign]=useState<Record<string,string[]>>({}),[keys,setKeys]=useState<Record<string,string>>({}),[policy,setPolicy]=useState<Record<string,string[]>>({});
  const [catalog,setCatalog]=useState<Partial<Record<Provider,Model[]>>>({}),[filter,setFilter]=useState(''),[manual,setManual]=useState('');
  const [links,setLinks]=useState<Record<string,boolean>>({explanation:true,extraction:true});
+ const [reasoningOnly,setReasoningOnly]=useState(true);
  const [rule,setRule]=useState('denyVendors'),[term,setTerm]=useState(''),[vendor,setVendor]=useState('');
  const [message,setMessage]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false);
  const [loadingCatalog,setLoadingCatalog]=useState(false);
@@ -65,12 +66,14 @@ export function ModelSettingsPanel(){
  }
  async function save(){
   setBusy(true);setError('');setMessage('');
-  try{load(await request({expectedVersion:saved?.version,models,assignments:assign,inheritAnalysis:links,policy,keys:Object.fromEntries(Object.entries(keys).filter(([,key])=>key))}));window.dispatchEvent(new Event('sparks:model-settings'));setMessage('Settings saved.')}
+  try{
+   const assignments=Object.fromEntries(Object.entries(assign).map(([task,refs])=>[task,refs.filter(id=>!requiresReasoning(task)||models.some(m=>ref(m)===id&&m.reasoning===true))]));
+   load(await request({expectedVersion:saved?.version,models,assignments,inheritAnalysis:links,policy,keys:Object.fromEntries(Object.entries(keys).filter(([,key])=>key))}));window.dispatchEvent(new Event('sparks:model-settings'));setMessage('Settings saved.')}
   catch(e){setError((e as Error).message)}finally{setBusy(false)}
  }
  const all=[...new Map([...models,...Object.values(catalog).flat()].map(m=>[ref(m),m])).values()];
  const candidates=all.filter(m=>m.provider===provider);
- const permitted=candidates.filter(m=>permits(policy,m));
+ const permitted=candidates.filter(m=>permits(policy,m)&&(!reasoningOnly||m.reasoning===true));
  const selectedRefs=new Set(models.map(ref));
  const available=permitted.filter(m=>!selectedRefs.has(ref(m))).filter(m=>(!vendor||publisher(m)===vendor)&&m.id.toLowerCase().includes(filter.trim().toLowerCase()));
  const vendorNames=(list:Model[])=>[...new Set(list.map(publisher))].sort();
@@ -88,6 +91,7 @@ export function ModelSettingsPanel(){
   setModels(keep);setAssign(assignments);setPolicy(next);setTerm('');setVendor('');setError('');
   setMessage(emptied.length?'No model remains for '+emptied.map(t=>tasks[t as keyof typeof tasks]).join(', ')+'. Choose a replacement in Task assignments to keep using it.':'');
  }
+ const staleTasks=Object.keys(tasks).filter(task=>requiresReasoning(task)&&(assign[task]??[]).some(id=>!models.some(m=>ref(m)===id&&m.reasoning===true)));
  const credential=saved?.credentialSources?.[provider];
  function select(m:Model,enabled:boolean){
   if(enabled&&!permits(policy,m)){setError('This model is blocked by the model policy.');return}
@@ -95,7 +99,7 @@ export function ModelSettingsPanel(){
   setError('');setMessage('');setModels(old=>enabled?[...old.filter(item=>ref(item)!==ref(m)),m]:old.filter(item=>ref(item)!==ref(m)));
  }
  return <section className="model-settings"><nav aria-label="Model settings sections" className="admin-tabs">{[['providers','Providers and models'],['tasks','Task assignments']].map(([id,label])=><button key={id} aria-pressed={tab===id} onClick={()=>{setTab(id);setMessage('')}}>{label}</button>)}</nav>
- {error&&<p role="alert">{error}</p>}{!saved?<p>Loading model settings…</p>:<><fieldset disabled={busy} className="model-panel">
+ {error&&<p role="alert">{error}</p>}{staleTasks.length>0&&<p role="status">Assignments without confirmed reasoning support will be removed on save from {staleTasks.map(t=>tasks[t as keyof typeof tasks]).join(', ')}. Refresh the provider catalog to update capabilities or select replacements.</p>}{!saved?<p>Loading model settings…</p>:<><fieldset disabled={busy} className="model-panel">
  {tab==='providers'?<>
  <label>Provider<select value={provider} onChange={e=>{setProvider(e.target.value as Provider);setFilter('');setManual('');setVendor('');setError('')}}>{Object.entries(providers).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
  <label>{providers[provider]} API key<input type="password" autoComplete="new-password" placeholder={credential?'Enter a replacement key':'Enter API key'} value={keys[provider]??''} onChange={e=>setKeys({...keys,[provider]:e.target.value})}/></label>
@@ -107,6 +111,7 @@ export function ModelSettingsPanel(){
  {Object.entries(policy).filter(([,ids])=>ids.length>0).map(([k,ids])=><div className="model-chips" key={k}><small>{policies[k as keyof typeof policies]}</small>{ids.map(v=><button aria-label={'Remove '+v+' from '+policies[k as keyof typeof policies]} onClick={()=>changeRule(k,v,false)} key={v}>{v} ×</button>)}</div>)}
  </details>
  <div className="model-library-heading"><h4>Model library</h4><button disabled={loadingCatalog} onClick={()=>void lookup()}>{loadingCatalog?'Loading models…':catalog[provider]?'Refresh model list':'Load provider models'}</button></div>
+ <label><input type="checkbox" checked={reasoningOnly} onChange={e=>setReasoningOnly(e.target.checked)}/>Reasoning models only</label>
  <VendorPicks ids={vendorNames(permitted)} label="Filter by vendor" selected={vendor} onPick={id=>{setVendor(vendor===id?'':id);setFilter('')}}/>
  <datalist id="model-options">{permitted.filter(m=>!vendor||publisher(m)===vendor).map(m=><option key={m.id} value={m.id}/>)}</datalist>
  <input type="search" list="model-options" aria-label="Filter models" placeholder="Find a model by name or ID…" onKeyDown={e=>{if(e.key==='Enter'&&available.length===1){e.preventDefault();select(available[0],true);setFilter('')}}} value={filter} onChange={e=>setFilter(e.target.value)}/>
@@ -114,12 +119,15 @@ export function ModelSettingsPanel(){
  <details><summary>Add by model ID</summary><label>Model ID<input value={manual} onChange={e=>setManual(e.target.value)}/></label><button disabled={!manual.trim()} onClick={()=>{const id=manual.trim();select(catalog[provider]?.find(m=>m.id===id)??{provider,id},true);setManual('')}}>Add model</button></details>
 
  </>:models.length===0?<p>Select models in Providers and models first.</p>:Object.entries(tasks).map(([task,label])=>{
- const multi=task==='build'||task==='chat',choices=assign[task]??[],eligible=models.filter(m=>task!=='build'||m.tools!==false);
+ const multi=task==='build'||task==='chat',needsReasoning=requiresReasoning(task)||(task==='analysis'&&Object.values(links).some(Boolean));
+ const eligible=models.filter(m=>(!needsReasoning||m.reasoning===true)&&(task!=='build'||m.tools!==false));
+ const choices=(assign[task]??[]).filter(id=>eligible.some(m=>ref(m)===id));
  const linked=!!links[task],effective=linked?(assign.analysis??[]):choices;
- const current=models.find(m=>ref(m)===effective[0]);
+ const current=eligible.find(m=>ref(m)===effective[0]);
  return <details key={task} className="model-task"><summary>{label}<small>{linked?'Uses general analysis':multi?choices.length+' selected':current?.id??'Unassigned'}</small></summary>
  {Object.hasOwn(links,task)&&<label><input type="checkbox" checked={linked} onChange={e=>{setLinks({...links,[task]:e.target.checked});setAssign({...assign,[task]:[...(assign.analysis??[])]})}}/>Use general analysis model</label>}
+ {needsReasoning&&<small>{task==='analysis'?'Linked review or extraction tasks require a reasoning model.':'Only models with confirmed reasoning support are eligible.'}</small>}
  {multi&&<><div className="model-chips"><button disabled={choices.length===eligible.length} onClick={()=>setAssign({...assign,[task]:[...choices,...eligible.map(ref).filter(id=>!choices.includes(id))]})}>Pick all</button><button disabled={!choices.length} onClick={()=>setAssign({...assign,[task]:[]})}>Unpick all</button></div><div className="model-library">{eligible.map(m=><label key={ref(m)}><input type="checkbox" checked={choices.includes(ref(m))} onChange={e=>setAssign({...assign,[task]:e.target.checked?[...choices,ref(m)]:choices.filter(k=>k!==ref(m))})}/>{m.id}<small>{providers[m.provider]}</small></label>)}</div></>}
- <label>{multi?'Default model':'Model'}<select disabled={linked} value={effective[0]??''} onChange={e=>setAssign({...assign,[task]:e.target.value?[e.target.value,...(multi?choices.filter(k=>k!==e.target.value):[])]:[]})}><option value="" disabled={multi}>Unassigned</option>{eligible.filter(m=>!multi||choices.includes(ref(m))).map(m=><option key={ref(m)} value={ref(m)}>{m.id} · {providers[m.provider]}</option>)}</select></label></details>})}
+ <label>{multi?'Default model':'Model'}<select disabled={linked} value={current?ref(current):''} onChange={e=>setAssign({...assign,[task]:e.target.value?[e.target.value,...(multi?choices.filter(k=>k!==e.target.value):[])]:[]})}><option value="" disabled={multi}>Unassigned</option>{eligible.filter(m=>!multi||choices.includes(ref(m))).map(m=><option key={ref(m)} value={ref(m)}>{m.id} · {providers[m.provider]}</option>)}</select></label></details>})}
  </fieldset><footer><button disabled={busy} onClick={()=>void save()}>{busy?'Working…':'Save settings'}</button>{message&&<span role="status">{message}</span>}</footer></>}</section>
 }

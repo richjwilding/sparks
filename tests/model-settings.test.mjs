@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {Store} from '../src/server/store.mjs';
 import {OAuthBroker} from '../src/server/connectors/oauth-broker.mjs';
-import {ModelSettings,classes} from '../src/server/model-settings.mjs';
+import {ModelSettings,classes,catalogReasoning} from '../src/server/model-settings.mjs';
 import {analysisFor,useModelSettings,selectedModel,providerKey,authorizeModel,proxyModel} from '../src/server/model-gateway.mjs';
 
 test('task routes and encrypted credentials survive restart, enforce policy and support key rotation',async t=>{
@@ -13,6 +13,7 @@ test('task routes and encrypted credentials survive restart, enforce policy and 
  t.after(()=>{useModelSettings(undefined);rmSync(dir,{recursive:true,force:true})});
  function reopen(){const store=new Store(dir);return new ModelSettings({store,vault:new OAuthBroker({store,key:'ab'.repeat(32)}),admin:{require(user){if(user!=='admin')throw Error('Forbidden')}}})}
  const service=reopen(),routes={build:{provider:'anthropic',id:'build'},chat:{provider:'openai',id:'chat'},explanation:{provider:'fireworks',id:'accounts/fireworks/models/narrator',vendor:'example'},extraction:{provider:'openrouter',id:'example/vision',vision:true},analysis:{provider:'openai',id:'analyse'}};
+ for(const model of Object.values(routes))model.reasoning=true;
  const keys=Object.fromEntries(Object.values(routes).map(r=>[r.provider,'private-fixture-'+r.provider]));
  const input={routes,keys,expectedVersion:0};
  await assert.rejects(service.save('reader',input),/Forbidden/);
@@ -58,7 +59,7 @@ test('task routes and encrypted credentials survive restart, enforce policy and 
  });
  assert.equal(items[0].contextWindow,32768);
  const previous=await selectedModel('chat');
- await restarted.save('admin',{routes:{...routes,chat:{provider:'openai',id:'replacement'}},keys:{openai:'rotated'},expectedVersion:1});
+ await restarted.save('admin',{routes:{...routes,chat:{provider:'openai',id:'replacement',reasoning:true}},keys:{openai:'rotated'},expectedVersion:1});
  await assert.rejects(authorizeModel(previous),/no longer configured/);
  assert.equal(await providerKey('openai'),'rotated');
  assert.equal(await providerKey('anthropic'),keys.anthropic);
@@ -81,7 +82,7 @@ test('host credentials count as configured and blocking the last managed model k
  const dir=mkdtempSync(join(tmpdir(),'spark-host-policy-'));
  t.after(()=>rmSync(dir,{recursive:true,force:true}));
  const reopen=()=>new ModelSettings({store:new Store(dir),admin:{require:async()=>{}},vault:{read:async()=>null},hostCredentialSource:async p=>p==='openrouter'?'pi':null});
- const service=reopen(),model={provider:'openrouter',id:'example/one'},choice='openrouter:example/one';
+ const service=reopen(),model={provider:'openrouter',id:'example/one',reasoning:true},choice='openrouter:example/one';
  assert.equal((await service.view('admin')).credentialSources.openrouter,'pi');
  const saved=await service.save('admin',{expectedVersion:0,models:[model],assignments:{chat:[choice]}});
  assert.deepEqual(saved.keyProviders,[]);
@@ -89,14 +90,14 @@ test('host credentials count as configured and blocking the last managed model k
  await service.save('admin',{expectedVersion:1,models:[],assignments:{},policy:{denyVendors:['example']}});
  const fresh=reopen();
  assert.deepEqual(await fresh.buildChoices(),[]);
- await assert.rejects(fresh.model('chat'),/No permitted model/);
+ await assert.rejects(fresh.model('chat'),/No eligible model/);
  await assert.rejects(fresh.authorize(model,'chat'),/no longer configured/);
 });
 
 test('linked tasks follow general analysis across saves and restart while independent overrides persist',async t=>{
  const dir=mkdtempSync(join(tmpdir(),'spark-analysis-links-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
  const reopen=()=>new ModelSettings({store:new Store(dir),admin:{require:async()=>{}},vault:{},hostCredentialSource:async()=>'pi'});
- const service=reopen(),models=['one','two'].map(id=>({provider:'openai',id})),one='openai:one',two='openai:two';
+ const service=reopen(),models=['one','two'].map(id=>({provider:'openai',id,reasoning:true})),one='openai:one',two='openai:two';
  const before=await service.view('admin');
  assert.deepEqual(before.inheritAnalysis,{extraction:true,explanation:true});
  const independent={extraction:true,explanation:false};
@@ -109,4 +110,22 @@ test('linked tasks follow general analysis across saves and restart while indepe
  assert.equal((await reopen().model('explanation')).id,'one');
  await save(2,two,one,one,{extraction:true,explanation:true});
  assert.equal((await reopen().model('explanation')).id,'two');
+});
+
+
+test('reasoning capability is required for restricted assignments, including inherited choices',async t=>{
+ const dir=mkdtempSync(join(tmpdir(),'spark-reasoning-policy-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ const service=new ModelSettings({store:new Store(dir),admin:{require:async()=>{}},vault:{},hostCredentialSource:async()=>'pi'});
+ const models=[{id:'legacy',provider:'openai',reasoning:false},{id:'think',provider:'openai',reasoning:true}],legacy='openai:legacy';
+ const input={expectedVersion:0,models,inheritAnalysis:{explanation:false,extraction:false}};
+ for(const task of ['build','chat','explanation','extraction'])await assert.rejects(service.save('admin',{...input,assignments:{[task]:[legacy]}}),/confirmed reasoning/);
+ await assert.rejects(service.save('admin',{...input,assignments:{analysis:[legacy]},inheritAnalysis:{explanation:false,extraction:true}}),/reasoning support for extraction/);
+ await service.save('admin',{...input,assignments:{analysis:[legacy],chat:['openai:think']}});
+ assert.equal((await service.model('analysis')).id,'legacy');
+ assert.equal((await service.model('chat')).reasoning,true);
+ await assert.rejects(service.authorize(models[0],'chat'),/reasoning support/);
+ assert.equal(catalogReasoning({supported_parameters:['tools','reasoning_effort']}),true);
+ assert.equal(catalogReasoning({capabilities:{thinking:{supported:false}}},{reasoning:true}),false);
+ assert.equal(catalogReasoning({}, {reasoning:true}),true);
+ assert.equal(catalogReasoning({}),undefined);
 });

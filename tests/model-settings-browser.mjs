@@ -26,12 +26,19 @@ try{
  const post=(path,data)=>context.request.post(origin+path,{data,headers:{origin}});
  assert.ok((await post('/api/login',{user:'full'})).ok());
  const ids=['example/alpha','example/beta','different/other'];
- await page.route('**/api/admin/models/catalog',route=>route.fulfill({json:[...ids,'qwen/test','z-ai/test',...Array.from({length:12},(_,i)=>'extra'+i+'/test')].map(id=>({id,tools:true,vision:true,contextWindow:64000}))}));
+ await page.route('**/api/admin/models/catalog',route=>route.fulfill({json:[...ids,'example/legacy','qwen/test','z-ai/test',...Array.from({length:12},(_,i)=>'extra'+i+'/test')].map(id=>({id,reasoning:id!=='example/legacy',tools:true,vision:true,contextWindow:64000}))}));
  await page.goto(origin+'/?authentication&artefact='+spark.id);
  await page.getByRole('button',{name:'Models',exact:true}).click();
  const pane=page.locator('.model-settings');
  await pane.getByLabel('OpenRouter API key').fill('synthetic-test-key');
  const available=pane.getByRole('region',{name:'Available models'}),selected=pane.getByRole('region',{name:'Selected models'});
+ await available.locator('summary').first().waitFor();
+ await pane.getByLabel('Filter models').fill('example/legacy');
+ assert.equal(await available.getByRole('button').count(),0);
+ await pane.getByLabel('Reasoning models only').uncheck();
+ await available.getByRole('button',{name:'Add openrouter:example/legacy'}).click();
+ await pane.getByLabel('Reasoning models only').check();
+ await pane.getByLabel('Filter models').fill('');
  const vendors=pane.locator('[aria-label="Filter by vendor"]');
  await vendors.getByRole('button',{name:'Qwen',exact:true}).click();
  assert.equal(await available.getByRole('button').count(),1);
@@ -61,6 +68,7 @@ try{
   await block.getByText('Pick all',{exact:true}).click();
   await block.getByText('Unpick all',{exact:true}).click();
   assert.equal(await block.locator('input:checked').count(),0);
+  assert.equal(await block.getByText('example/legacy',{exact:true}).count(),0);
   await block.getByText('Pick all',{exact:true}).click();
  }
  const general=pane.locator('.model-task').filter({has:page.locator('summary').filter({hasText:/^General analysis/})}),explain=section('Explanations and calculation checks'),extract=section('Document extraction');

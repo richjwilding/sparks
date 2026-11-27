@@ -7,3 +7,6 @@ export function permits(policy,model){
   &&(!policy.allowModels.length||policy.allowModels.includes(id))
   &&(!policy.allowVendors.length||vendors.some(v=>policy.allowVendors.includes(v)));
 }
+export function requiresReasoning(task){
+ return ['build','chat','explanation','extraction'].includes(task);
+}

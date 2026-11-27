@@ -1,4 +1,4 @@
-import {permits} from '../shared/model-policy.mjs';
+import {permits,requiresReasoning} from '../shared/model-policy.mjs';
 import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -24,17 +24,32 @@ const record='server-model-settings';
 const validId=value=>typeof value==='string'&&identifier.test(value);
 const validProvider=value=>typeof value==='string'&&Object.hasOwn(endpoints,value);
 
-// OpenAI's list endpoint identifies accessible IDs but omits modality and limits.
+// Provider lists can omit reasoning, modality, and token limits.
 // Read the pinned Pi registry offline, with an empty profile and no real credentials.
-async function openAIProfiles(){
+async function readProfiles(provider){
  const dir=await mkdtemp(join(tmpdir(),'sparks-model-catalog-'));
- const rpc=new Rpc('pi',['--offline','--mode','rpc','--no-session','--no-extensions','--no-skills','--no-mcp','--no-context-files','--no-prompt-templates','--no-themes','--no-tools'],{cwd:dir,env:{PATH:process.env.PATH,HOME:dir,PI_CODING_AGENT_DIR:dir,OPENAI_API_KEY:'offline-catalogue'}});
+ const rpc=new Rpc('pi',['--offline','--mode','rpc','--no-session','--no-extensions','--no-skills','--no-mcp','--no-context-files','--no-prompt-templates','--no-themes','--no-tools'],{cwd:dir,env:{PATH:process.env.PATH,HOME:dir,PI_CODING_AGENT_DIR:dir,[provider.toUpperCase()+'_API_KEY']:'offline-catalogue'}});
  try{
   const {models}=await rpc.command('get_available_models',{},6000);
-  return new Map(models.filter(m=>m.provider==='openai').map(m=>[m.id,m]));
+  return new Map(models.filter(m=>m.provider===provider).map(m=>[m.id,m]));
  }catch{return new Map()}finally{rpc.close();await rm(dir,{recursive:true,force:true})}
 }
 
+const registry=new Map();
+function profilesFor(provider){
+ if(!registry.has(provider))registry.set(provider,readProfiles(provider));
+ return registry.get(provider);
+}
+async function withReasoning(model){
+ if(!model||!validProvider(model.provider)||!validId(model.id))throw new Fault(400,'Invalid model reference');
+ if(typeof model.reasoning==='boolean')return model;
+ const known=(await profilesFor(model.provider)).get(model.id);
+ return known?{...model,reasoning:known.reasoning}:model;
+}
+export function catalogReasoning(row,profile){
+ if(Array.isArray(row.supported_parameters))return row.supported_parameters.some(p=>p==='reasoning'||p==='reasoning_effort');
+ return row.capabilities?.thinking?.supported??row.supportsReasoning??profile?.reasoning;
+}
 function validatePolicy(policy){
  const result={};
  for(const name of rules){
@@ -55,7 +70,7 @@ function descriptor(route){
  const vendor=provider==='fireworks'?(route.vendor||'fireworks'):provider==='openrouter'?id.split('/')[0]:provider;
  if(!validId(vendor))throw new Fault(400,'Enter the model vendor for this Fireworks model');
  return {provider,id,vendor:vendor.toLowerCase(),name:id,baseUrl:endpoints[provider],api:provider==='anthropic'?'anthropic-messages':'openai-completions',
-  input:route.vision===true?['text','image']:['text'],reasoning:false,contextWindow:route.contextWindow??32768,maxTokens:route.maxTokens??Math.min(8192,Math.floor((route.contextWindow??32768)/2)),
+  input:route.vision===true?['text','image']:['text'],reasoning:route.reasoning===true,contextWindow:route.contextWindow??32768,maxTokens:route.maxTokens??Math.min(8192,Math.floor((route.contextWindow??32768)/2)),
   cost:{input:0,output:0,cacheRead:0,cacheWrite:0}};
 }
 export class ModelSettings{
@@ -64,7 +79,7 @@ export class ModelSettings{
   return Object.fromEntries(await Promise.all(Object.keys(endpoints).map(async p=>[p,state.keyProviders.includes(p)?'saved':await this.hostCredentialSource(p)])));
  }
  state(c){return this.store.recordRead('operation','',record,c)}
- async view(user){await this.admin.require(user);const state=await this.state()??{version:0,routes:{},policy:validatePolicy({}),keyProviders:[]};return {...state,credentialSources:await this.sources(state),models:inventory(state),assignments:assignments(state),inheritAnalysis:state.inheritAnalysis??inheritance(assignments(state))}}
+ async view(user){await this.admin.require(user);const state=await this.state()??{version:0,routes:{},policy:validatePolicy({}),keyProviders:[]};return {...state,credentialSources:await this.sources(state),models:await Promise.all(inventory(state).map(withReasoning)),assignments:assignments(state),inheritAnalysis:state.inheritAnalysis??inheritance(assignments(state))}}
  async catalog(user,{provider,apiKey},fetcher=fetch){
   await this.admin.require(user);
   if(!validProvider(provider))throw new Fault(400,'Choose a supported provider');
@@ -86,10 +101,10 @@ export class ModelSettings{
    if(seen.has(cursor)||seen.size>=49||rows.length>10000)throw new Fault(502,'Provider catalog pagination exceeded its limit');
    seen.add(cursor);url.searchParams.set(provider==='fireworks'?'pageToken':'after_id',cursor);
   }
-  const profiles=provider==='openai'?await openAIProfiles():new Map();
+  const profiles=provider==='openrouter'?new Map():await profilesFor(provider);
   return rows.map(row=>{
    const id=provider==='fireworks'?row.name:row.id,profile=profiles.get(id);
-   return {id,vendor:provider==='fireworks'?row.huggingFaceId?.split('/')[0]?.toLowerCase():undefined,
+   return {id,reasoning:catalogReasoning(row,profile),vendor:provider==='fireworks'?row.huggingFaceId?.split('/')[0]?.toLowerCase():undefined,
     tools:Array.isArray(row.supported_parameters)?row.supported_parameters.includes('tools'):undefined,
     vision:row.architecture?.input_modalities?.includes('image')??row.supportsImageInput??row.supportsImage??row.capabilities?.image_input?.supported??profile?.input?.includes('image'),
     contextWindow:row.context_length??row.contextLength??row.max_input_tokens??profile?.contextWindow,
@@ -112,13 +127,14 @@ export class ModelSettings{
    const entries=modern?input.models:Object.values(input.routes??{});
    if(entries.length>512)throw new Fault(400,'Select at most 512 models');
    const available=new Map();
-   for(const raw of entries){
+   for(const entry of entries){
+    const raw=await withReasoning(entry);
     const model=descriptor(raw);
     if(!Number.isSafeInteger(model.contextWindow)||model.contextWindow<2048||model.contextWindow>4000000||
        !Number.isSafeInteger(model.maxTokens)||model.maxTokens<128||model.maxTokens>model.contextWindow)throw new Fault(400,'Invalid token limits for '+model.id);
     checkPolicy(policy,model);
     if(!keyProviders.has(model.provider)&&!hostSources[model.provider])throw new Fault(400,'Enter an API key for '+model.provider);
-    available.set(modelRef(model),{provider:model.provider,id:model.id,vendor:model.vendor,...(raw.vision!==undefined?{vision:!!raw.vision}:{}),...(raw.contextWindow?{contextWindow:raw.contextWindow}:{}),...(raw.maxTokens?{maxTokens:raw.maxTokens}:{}),...(typeof raw.tools==='boolean'?{tools:raw.tools}:{})});
+    available.set(modelRef(model),{provider:model.provider,id:model.id,vendor:model.vendor,...(typeof raw.reasoning==='boolean'?{reasoning:raw.reasoning}:{}),...(raw.vision!==undefined?{vision:!!raw.vision}:{}),...(raw.contextWindow?{contextWindow:raw.contextWindow}:{}),...(raw.maxTokens?{maxTokens:raw.maxTokens}:{}),...(typeof raw.tools==='boolean'?{tools:raw.tools}:{})});
    }
    const selected=modern?input.assignments:assignments({routes:input.routes});
    const links=input.inheritAnalysis??inheritance(selected??{});
@@ -129,6 +145,7 @@ export class ModelSettings{
     const refs=selected?.[inheritable.includes(task)&&links[task]?'analysis':task]??[];
     if(!Array.isArray(refs)||new Set(refs).size!==refs.length||
        (!['chat','build'].includes(task)&&refs.length>1)||refs.some(ref=>!available.has(ref)))throw new Fault(400,'Choose available models for '+task);
+    if(requiresReasoning(task)&&refs.some(ref=>available.get(ref).reasoning!==true))throw new Fault(400,'Choose a model with confirmed reasoning support for '+task);
     if(task==='build'&&refs.some(ref=>available.get(ref).tools===false))throw new Fault(400,'Build models must support tools');
     choices[task]=refs;
     if(refs.length)routes[task]=available.get(refs[0]);
@@ -142,13 +159,14 @@ export class ModelSettings{
  async choices(task){
   const state=await this.state();if(!state)return [];
   const available=new Map(inventory(state).map(m=>[modelRef(m),m]));
-  return (assignments(state)[task]??[]).map(ref=>({...descriptor(available.get(ref)),selectionId:ref}));
+  const models=await Promise.all((assignments(state)[task]??[]).map(ref=>withReasoning(available.get(ref))));
+  return models.filter(m=>!requiresReasoning(task)||m.reasoning===true).map(m=>({...descriptor(m),selectionId:modelRef(m)}));
  }
  async buildChoices(){const state=await this.state();return state?.managed||Object.keys(state?.routes??{}).length?this.choices('build'):null}
  async model(task,ref){
   const choices=await this.choices(task);
   if(!ref){
-   if(!choices.length&&(await this.state())?.managed)throw new Fault(409,'No permitted model is assigned to '+task);
+   if(!choices.length&&(await this.state())?.managed)throw new Fault(409,'No eligible model is assigned to '+task+(requiresReasoning(task)?'. Refresh the catalog and choose a reasoning model.':''));
    return choices[0]??null;
   }
   const model=choices.find(m=>m.selectionId===ref);
@@ -156,7 +174,9 @@ export class ModelSettings{
   return model;
  }
  async authorize(model,task){
-  const state=await this.state();if(!state)return;
+  const state=await this.state();
+  if(requiresReasoning(task)&&model.reasoning!==true)throw new Fault(409,'This task requires a model with confirmed reasoning support');
+  if(!state)return;
   if(!state.managed&&!Object.keys(state.routes).length){checkPolicy(state.policy,model);return}
   const refs=assignments(state),ref=modelRef(model);
   if(!(task?refs[task]:Object.values(refs).flat())?.includes(ref))throw new Fault(403,'This model is no longer configured on the server for this task');
