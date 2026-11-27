@@ -597,10 +597,12 @@
 .source-review-marker .item-review-form{pointer-events:auto}
 .source-review-marker .review-chip{pointer-events:auto;background:rgba(249,251,250,.5);border-color:#adbcb366;color:#485b50;font-family:system-ui,sans-serif}
 .source-review-marker .review-chip:hover,.source-review-marker .review-chip:focus-visible{background:#edf3ef;border-color:#a4b7aa}
-.dataset-read-link{cursor:pointer;text-decoration:underline dotted #71877b;text-underline-offset:3px}
-.dataset-read-link.approved{text-decoration-color:#538663}
-.dataset-read-link.changes{text-decoration-color:#a2642c}
-.dataset-read-link:hover,.dataset-read-link:focus-visible{text-decoration-style:solid;color:#215737;background:#dcece34d}
+.dataset-read-link{cursor:pointer;text-decoration:underline dotted var(--read-accent);text-underline-offset:3px;background:var(--read-tint);border-radius:2px;box-decoration-break:clone;-webkit-box-decoration-break:clone}
+.dataset-read-link.pending{--read-tint:#fff0cb;--read-accent:#916820}
+.dataset-read-link.approved{--read-tint:#deefdf;--read-accent:#477655}
+.dataset-read-link.changes{--read-tint:#f8deda;--read-accent:#a44940}
+.dataset-read-link:hover,.dataset-read-link:focus-visible{text-decoration-style:solid}
+.dataset-read-link:focus-visible{outline:1px solid var(--read-accent);outline-offset:1px}
 .source-review-toolbar>small{flex-basis:100%;color:#58645e}
 
 .source-review-marker .helper-review-count{display:none}
