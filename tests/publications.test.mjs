@@ -70,6 +70,7 @@ test('discussion follows up with private context, keeps different chats separate
  const chat=new PublishedChat({publications:x.p,gateway:new ExperimentGateway(new DataGateway(randomBytes(32)),x.store,randomBytes(32)),draft:true,
   model:async({input})=>{seen.push(input);return {output:'Answered privately'}}});
  t.after(()=>chat.close());
+ await x.store.recordWrite('operation','full','draft-chats:'+id,[{id:'one',type:'discuss'},{id:'two',type:'discuss'}]);
  for(const [chatId,text] of [['one','Our reporting year starts in June'],['two','What data is available?'],['one','What did I say?']]){
   const job=await chat.start('full',id,{chatId,text,requestId:randomUUID()});
   for(let n=0;n<1000;n++){const j=await chat.get('full',id,job.id);if(j.status==='completed')break;if(j.status==='failed')throw Error(j.error);await new Promise(r=>setTimeout(r,2))}
@@ -116,4 +117,24 @@ test('private calculations read all authorized input pages and retain the execut
  const result=await runChatCalculation({python,gateway,user:'viewer',artefact:'demo',plan,signal:new AbortController().signal,manifest});
  assert.equal(result.inputCount,123);assert.deepEqual(result.rows,[{highest:122}]);assert.equal(result.recipe.inputs[0].query.name,'scores');
  assert.deepEqual(manifest.samples.map(s=>s.query.offset),[0,100]);
+});
+
+test('chat trash preserves history through restore and purges only the selected private thread',async t=>{
+ const {newChat,chatList,chatTrash,manageChat,editBucket}=await import('../src/server/spark-chats.mjs');
+ const x=await setup(t),a=x.a.id,u='full';
+ const edit=await newChat(x.store,u,a,'edit','Working'),bucket=editBucket(a,edit.id);
+ const change=(action,id=edit.id,confirmed=true)=>manageChat(x.store,u,a,{id,action,confirmed});
+ const {turn}=x.store.turn(u,a,'Private prompt',randomUUID(),{chatId:edit.id});
+ await assert.rejects(change('trash'),{status:409});await x.store.finishTurn(turn,'succeeded');
+ await assert.rejects(change('trash','original'),{status:400});
+ await assert.rejects(change('purge'),{status:409});await assert.rejects(change('trash',edit.id,false),{status:400});
+ await change('trash');await newChat(x.store,u,a,'discuss','Another');
+ assert.equal((await chatTrash(x.store,u,a))[0].id,edit.id);
+ assert.ok(!(await chatList(x.store,u,a)).some(c=>c.id===edit.id));
+ await change('restore');assert.equal((await x.store.messages(u,bucket))[0].text,'Private prompt');
+ await change('trash');await assert.rejects(change('purge',edit.id,false),{status:400});
+ await change('purge');assert.deepEqual(await x.store.messages(u,bucket),[]);
+ assert.equal(await x.store.getTurn(turn.id),null);assert.deepEqual(await chatTrash(x.store,u,a),[]);
+ assert.equal((await x.store.messages(u,a))[0].text,'OWNER PRIVATE CHAT');
+ assert.deepEqual((await chatList(x.store,u,a)).map(c=>c.title),['Original chat','Another']);
 });

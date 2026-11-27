@@ -1,12 +1,32 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
-import {MessageCircle,SquarePen,Check,X} from 'lucide-react';
+import {MessageCircle,SquarePen,Check,X,Trash2} from 'lucide-react';
 import {MarkdownMessage} from './chat';
 
 type Chat={id:string;title:string;type:'edit'|'discuss'};
 type Api=(path:string,body?:any)=>Promise<any>;
-export function ChatPicker({threads,current,artefact,published=false,canEdit=false,editOnly=false,toolbar=false,onSelect,api}:{threads:Chat[];current:string;artefact:string;published?:boolean;canEdit?:boolean;editOnly?:boolean;toolbar?:boolean;onSelect:(id:string)=>void;api:Api}){
+export function ChatPicker({threads,current,artefact,published=false,canEdit=false,editOnly=false,toolbar=false,onSelect,api}:{threads:Chat[];current:string;artefact:string;published?:boolean;canEdit?:boolean;editOnly?:boolean;toolbar?:boolean;onSelect:(id:string,deletedCurrent?:boolean)=>void;api:Api}){
  const [creating,setCreating]=useState(false),[type,setType]=useState<Chat['type']>('discuss'),[title,setTitle]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const [trash,setTrash]=useState<(Chat&{deletedAt:string})[]|null>(null);
+ const trashDialog=useRef<HTMLDialogElement>(null);
+ const currentThread=threads.find(t=>t.id===current);
+ useEffect(()=>{if(trash!==null&&!trashDialog.current?.open)trashDialog.current?.showModal()},[trash]);
+ async function openTrash(){
+  setError('');setTrash([]);setBusy(true);
+  try{const data=await api('/api/chats/trash?'+new URLSearchParams({artefact,published:String(published)}));setTrash(data.chats)}
+  catch(e){setError(String(e))}finally{setBusy(false)}
+ }
+ async function changeChat(chat:Chat,action:'trash'|'restore'|'purge'){
+  if(action==='trash'&&!window.confirm('Move “'+chat.title+'” to Chat trash? Any unsent message in this chat will be discarded.'))return;
+  if(action==='purge'&&!window.confirm('Permanently delete “'+chat.title+'” and its conversation history? This cannot be undone.'))return;
+  setBusy(true);setError('');
+  try{
+   await api('/api/chats/trash',{artefact,id:chat.id,action,published,confirmed:action!=='restore'});
+   if(action==='trash')onSelect('original',true);
+   if(action==='restore'){setTrash(null);onSelect(chat.id)}
+   if(action==='purge')setTrash(items=>items?.filter(t=>t.id!==chat.id)??[]);
+  }catch(e){setError(String(e))}finally{setBusy(false)}
+ }
  const dialog=useRef<HTMLDialogElement>(null);
  const mode=editOnly?'edit':type;
  const modeTitle=mode==='edit'?'Editing chat':'Discussion';
@@ -23,6 +43,18 @@ export function ChatPicker({threads,current,artefact,published=false,canEdit=fal
    {editOnly&&<option value="">Open an editing chat…</option>}{threads.map(t=><option key={t.id} value={t.id}>{t.title} · {t.type==='edit'?'Edit':'Discuss'}</option>)}
   </select>}
  <button type="button" className="new-chat-trigger" onClick={()=>{setTitle('');setError('');setType('discuss');setCreating(true)}}><SquarePen size={14}/>{editOnly?'New editing chat':'New chat'}</button>
+ {!editOnly&&!toolbar&&<div className="chat-trash-actions">
+  {currentThread&&current!=='original'&&<button className="new-chat-trigger" title="Delete chat" aria-label="Delete chat" disabled={busy} onClick={()=>void changeChat(currentThread,'trash')}><Trash2 size={14}/></button>}
+  <button className="new-chat-trigger" disabled={busy} onClick={()=>void openTrash()}>Chat trash</button>
+ </div>}
+ {error&&!creating&&trash===null&&<small role="alert">{error}</small>}
+ {trash!==null&&createPortal(<dialog ref={trashDialog} aria-label="Chat trash" className="new-chat-dialog" onCancel={()=>setTrash(null)}>
+  <header><h2>Chat trash</h2><button aria-label="Close chat trash" onClick={()=>setTrash(null)}><X size={16}/></button></header>
+  {error&&<p role="alert">{error}</p>}
+  {busy&&!trash.length?<p>Loading…</p>:!trash.length&&!error?<p>No deleted chats for this Spark.</p>:null}
+  {trash.map(t=><div className="chat-trash-item" key={t.id}><div><strong>{t.title}</strong><small>{t.type==='edit'?'Editing chat':'Discussion'} · Deleted {new Date(t.deletedAt).toLocaleDateString()}</small></div>
+   <button disabled={busy} onClick={()=>void changeChat(t,'restore')}>Restore</button><button disabled={busy} onClick={()=>void changeChat(t,'purge')}>Delete permanently</button></div>)}
+ </dialog>,document.body)}
  {creating&&createPortal(<dialog ref={dialog} className="new-chat-dialog" aria-label="New chat" onCancel={e=>{if(busy)e.preventDefault();else setCreating(false)}}>
  <form onSubmit={create}><header><h2>{editOnly?'New editing chat':'New chat'}</h2><button type="button" disabled={busy} aria-label="Close new chat" onClick={()=>setCreating(false)}><X size={16}/></button></header>
  {canEdit&&<fieldset><legend>Chat type</legend>{(['discuss','edit'] as const).map(value=><label key={value} className="chat-mode-option">

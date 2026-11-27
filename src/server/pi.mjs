@@ -3,7 +3,7 @@ import {WORKBOOK_SYSTEM_PROMPT,WORKBOOK_GUIDANCE_VERSION} from './workbook-guida
 import {authoringTurnBudget,authoringThinkingLevel} from './authoring-reasoning.mjs';
 import {containerEngine,piRelayRouting} from './deployment.mjs';
 import {Rpc} from './rpc.mjs';
-import {mkdirSync,writeFileSync,readFileSync} from 'node:fs';
+import {rmSync,mkdirSync,writeFileSync,readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {randomUUID,createHash} from 'node:crypto';
 import {runProcess} from './compiler.mjs';
@@ -50,6 +50,12 @@ export class PiPool {
    const rpc=new Rpc(engine,args);
    const session={rpc,chatId,signature,key,token,name,network,relay,modelId:model.id,model:`${model.provider}/${model.id}`};this.sessions.set(key,session);return session;
   }catch(e){await this.cleanup({name,network,relay});throw e;}
+ }
+ async purgeChat(user,spark,id){
+  if(!/^[a-f0-9-]{36}$/.test(id)||[user,spark].some(part=>!part||part==='.'||part==='..'||part.includes('/')))throw Error('Invalid chat history location');
+  const key=user+':'+spark,session=this.sessions.get(key);
+  if(session?.chatId===id){this.sessions.delete(key);session.rpc.close();await this.cleanup(session)}
+  rmSync(resolve(process.env.STATE_DIR??'.phase0','pi',user,spark,'chats',id),{recursive:true,force:true});
  }
  async cleanup(s){const {engine}=containerEngine();for(const args of [['rm','-f',s.name,s.relay],['network','rm',s.network]]){try{await runProcess(engine,args,undefined,{timeout:10000})}catch{}}}
  close(){for(const s of this.sessions.values()){s.rpc.close();void this.cleanup(s)}}

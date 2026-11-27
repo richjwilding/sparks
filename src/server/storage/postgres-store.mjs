@@ -110,6 +110,12 @@ export class PostgresStore{
  async recordDefinitions(artefact,revision,c=this.pool){const r=await this.read('revision',artefact,revision,c);if(!r)throw new Fault(404,'Revision unavailable');return r.recordSchemas??{}}
  async readRecord(user,artefact,revision,input){return readManagedRecord(this,user,artefact,revision,input)}
  async saveRecord(user,artefact,revision,input){return saveManagedRecord(this,user,artefact,revision,input)}
+ async chatRunning(user,spark,id,published,c=this.pool){
+  return (await c.query(`SELECT 1 FROM documents WHERE owner=$1 AND data->>'artefact'=$2 AND data->>'chatId'=$3 AND data->>'status' IN ('running','queued') AND ((kind='turn' AND NOT $4::boolean) OR (kind='viewer-turn' AND COALESCE((data->>'draft')::boolean,false)<>$4)) LIMIT 1`,[user,spark,id,published])).rowCount>0;
+ }
+ async purgeChatHistory(user,spark,id,published,buckets,c){
+  await c.query(`DELETE FROM documents WHERE owner=$1 AND ((kind='message' AND data->>'artefact'=ANY($5::text[])) OR (data->>'artefact'=$2 AND data->>'chatId'=$3 AND ((kind='turn' AND NOT $4::boolean) OR (kind='viewer-turn' AND COALESCE((data->>'draft')::boolean,false)<>$4))))`,[user,spark,id,published,buckets]);
+ }
  async viewerRequests(user,c=this.pool){return (await c.query("SELECT data FROM documents WHERE kind='viewer-turn' AND owner=$1 ORDER BY sequence DESC LIMIT 1001",[user])).rows.map(r=>r.data)}
  async analysisJobs(user,c=this.pool){return (await c.query("SELECT data FROM documents WHERE kind='analysis-job' AND owner=$1 ORDER BY sequence DESC LIMIT 1001",[user])).rows.map(r=>r.data)}
  async analysisRecover(){await this.pool.query("UPDATE documents j SET data=j.data||jsonb_build_object('status','interrupted','error','Analysis worker lease expired; rerun explicitly') WHERE j.kind IN ('analysis-job','viewer-turn') AND j.data->>'status' IN ('queued','running') AND NOT EXISTS(SELECT 1 FROM documents w WHERE w.kind='worker' AND w.key=j.data->>'worker' AND (w.data->>'seen')::bigint > $1)",[Date.now()-30000])}
@@ -153,6 +159,7 @@ export class PostgresStore{
    if(activeTurns.length>=2||activeTurns.some(t=>t.artefact===artefact))throw new Fault(429,'An agent turn is already active for this Spark or your turn limit is reached');
    const parent=resumeOf?await this.read('turn',user,resumeOf,c):null,checkpoint=resumeOf?resumeCheckpoint(parent,{user,artefact,base,dataVersion:(await this.artefact(artefact,c))?.dataVersion??0}):null;
    const thread=parent?.chatId??chatId;
+   if(thread&&thread!=='original'&&!(await this.read('operation',user,'draft-chats:'+artefact,c))?.some(t=>t.id===thread&&!t.deletedAt))throw new Fault(404,'Chat unavailable');
     const turn={...(thread?{chatId:thread}:{}),...(checkpoint?{checkpoint,resumeOf}:{}),...(automaticContinuation?{automaticContinuation:true,activityStarted:parent?.activityStarted??parent?.started}:{}),id:randomUUID(),user,artefact,prompt,requestId,kind,...(inputHash?{inputHash}:{}),...(modelSelection?{model:modelSelection.model,modelPreferenceVersion:modelSelection.version}:{}),base,worker:this.worker,status:'running',events:[],started:Date.now()};
    if(parent){parent.resumedBy=turn.id;await this.write('turn',user,parent.id,parent,c)}await this.write('turn',user,turn.id,turn,c);kind!=='manual'&&!automaticContinuation&&await this.message(user,editBucket(artefact,thread),{role:'user',text:prompt,turnId:turn.id,revision:turn.base},c);return {turn,duplicate:false};
   });

@@ -630,3 +630,5 @@
 .published-panels:has(>.published-canvas:only-child){grid-template-columns:1fr;grid-template-rows:minmax(0,1fr)}
 
 .edit-chat-analysis{padding:6px 14px;max-height:60vh;overflow:auto}.chat-calculation pre,.chat-calculation-table{max-width:100%;overflow:auto}.chat-calculation{padding:6px 0}.chat-calculation details{margin:6px 0}.chat-calculation td,.chat-calculation th{padding:2px 6px;text-align:left}
+
+.chat-trash-actions,.chat-trash-item{display:flex;align-items:center;gap:6px}.chat-trash-item{padding:8px 0;border-top:1px solid var(--cc-line)}.chat-trash-item>div{flex:1;min-width:0;overflow-wrap:anywhere}.chat-trash-item small{display:block;color:#637067}.spark-chat-picker{flex-wrap:wrap;justify-content:flex-start}.chat-trash-actions{margin-left:auto}

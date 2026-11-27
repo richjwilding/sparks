@@ -1,4 +1,4 @@
-import {chatList,getChat,newChat,editBucket,defaultChatModes} from './spark-chats.mjs';
+import {chatTrash,manageChat,chatList,getChat,newChat,editBucket,defaultChatModes} from './spark-chats.mjs';
 import {gatheringOperation} from '../worker/acquisition-tools.mjs';
 import {comparisonIntent,sourceChoice,passageAction,coverageStatus,requestsStructuredOutput,decisionGuidance,coveredInputs,coverageBindingDiagnostics,requiresBuiltView,requestsProvisionalReview,startsFileCoverage,downloadRestriction,incompleteAcquisition} from './acquisition-workflow.mjs';
 import {DataAcquisition} from './data-acquisition.mjs';
@@ -1229,6 +1229,16 @@ const server=http.createServer((req,res)=>fileImports.withScope(()=>identityRequ
      const chat=await newChat(publications.base,user,a,'edit',body.title);
      return json(res,201,chat);
     });
+   }
+   if(path==='/api/chats/trash'&&['GET','POST'].includes(req.method)){
+    const data=req.method==='GET'?Object.fromEntries(url.searchParams):await readBody(req,2000);
+    const published=data.published===true||data.published==='true',a=data.artefact;
+    const action=async()=>{
+     if(published)await viewerChat.allowed(user,a);
+     return json(res,200,req.method==='GET'?{chats:await chatTrash(store,user,a,published)}:
+      await manageChat(store,user,a,{id:data.id,action:data.action,confirmed:data.confirmed,published},(u,s,id)=>pool.purgeChat(u,s,id)));
+    };
+    return published?await publications.run(user,a,null,action):await action();
    }
    if(path==='/api/chats'&&req.method==='POST'){
     const body=await readBody(req,2000),a=body.artefact;

@@ -84,6 +84,19 @@ export class Store {
   async collaboration(id){return structuredClone(this.state.collaborations?.[id]??defaultCollaboration())}
   async principalList(){return Object.values({...users,...this.state.principals}).filter(p=>p.active!==false)}
   async recordTransaction(id,user,fn){this.recordLocks??=new Map();this.userRecordLocks??=new Map();const previous=Promise.all([this.recordLocks.get(id)??Promise.resolve(),this.userRecordLocks.get(user)??Promise.resolve()]),next=previous.catch(()=>{}).then(async()=>{checkIdentityEpoch(this.state.operations[':identity-provider-policy-v1']?.epoch??0);const result=await fn();this.flush();return result});this.recordLocks.set(id,next);this.userRecordLocks.set(user,next);try{return await next}finally{if(this.recordLocks.get(id)===next)this.recordLocks.delete(id);if(this.userRecordLocks.get(user)===next)this.userRecordLocks.delete(user)}}
+  chatRunning(user,spark,id,published){
+    const matches=t=>t.user===user&&t.artefact===spark&&t.chatId===id&&['running','queued'].includes(t.status);
+    return (!published&&Object.values(this.state.turns).some(matches))||Object.values(this.state.viewerTurns??{}).some(t=>!!t.draft===!published&&matches(t));
+  }
+  purgeChatHistory(user,spark,id,published,buckets){
+    for(const bucket of buckets)delete this.state.chat[user+':'+bucket];
+    const matches=t=>t.user===user&&t.artefact===spark&&t.chatId===id;
+    for(const [key,t] of Object.entries(this.state.viewerTurns??{}))if(matches(t)&&!!t.draft===!published)delete this.state.viewerTurns[key];
+    if(!published)for(const [key,t] of Object.entries(this.state.turns))if(matches(t)){
+      delete this.state.operations[user+':turn:'+t.requestId];
+      delete this.state.turns[key];
+    }
+  }
   async viewerRequests(user){return Object.values(this.state.viewerTurns??{}).filter(j=>j.user===user)}
   async analysisJobs(user){return Object.values(this.state.analysisJobs??{}).filter(j=>j.user===user)}
   async analysisRecover(){for(const j of [...Object.values(this.state.analysisJobs??{}),...Object.values(this.state.viewerTurns??{})])if(['queued','running'].includes(j.status)){j.status='interrupted';j.error='Analysis worker restarted; rerun explicitly'}this.flush()}
@@ -150,6 +163,7 @@ export class Store {
     if(active.length>=2 || active.some(t=>t.artefact===artefact)) throw new Fault(429,'An agent turn is already active for this Spark or your turn limit is reached');
     const parent=resumeOf?this.state.turns[resumeOf]:null,checkpoint=resumeOf?resumeCheckpoint(parent,{user,artefact,base:this.head(artefact),dataVersion:(this.state.experiments?.[artefact]??artefacts[artefact])?.dataVersion??0}):null;
     const thread=parent?.chatId??chatId;
+    if(thread&&thread!=='original'&&!this.state.operations[user+':draft-chats:'+artefact]?.some(t=>t.id===thread&&!t.deletedAt))throw new Fault(404,'Chat unavailable');
     const turn={...(thread?{chatId:thread}:{}),...(checkpoint?{checkpoint,resumeOf}:{}),...(automaticContinuation?{automaticContinuation:true,activityStarted:parent?.activityStarted??parent?.started}:{}),id:randomUUID(),user,artefact,prompt,requestId,kind,...(inputHash?{inputHash}:{}),...(modelSelection?{model:modelSelection.model,modelPreferenceVersion:modelSelection.version}:{}),base:this.head(artefact),status:'running',events:[],started:Date.now()};
     if(parent)parent.resumedBy=turn.id;this.state.turns[turn.id]=turn; this.state.operations[key]=turn.id; if(kind!=='manual'&&!automaticContinuation)this.message(user,editBucket(artefact,thread),{role:'user',text:prompt,turnId:turn.id,revision:turn.base});else this.flush(); return {turn,duplicate:false};
   }
