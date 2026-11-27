@@ -139,17 +139,24 @@ test('chat trash preserves history through restore and purges only the selected 
  assert.deepEqual((await chatList(x.store,u,a)).map(c=>c.title),['Original chat','Another']);
 });
 
-test('discussion source inspection pages only the verified rows supplied to a reply',async t=>{
+test('connected record inspection is scoped to the verified reply and thread',async t=>{
  const x=await setup(t),id=x.a.id,rows=Array.from({length:30},(_,value)=>({value}));
  const {createHash}=await import('node:crypto');
  const sample={query:{dataset:'uploaded-file',name:'metrics',limit:100},totalRows:30,returned:25,digest:createHash('sha256').update(JSON.stringify(rows)).digest('hex')};
  const service=new PublishedChat({publications:x.p,draft:true,gateway:{query:async()=>({rows,totalRows:30})}});
- const reply={id:randomUUID(),role:'assistant',text:'Answer',manifest:{samples:[sample]},coverage:{records:25}};
+ const reply={id:randomUUID(),role:'assistant',text:'Answer',contextRows:[{id:'source-row'}],manifest:{samples:[sample]},coverage:{records:25}};
  await x.store.message('full',service.bucket(id,'example'),reply);
- const get=(extra={})=>service.sourceRecords('full',id,'example',{evidence:reply.id,name:'metrics',offset:'20',...extra});
- assert.deepEqual(await get(),{total:25,rows:rows.slice(20,25)});
- await assert.rejects(get({name:'other'}),{status:404});
- await assert.rejects(service.sourceRecords('full',id,'other',{evidence:reply.id,name:'metrics'}),{status:404});
+ const get=()=>service.connectedRecords('full',id,'example',reply.id);
+ assert.deepEqual(await get(),[{id:'source-row'}]);
+ await assert.rejects(service.connectedRecords('full',id,'other',reply.id),{status:404});
  rows[0].value=999;
  await assert.rejects(get(),{status:409});
+});
+
+test('arithmetic forces Python and an ambiguous routing decision defaults to calculation',async()=>{
+ const {needsPython}=await import('../src/server/chat-calculation.mjs');
+ assert.equal(await needsPython('Calculate the average hours',[],()=>{throw Error('Unexpected model call')}),true);
+ assert.equal(await needsPython('How much more did we sell?',[],async()=>({output:{route:'calculate'}})),true);
+ assert.equal(await needsPython('And for the prior period?',[],async()=>({output:{}})),true);
+ assert.equal(await needsPython('Which reported share is higher?',[],async()=>({output:{route:'direct'}})),false);
 });

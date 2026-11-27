@@ -3,6 +3,15 @@ import {Fault} from './data.mjs';
 
 const identifier={type:'string',pattern:'^[a-z][a-z0-9_]{0,59}$'};
 const field=(properties)=>({type:'object',properties,required:Object.keys(properties),additionalProperties:false});
+export async function needsPython(question,history,classify,signal){
+ // Common arithmetic requests can take the worker path without another model call.
+ if(/\b(?:calculate|compute|sum of|average of|weighted average|median of|standard deviation|compound annual growth|CAGR|percentage change|percentage point difference)\b/i.test(question))return true;
+ const result=await classify({
+  instructions:'Classify the requested operation. Return direct only for conversation, explaining an existing fact or formula, looking up a reported value, or comparing already reported values without arithmetic. Return calculate for any new numeric quantity, counts, totals, differences, changes, ratios, conversions, statistical analysis or aggregation, even where arithmetic seems easy. Resolve follow-ups using the conversation. Choose calculate if arithmetic might be needed. Classify intent only.',
+  input:{question,history},outputSchema:field({route:{enum:['direct','calculate']}}),signal,maxOutputTokens:256,
+ });
+ return result.output?.route!=='direct';
+}
 export function chatAnswerSchema(names){
  return {anyOf:[
   field({answer:{type:'string',minLength:1}}),

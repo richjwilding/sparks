@@ -22,7 +22,7 @@ import {Workbooks} from './workbooks.mjs';
 import {workbookGuidance} from './workbook-guidance.mjs';
 import {STARTERS} from '../workbooks/recipes.mjs';
 import {adminAudit} from './admin-audit.mjs';
-import {adminInspection,databaseInspection} from './inspection.mjs';
+import {adminInspection,databaseInspection,connectedEvidenceInspection} from './inspection.mjs';
 import {PresentationDataAccess,PresentationResearch} from './presentation-data.mjs';
 import {PresentationRecovery,PresentationDecision} from './presentation-recovery.mjs';
 import {editorState,manualEdit} from './presentation-editor.mjs';
@@ -156,6 +156,7 @@ gateway.files=artefactFiles;
 retainedData.uploads=new UploadedData(artefactFiles);
 const pythonAnalysis=new PythonAnalysis({store,files:artefactFiles,gateway,analytics,explainer:analytics.model,checkModel:process.env.ANALYTICS_FIXTURE==='1'?undefined:async(user,id,pinned)=>{const preference=pinned?{modelId:pinned.id,settings:pinned.settings}:await store.recordRead('authoring-model',user,id)??{modelId:null};return authoringModels.configured(preference.modelId,preference.settings)}});
 viewerChat.python=discussion.python=pythonAnalysis;
+if(viewerChat.model===analyseWithModel)viewerChat.classify=discussion.classify=analyseWithModel;
 const reviewTracker=new ReviewTracker(store,artefactFiles,pythonAnalysis);
 const preparationReview=new PreparationReview({store,model:analytics.model,analyses:pythonAnalysis,resolveModel:(user,id)=>pythonAnalysis.checkModel?.(user,id)});
 artefactFiles.analyses=pythonAnalysis;
@@ -1257,7 +1258,10 @@ const server=http.createServer((req,res)=>fileImports.withScope(()=>identityRequ
     const interact=async()=>{
      await service.allowed(user,a);
      const thread=await getChat(store,user,a,body.chatId,published);if(thread.type==='edit')await store.authorize(user,a,'edit');
-     if(req.method==='GET'&&body.evidence)return json(res,200,await service.sourceRecords(user,a,thread.id,body));
+     if(req.method==='GET'&&body.inspectEvidence){
+      const records=await service.connectedRecords(user,a,thread.id,body.inspectEvidence);
+      return json(res,200,connectedEvidenceInspection(records,body,[user,a,thread.id,body.inspectEvidence]));
+     }
      if(req.method==='GET'&&!body.id){
       const jobs=(await store.viewerRequests(user)).filter(j=>j.artefact===a&&!!j.draft===!published&&(j.chatId??'original')===thread.id).sort((x,y)=>y.createdMs-x.createdMs);
       return json(res,200,{...await service.historyPage(user,a,{chatId:thread.id,before:body.before}),canSaveAnalysis:await publications.canSaveAnalysis(user,a,thread.type),request:jobs[0]?service.public(jobs[0]):null});

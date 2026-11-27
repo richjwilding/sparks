@@ -17,10 +17,10 @@ function CellValue({value}:{value:unknown}){
  if(typeof value==='object')return <span className="database-structured">Object · {Object.keys(value).length} {Object.keys(value).length===1?'field':'fields'}</span>;
  return <span className={'database-cell-value'+(typeof value==='number'?' is-number':'')} title={String(value)}>{value===''?<span className="database-null">Empty string</span>:String(value)}</span>;
 }
-export function DatabaseInspector({artefact,published=false,onReviewDataset}:{artefact:string;published?:boolean;onReviewDataset?:(name:string)=>void}){
- const [type,setType]=useState(''),[search,setSearch]=useState(''),[querySearch,setQuerySearch]=useState(''),[order,setOrder]=useState('asc'),[cursor,setCursor]=useState(''),[pageNumber,setPageNumber]=useState(1),[mode,setMode]=useState<'records'|'schema'>('records'),[expanded,setExpanded]=useState<string|null>(null);
+export function DatabaseInspector({artefact,published=false,onReviewDataset,initialType='',evidence}:{initialType?:string;evidence?:{chatId:string;replyId:string};artefact:string;published?:boolean;onReviewDataset?:(name:string)=>void}){
+ const [type,setType]=useState(initialType),[search,setSearch]=useState(''),[querySearch,setQuerySearch]=useState(''),[order,setOrder]=useState('asc'),[cursor,setCursor]=useState(''),[pageNumber,setPageNumber]=useState(1),[mode,setMode]=useState<'records'|'schema'>('records'),[expanded,setExpanded]=useState<string|null>(null);
  const selectedByUser=useRef(false);
- const sectionId=useId(),view=useInspection('/api/database',{artefact,...(published?{published:'1'}:{}),...(type?{type,search:querySearch,order,cursor}:{})},true),data=view.data;
+ const sectionId=useId(),view=useInspection(evidence?(published?'/api/published/chat':'/api/discussion'):'/api/database',{artefact,...(evidence?{chatId:evidence.chatId,inspectEvidence:evidence.replyId}:{}),...(published?{published:'1'}:{}),...(type?{type,search:querySearch,order,cursor}:{})},true),data=view.data;
  useEffect(()=>{const timer=setTimeout(()=>{setQuerySearch(search);setCursor('');setPageNumber(1)},250);return()=>clearTimeout(timer)},[search]);
  useEffect(()=>{if(!selectedByUser.current&&!type&&data?.types?.length)setType(data.types[0].type)},[type,data?.types]);
  useEffect(()=>setExpanded(null),[type,search,order,cursor]);
@@ -45,7 +45,7 @@ export function DatabaseInspector({artefact,published=false,onReviewDataset}:{ar
   </>}
  </section>;
 }
-export function DatabaseDialog({artefact,onClose,published=false}:{artefact:string;onClose:()=>void;published?:boolean}){
+export function DatabaseDialog({artefact,onClose,published=false,initialType,evidence}:{initialType?:string;evidence?:{chatId:string;replyId:string};artefact:string;onClose:()=>void;published?:boolean}){
  const ref=useRef<HTMLDialogElement>(null);useEffect(()=>{ref.current?.showModal();return()=>ref.current?.close()},[]);
- return <dialog ref={ref} className="database-dialog" onCancel={onClose} aria-label="Database inspector"><header className="database-dialog-heading"><div className="database-heading-icon"><Database size={20} aria-hidden="true"/></div><div><h2>Database</h2><p>Inspect this Spark’s datasets, saved records and schema.</p></div><button onClick={onClose} aria-label="Close database inspector"><X size={18} aria-hidden="true"/></button></header><DatabaseInspector key={artefact} artefact={artefact} published={published}/></dialog>
+ return <dialog ref={ref} className="database-dialog" onCancel={onClose} aria-label="Database inspector"><header className="database-dialog-heading"><div className="database-heading-icon"><Database size={20} aria-hidden="true"/></div><div><h2>Database</h2><p>Inspect this Spark’s datasets, saved records and schema.</p></div><button onClick={onClose} aria-label="Close database inspector"><X size={18} aria-hidden="true"/></button></header><DatabaseInspector key={artefact} artefact={artefact} published={published} initialType={initialType} evidence={evidence}/></dialog>
 }

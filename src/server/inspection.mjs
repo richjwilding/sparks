@@ -10,6 +10,14 @@ function page(rows,input,context){
  const items=rows.slice(offset,offset+limit),next=offset+items.length;
  return {items,total:rows.length,nextCursor:next<rows.length?`${next}.${fingerprint([context,next])}`:null};
 }
+export function connectedEvidenceInspection(records,input,context){
+ const search=String(input.search??'').toLowerCase();
+ if(search.length>200||!['asc','desc',undefined].includes(input.order))throw new Fault(400,'Invalid inspection filter or order');
+ const items=records.map((value,i)=>({id:String(value.id??i+1),value,version:1,scope:'personal'}));
+ const matching=items.filter(item=>JSON.stringify(item).toLowerCase().includes(search)).sort((a,b)=>a.id.localeCompare(b.id)*(input.order==='desc'?-1:1));
+ const stats={recordCount:items.length,dataBytes:Buffer.byteLength(JSON.stringify(records))};
+ return {types:[{type:'connected',name:'Connected records in this reply',scope:'personal',schemaVersion:1,...stats}],stats:{tableCount:1,...stats},...page(matching,input,[...context,search,input.order,fingerprint(records)])};
+}
 export async function adminInspection(store,admin,user,input={}){
  await admin.require(user);
  if(!input.artefact){

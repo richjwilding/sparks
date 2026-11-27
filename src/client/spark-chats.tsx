@@ -1,6 +1,7 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {MessageCircle,SquarePen,Check,X,Trash2} from 'lucide-react';
+import {DatabaseDialog} from './inspection';
 import {MarkdownMessage} from './chat';
 
 type Chat={id:string;title:string;type:'edit'|'discuss'};
@@ -89,35 +90,16 @@ function CalculationResult({calculation,canSave,busy,saved,onSave}:{
   {canSave&&<button disabled={busy||saved} onClick={onSave}>{saved?'Saved to draft':'Save as Spark analysis'}</button>}
  </details>
 }
-function ReplySources({reply,url,api}:{reply:any;url:string;api:Api}){
- const [source,setSource]=useState<{name:string;connected:boolean}|null>(null);
- const [offset,setOffset]=useState(0),[data,setData]=useState<{rows:Record<string,unknown>[];total:number}|null>(null),[error,setError]=useState('');
- useEffect(()=>{
-  if(!source)return;
-  let live=true;
-  const query=new URLSearchParams({evidence:reply.id,name:source.name,connected:String(source.connected),offset:String(offset)});
-  api(url+'&'+query).then(result=>{if(live)setData(result)}).catch(e=>{if(live)setError(String(e))});
-  return ()=>{live=false};
- },[source,offset,url,reply.id]);
- function open(name:string,connected=false){
-  setData(null);setError('');setOffset(0);setSource(source?.name===name&&source.connected===connected?null:{name,connected});
- }
- function page(next:number){setData(null);setError('');setOffset(next)}
- const columns=[...new Set(data?.rows.flatMap(row=>Object.keys(row))??[])];
- const metadata=['id','source','sourceRow','sourceLabel','sourcePeriod','sourceHeading','measurement','method','quality'];
- const ordered=[...columns.filter(key=>!metadata.includes(key)),...columns.filter(key=>metadata.includes(key))];
+function ReplySources({reply,artefact,chat,published,onReviewDataset}:{reply:any;artefact:string;chat:string;published:boolean;onReviewDataset?:(name:string)=>void}){
+ const [inspecting,setInspecting]=useState<string|null>(null);
  return <div className="reply-evidence">
   <small>{reply.calculation?'Python calculation':'Direct answer · No Python run'}</small>
-  {(reply.sources?.length>0||reply.connectedCount>0)&&<details><summary>Source records</summary>
-   <div className="reply-source-list">{reply.sources.map((s:any)=><button type="button" key={s.name} aria-pressed={source?.name===s.name&&!source?.connected} onClick={()=>open(s.name)}>{s.name}{s.executed?' · calculation input':''}</button>)}
-    {reply.connectedCount>0&&<button type="button" onClick={()=>open('',true)}>Connected records</button>}</div>
-   {source&&(error?<p role="alert">{error}</p>:!data?<small role="status">Loading records…</small>:<>
-    <small>{data.total?('Rows '+(offset+1)+'–'+(offset+data.rows.length)+' of '+data.total):'No records'}</small>
-    <div className="chat-calculation-table"><table><thead><tr>{ordered.map(key=><th key={key}>{key}</th>)}</tr></thead>
-     <tbody>{data.rows.map((row,i)=><tr key={i}>{ordered.map(key=><td key={key}>{typeof row[key]==='object'&&row[key]!==null?JSON.stringify(row[key]):String(row[key]??'—')}</td>)}</tr>)}</tbody></table></div>
-    {data.total>20&&<nav aria-label="Source record pages"><button disabled={!offset} onClick={()=>page(offset-20)}>Previous</button><button disabled={offset+20>=data.total} onClick={()=>page(offset+20)}>Next</button></nav>}
-   </>)}
-  </details>}
+  <div className="reply-source-list">
+   {reply.sources?.map((s:any)=><button type="button" key={s.name} onClick={()=>onReviewDataset&&!published?onReviewDataset(s.name):setInspecting('@file:'+s.name)}>{s.name}{s.executed?' · calculation input':''}</button>)}
+   {reply.connectedCount>0&&<button type="button" onClick={()=>setInspecting('connected')}>Connected records</button>}
+  </div>
+  {inspecting&&<DatabaseDialog artefact={artefact} published={published} initialType={inspecting}
+   evidence={inspecting==='connected'?{chatId:chat,replyId:reply.id}:undefined} onClose={()=>setInspecting(null)}/>}
  </div>
 }
 export function EditingDiscussion(props:React.ComponentProps<typeof Discussion>){
@@ -126,7 +108,7 @@ export function EditingDiscussion(props:React.ComponentProps<typeof Discussion>)
   <summary>Ask about the data</summary>{open&&<Discussion {...props}/>}
  </details>
 }
-export function Discussion({artefact,chat,published=false,api}:{artefact:string;chat:string;published?:boolean;api:Api}){
+export function Discussion({artefact,chat,published=false,api,onReviewDataset}:{artefact:string;chat:string;published?:boolean;api:Api;onReviewDataset?:(name:string)=>void}){
  const [messages,setMessages]=useState<any[]>([]),[job,setJob]=useState<any>(null),[text,setText]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false);
  const path=published?'/api/published/chat':'/api/discussion',params='?artefact='+encodeURIComponent(artefact)+'&chatId='+encodeURIComponent(chat);
  const [canSave,setCanSave]=useState(false),[saving,setSaving]=useState(false),[saved,setSaved]=useState<string[]>([]);
@@ -150,7 +132,7 @@ export function Discussion({artefact,chat,published=false,api}:{artefact:string;
   catch(e){setError(String(e))}finally{setSaving(false)}
  }
  return <div className="spark-discussion"><p>Ask about the Spark or add context for this conversation. Only you can see these messages.</p>
- <div className="published-messages">{before&&<button type="button" disabled={busy||active} onClick={async()=>{setBusy(true);try{const d=await api(path+params+'&before='+encodeURIComponent(before));setMessages(m=>[...d.chat,...m]);setBefore(d.before)}catch(e){setError(String(e))}finally{setBusy(false)}}}>Earlier messages</button>}{messages.map(m=><article key={m.id} className={'message '+m.role}><small>{m.role==='user'?'YOU':'SPARKS'}</small><MarkdownMessage text={m.text}/>{m.calculation&&<CalculationResult calculation={m.calculation} canSave={canSave} busy={saving} saved={saved.includes(m.id)} onSave={()=>void save(m.id)}/>}{m.coverage&&<ReplySources reply={m} url={path+params} api={api}/>}</article>)}</div>
+ <div className="published-messages">{before&&<button type="button" disabled={busy||active} onClick={async()=>{setBusy(true);try{const d=await api(path+params+'&before='+encodeURIComponent(before));setMessages(m=>[...d.chat,...m]);setBefore(d.before)}catch(e){setError(String(e))}finally{setBusy(false)}}}>Earlier messages</button>}{messages.map(m=><article key={m.id} className={'message '+m.role}><small>{m.role==='user'?'YOU':'SPARKS'}</small><MarkdownMessage text={m.text}/>{m.calculation&&<CalculationResult calculation={m.calculation} canSave={canSave} busy={saving} saved={saved.includes(m.id)} onSave={()=>void save(m.id)}/>}{m.coverage&&<ReplySources reply={m} artefact={artefact} chat={chat} published={published} onReviewDataset={onReviewDataset}/>}</article>)}</div>
  {(error||job?.error)&&<p role="alert">{error||job.error}</p>}<div className="composer-area discussion-composer"><form className="composer-editor" onSubmit={send}>
   <textarea aria-label="Private question" placeholder="Ask about this Spark…" maxLength={4000} value={text} onChange={e=>setText(e.target.value)}
    onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();e.currentTarget.form?.requestSubmit()}}}/>
