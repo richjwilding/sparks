@@ -4,6 +4,7 @@ import {lookup} from 'node:dns/promises';
 import {BlockList,isIP} from 'node:net';
 import https from 'node:https';
 import {Fault} from './data.mjs';
+import {TerminalToolError} from './terminal-tools.mjs';
 import {UPLOAD_MAX} from './artefact-files.mjs';
 import pkg from '../../package.json' with {type:'json'};
 const downloadUserAgent='Sparks/'+pkg.version;
@@ -56,12 +57,17 @@ export async function downloadWebFile(value,{signal,resolver=lookup,request=http
  for(let redirects=0;redirects<=4;redirects++){
   const target=await new Promise((resolve,reject)=>{const abort=()=>reject(new Fault(504,'File download timed out or was cancelled'));if(deadline.aborted)return abort();deadline.addEventListener('abort',abort,{once:true});publicFileAddress(url,resolver).then(resolve,reject).finally(()=>deadline.removeEventListener('abort',abort))});deadline.throwIfAborted();
   const result=await new Promise((resolve,reject)=>{
-   const req=request(url,{method:'GET',agent:false,signal:deadline,headers:{'User-Agent':agents.get(url.host)??downloadUserAgent,Accept:'application/pdf,application/octet-stream,text/csv,text/markdown,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Accept-Encoding':'identity'},lookup:(_host,_options,cb)=>cb(null,target.address,target.family)},res=>{
+   const req=request(url,{method:'GET',agent:false,signal:deadline,headers:{'User-Agent':agents.get(url.host)??downloadUserAgent,Accept:'application/pdf,application/octet-stream,text/csv,text/markdown,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Accept-Encoding':'identity'},lookup:(_host,options,cb)=>{
+    if(options.all)cb(null,[target]);
+    else cb(null,target.address,target.family);
+   }},res=>{
     if([301,302,303,307,308].includes(res.statusCode)){res.destroy();resolve({redirect:res.headers.location});return}
     if(res.statusCode!==200){res.destroy();reject(new Fault([401,403,404].includes(res.statusCode)?res.statusCode:502,'The file host returned HTTP '+res.statusCode));return}
     if(res.headers['content-encoding']&&res.headers['content-encoding']!=='identity'||Number(res.headers['content-length'])>limit){res.destroy();reject(new Fault(413,'Download exceeds its byte limit or uses unsupported compression'));return}
     const chunks=[];let size=0;res.on('data',chunk=>{size+=chunk.length;if(size>limit){res.destroy();reject(new Fault(413,'Download exceeds its byte limit'))}else chunks.push(chunk)});res.on('error',reject);res.on('end',()=>resolve({bytes:Buffer.concat(chunks),mimeType:String(res.headers['content-type']??'').split(';')[0],disposition:String(res.headers['content-disposition']??'')}));
-   });req.on('error',reject);req.end();
+   });req.on('error',error=>reject(error.code==='ERR_INVALID_IP_ADDRESS'
+    ? new TerminalToolError(503,'DOWNLOAD_ADDRESS_INVALID','The Sparks downloader could not connect using its validated address. The server downloader needs attention.')
+    : error));req.end();
   });
   if('redirect' in result){if(!result.redirect)throw new Fault(502,'File redirect has no destination');url=webFileUrl(new URL(result.redirect,url).href);continue}
   return {...result,url:url.origin+url.pathname,requestHash:digest(value)};

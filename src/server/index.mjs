@@ -37,7 +37,7 @@ import {ConnectorRegistry} from './connectors/registry.mjs';
 import {xeroProvider,connectorCatalog} from './connectors/providers/xero.mjs';
 import {PlatformAdmin,adminConfiguration,connectorVaultKey} from './platform-admin.mjs';
 import {publicTurn,sourceBuildBudget,canAutoContinue} from './build-checkpoint.mjs';
-import {terminalToolGuard,terminalFailureMessage,toolErrorPayload} from './terminal-tools.mjs';
+import {TerminalToolError,terminalToolGuard,terminalFailureMessage,toolErrorPayload} from './terminal-tools.mjs';
 import {ServiceKeyProfile} from './connectors/service-key.mjs';
 import {exaCatalog,migrateExaPolicy,validateExaSelection} from './connectors/providers/exa.mjs';
 import {ExaGateway} from './connectors/exa.mjs';
@@ -370,6 +370,7 @@ async function processTurn(turn,mode,dataDecision){
    if(previous&&Date.now()<previous.retryAt)throw new Fault(previous.status,'This URL already failed in this turn. Try another observed original or acquire_data recover for the missing item.');
    try{result=await fileImports.import(turn.user,turn.artefact,payload,{signal:controller.signal,allowedWebUrls:webImportUrls})}
    catch(error){
+    if(error instanceof TerminalToolError)throw error;
     if(web){
      failedWebDownloads.set(payload.url,{status:error.status??502,retryAt:error.status>=500||error.status===429?Date.now()+60000:Infinity});
      await dataAcquisition.recordOriginal(turn.user,turn.artefact,{url:payload.url,status:'failed',reason:error.message});

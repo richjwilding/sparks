@@ -14,6 +14,9 @@ test('downloads pin the validated socket address, recheck redirects, bound bytes
  const seen=[],resolver=async host=>[{address:host==='private.test'?'10.0.0.1':'8.8.8.8',family:4}];
  const result=await downloadWebFile('https://public.test/data.csv?signature=secret',{resolver,request:responseRequest([{statusCode:302,headers:{location:'https://other.test/data.csv?token=other'}},{statusCode:200,headers:{'content-type':'text/csv'}}],seen)});
  assert.equal(result.url,'https://other.test/data.csv');assert.equal(result.bytes.toString(),'a,b\n1,2');assert.equal(seen.length,2);assert.equal(seen[0].options.agent,false);assert.equal(seen[0].options.headers.Authorization,undefined);seen[0].options.lookup('public.test',{},(_error,address)=>assert.equal(address,'8.8.8.8'));
+ for(const hop of seen)hop.options.lookup(new URL(hop.url).hostname,{all:true},(error,addresses)=>{
+  assert.equal(error,null);assert.deepEqual(addresses,[{address:'8.8.8.8',family:4}]);
+ });
  for(const hop of seen)assert.match(hop.options.headers['User-Agent'],/^Sparks\/\d+\.\d+\.\d+/);
  await assert.rejects(downloadWebFile('https://public.test/a',{resolver,request:responseRequest([{statusCode:302,headers:{location:'https://private.test/x'}}],[])}),e=>e.status===403);
  await assert.rejects(downloadWebFile('https://public.test/a',{resolver,request:responseRequest([{statusCode:200,headers:{'content-length':33*1024*1024}}],[])}),e=>e.status===413);
@@ -144,4 +147,10 @@ test('a filing result offers an authorised optional URL without fetching or repl
  assert.ok(allowed.has(original));
  assert.equal(rows[1].structuredAlternative,undefined);
  assert.equal(allowed.has('https://other.example/report'),false);
+});
+
+test('a socket address contract failure stops the build instead of suggesting another source',async()=>{
+ const request=()=>{const req=new EventEmitter();req.end=()=>req.emit('error',Object.assign(Error('bad lookup result'),{code:'ERR_INVALID_IP_ADDRESS'}));return req};
+ await assert.rejects(downloadWebFile('https://public.test/file.csv',{resolver:async()=>[{address:'8.8.8.8',family:4}],request}),
+  error=>error.code==='DOWNLOAD_ADDRESS_INVALID'&&error.retryable===false);
 });
