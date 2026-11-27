@@ -1,37 +1,57 @@
 import React,{useEffect,useState} from 'react';
 
-const tasks={build:'PI builds and editing',chat:'Discussion chat',explanation:'Explanations and calculation checks',extraction:'Document extraction and chart reading',analysis:'General analysis'};
+const tasks={build:'Build and editing chat',chat:'Discussion chat',explanation:'Explanations and calculation checks',extraction:'Document extraction',analysis:'General analysis'};
 const providers={openrouter:'OpenRouter',fireworks:'Fireworks',openai:'OpenAI',anthropic:'Anthropic'};
-const examples={openrouter:'anthropic/claude-sonnet-4.5',fireworks:'accounts/fireworks/models/kimi-k2-instruct',openai:'gpt-4.1',anthropic:'claude-sonnet-4-5'};
 const policies={allowModels:'Allowed model IDs',denyModels:'Blocked model IDs',allowVendors:'Allowed vendors',denyVendors:'Blocked vendors'};
 type Provider=keyof typeof providers;
-type Route={provider:Provider;id:string;vendor:string;vision:boolean;contextWindow:number;maxTokens:number};
-const initial:Route={provider:'openrouter',id:'',vendor:'',vision:false,contextWindow:32768,maxTokens:8192};
-type CatalogItem={id:string;vision?:boolean;contextWindow?:number;maxTokens?:number};
-type Saved={version:number;routes:Record<string,Route>;policy:Record<string,string[]>;keyProviders:string[]};
+type Model={provider:Provider;id:string;vendor?:string;vision?:boolean;tools?:boolean;contextWindow?:number;maxTokens?:number};
+type Saved={version:number;models:Model[];assignments:Record<string,string[]>;policy:Record<string,string[]>;keyProviders:string[]};
+const ref=(m:Model)=>m.provider+':'+m.id;
+async function request(body?:object,path='/api/admin/models'){
+ const response=await fetch(path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:undefined);
+ const data=await response.json();
+ if(!response.ok)throw Error(data.error??'Unable to load model settings');
+ return data;
+}
 export function ModelSettingsPanel(){
- const [saved,setSaved]=useState<Saved>(),[routes,setRoutes]=useState<Record<string,Route>>({}),[keys,setKeys]=useState<Record<string,string>>({}),[policy,setPolicy]=useState<Record<string,string>>({});
- const [catalogs,setCatalogs]=useState<Partial<Record<Provider,CatalogItem[]>>>({});
+ const [tab,setTab]=useState('providers'),[provider,setProvider]=useState<Provider>('openrouter');
+ const [saved,setSaved]=useState<Saved>(),[models,setModels]=useState<Model[]>([]),[assign,setAssign]=useState<Record<string,string[]>>({}),[keys,setKeys]=useState<Record<string,string>>({}),[policy,setPolicy]=useState<Record<string,string>>({});
+ const [catalog,setCatalog]=useState<Partial<Record<Provider,Model[]>>>({}),[filter,setFilter]=useState(''),[manual,setManual]=useState('');
  const [message,setMessage]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false);
- function load(data:Saved){setSaved(data);setRoutes(data.routes);setKeys({});setPolicy(Object.fromEntries(Object.entries(data.policy).map(([k,v])=>[k,v.join(', ')])))}
- async function request(body?:object,path='/api/admin/models'){const response=await fetch(path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:undefined);const data=await response.json();if(!response.ok)throw Error(data.error??'Unable to load model settings');return data}
+ function load(data:Saved){setSaved(data);setModels(data.models);setAssign(data.assignments);setKeys({});setPolicy(Object.fromEntries(Object.entries(data.policy).map(([k,v])=>[k,v.join(', ')])))}
  useEffect(()=>{let active=true;request().then(v=>{if(active)load(v)}).catch(e=>{if(active)setError(e.message)});return()=>{active=false}},[]);
- function update(task:string,patch:Partial<Route>){setRoutes(previous=>({...previous,[task]:{...(previous[task]??previous.build??initial),...patch}}));setMessage('')}
- async function lookup(provider:Provider){setBusy(true);setError('');try{const list=await request({provider,apiKey:keys[provider]},'/api/admin/models/catalog');setCatalogs(old=>({...old,[provider]:list}));setMessage(list.length?'Choose a model or enter its ID.':'No models returned. You can enter the model ID.')}catch(e){setError((e as Error).message)}finally{setBusy(false)}}
- function select(task:string,provider:Provider,id:string){const match=catalogs[provider]?.find(m=>m.id===id);update(task,{id,...(match?.vision!==undefined?{vision:match.vision}:{}),...(match?.contextWindow?{contextWindow:match.contextWindow}:{}),...(match?.maxTokens?{maxTokens:match.maxTokens}:{})})}
- async function save(){setBusy(true);setError('');setMessage('');try{const data=await request({expectedVersion:saved?.version,routes:Object.fromEntries(Object.keys(tasks).map(k=>[k,routes[k]??routes.build??initial])),policy:Object.fromEntries(Object.entries(policy).map(([k,v])=>[k,v.split(/[,\n]/).map(s=>s.trim()).filter(Boolean)])),keys:Object.fromEntries(Object.entries(keys).filter(([,key])=>key))});load(data);setMessage('Server model settings saved.')}catch(e){setError(String((e as Error).message))}finally{setBusy(false)}}
- return <section className="model-settings"><h3>Server models</h3>{error&&<p role="alert">{error}</p>}{saved?<form onSubmit={e=>{e.preventDefault();void save()}}>
- <p>Choose the model each task uses. Editing chats use the build model. Enter the model ID as your provider lists it.</p>
- {Object.entries(tasks).map(([task,label])=>{const route=routes[task]??routes.build??initial;return <fieldset key={task}><legend>{label}</legend>
- <label>Provider <select value={route.provider} onChange={e=>update(task,{provider:e.target.value as Provider,id:'',vendor:''})}>{Object.entries(providers).map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label>
- <label>Model ID <input list={'models-'+task} required value={route.id} placeholder={examples[route.provider]} onChange={e=>select(task,route.provider,e.target.value)}/><datalist id={'models-'+task}>{catalogs[route.provider]?.map(m=><option key={m.id} value={m.id}/>)}</datalist></label>
- <button type="button" disabled={busy} onClick={()=>void lookup(route.provider)}>Find {providers[route.provider]} models</button>
- {route.provider==='fireworks'&&<label>Model vendor <input required value={route.vendor} placeholder="e.g. moonshotai" onChange={e=>update(task,{vendor:e.target.value})}/></label>}
- <details><summary>Model capabilities</summary><label><input type="checkbox" checked={route.vision} onChange={e=>update(task,{vision:e.target.checked})}/> Accepts images</label>
- <label>Context tokens <input type="number" min={2048} max={4000000} value={route.contextWindow} onChange={e=>update(task,{contextWindow:Number(e.target.value)})}/></label>
- <label>Maximum output tokens <input type="number" min={128} max={route.contextWindow-1} value={route.maxTokens} onChange={e=>update(task,{maxTokens:Number(e.target.value)})}/></label></details></fieldset>})}
- <h4>Provider credentials</h4>{Object.entries(providers).map(([id,name])=><label key={id}>{name} API key <input type="password" autoComplete="new-password" placeholder={saved.keyProviders.includes(id)?'Saved · enter to replace':'API key'} value={keys[id]??''} onChange={e=>setKeys({...keys,[id]:e.target.value})}/></label>)}
- <h4>Model policy</h4><p>Use exact IDs separated by commas. Empty allow lists permit all. Vendor rules match the provider or model publisher. Blocked entries take precedence.</p>
- {Object.entries(policies).map(([id,label])=><label key={id}>{label}<input value={policy[id]??''} onChange={e=>setPolicy({...policy,[id]:e.target.value})}/></label>)}
- <button disabled={busy} type="submit">{busy?'Saving…':'Save model settings'}</button>{message&&<p role="status">{message}</p>}</form>:!error&&<p>Loading model settings…</p>}</section>
+ async function lookup(){
+  setBusy(true);setError('');setMessage('');
+  try{const rows:Model[]=await request({provider,apiKey:keys[provider]},'/api/admin/models/catalog');
+   const updated=rows.map(row=>({...row,provider}));
+   setCatalog(old=>({...old,[provider]:updated}));
+   const metadata=new Map(updated.map(m=>[ref(m),m]));
+   setModels(old=>old.map(m=>metadata.has(ref(m))?{...m,...metadata.get(ref(m))}:m));
+  }catch(e){setError((e as Error).message)}finally{setBusy(false)}
+ }
+ async function save(){
+  setBusy(true);setError('');setMessage('');
+  try{load(await request({expectedVersion:saved?.version,models,assignments:assign,policy:Object.fromEntries(Object.entries(policy).map(([k,v])=>[k,v.split(/[,\n]/).map(s=>s.trim()).filter(Boolean)])),keys:Object.fromEntries(Object.entries(keys).filter(([,key])=>key))}));window.dispatchEvent(new Event('sparks:model-settings'));setMessage('Settings saved.')}
+  catch(e){setError((e as Error).message)}finally{setBusy(false)}
+ }
+ const available=[...new Map([...models.filter(m=>m.provider===provider),...(catalog[provider]??[])].map(m=>[ref(m),m])).values()].filter(m=>m.id.toLowerCase().includes(filter.trim().toLowerCase()));
+ function select(m:Model,enabled:boolean){
+  if(!enabled&&Object.values(assign).some(list=>list.includes(ref(m)))){setError('This model is assigned to a task. Change its assignment before removing it.');return}
+  setError('');setMessage('');setModels(old=>enabled?[...old.filter(item=>ref(item)!==ref(m)),m]:old.filter(item=>ref(item)!==ref(m)));
+ }
+ return <section className="model-settings"><nav aria-label="Model settings sections" className="admin-tabs">{[['providers','Providers and models'],['tasks','Task assignments']].map(([id,label])=><button key={id} aria-pressed={tab===id} onClick={()=>{setTab(id);setMessage('')}}>{label}</button>)}</nav>
+ {error&&<p role="alert">{error}</p>}{!saved?<p>Loading model settings…</p>:<><fieldset disabled={busy} className="model-panel">
+ {tab==='providers'?<>
+ <label>Provider<select value={provider} onChange={e=>{setProvider(e.target.value as Provider);setFilter('');setManual('');setError('')}}>{Object.entries(providers).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
+ <label>{providers[provider]} API key<input type="password" autoComplete="new-password" placeholder={saved.keyProviders.includes(provider)?'Saved · enter to replace':'Enter API key'} value={keys[provider]??''} onChange={e=>setKeys({...keys,[provider]:e.target.value})}/></label>
+ <div className="model-library-heading"><h4>Available models</h4><button onClick={()=>void lookup()}>{catalog[provider]?'Refresh model list':'Load provider models'}</button></div>
+ <input type="search" aria-label="Filter models" placeholder="Filter by model ID" value={filter} onChange={e=>setFilter(e.target.value)}/>
+ <div className="model-library">{available.map(m=><label key={ref(m)}><input type="checkbox" checked={models.some(s=>ref(s)===ref(m))} onChange={e=>select(m,e.target.checked)}/><span>{m.id}</span><small>{[m.vision?'Images':'',m.tools?'Tools':'',m.contextWindow?m.contextWindow.toLocaleString()+' context':''].filter(Boolean).join(' · ')||'Capabilities unreported'}</small></label>)}{!available.length&&<p>{filter?'No matching models.':catalog[provider]?'No models returned.':'Load the provider list to select models.'}</p>}</div>
+ <details><summary>Add by model ID</summary><label>Model ID<input value={manual} onChange={e=>setManual(e.target.value)}/></label><button disabled={!manual.trim()} onClick={()=>{const id=manual.trim();select(catalog[provider]?.find(m=>m.id===id)??{provider,id},true);setManual('')}}>Add model</button></details>
+ <details><summary>Model and vendor policy</summary><p>Enter exact IDs separated by commas. Blocked entries take precedence.</p>{Object.entries(policies).map(([k,label])=><label key={k}>{label}<input value={policy[k]??''} onChange={e=>setPolicy({...policy,[k]:e.target.value})}/></label>)}</details>
+ </>:models.length===0?<p>Select models in Providers and models first.</p>:Object.entries(tasks).map(([task,label])=>{
+ const multi=task==='build'||task==='chat',choices=assign[task]??[],eligible=models.filter(m=>task!=='build'||m.tools!==false);
+ return <section key={task} className="model-task"><h4>{label}</h4>{multi&&<div className="model-library">{eligible.map(m=><label key={ref(m)}><input type="checkbox" checked={choices.includes(ref(m))} onChange={e=>setAssign({...assign,[task]:e.target.checked?[...choices,ref(m)]:choices.filter(k=>k!==ref(m))})}/>{m.id}<small>{providers[m.provider]}</small></label>)}</div>}
+ <label>{multi?'Default model':'Model'}<select value={choices[0]??''} onChange={e=>setAssign({...assign,[task]:[e.target.value,...(multi?choices.filter(k=>k!==e.target.value):[])]})}><option value="" disabled>Choose a model</option>{eligible.filter(m=>!multi||choices.includes(ref(m))).map(m=><option key={ref(m)} value={ref(m)}>{m.id} · {providers[m.provider]}</option>)}</select></label></section>})}
+ </fieldset><footer><button disabled={busy} onClick={()=>void save()}>{busy?'Working…':'Save settings'}</button>{message&&<span role="status">{message}</span>}</footer></>}</section>
 }

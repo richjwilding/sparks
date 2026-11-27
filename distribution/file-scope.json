@@ -439,6 +439,7 @@
     "tests/oidc-identity.test.mjs",
     "tests/platform-admin.test.mjs",
     "tests/platform-example-purge.test.mjs",
+    "tests/model-settings-browser.mjs",
     "tests/preparation-browser.mjs",
     "tests/preparation-live-browser.mjs",
     "tests/preparation-live.mjs",

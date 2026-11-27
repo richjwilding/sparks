@@ -36,6 +36,10 @@ test('task routes and encrypted credentials survive restart, enforce policy and 
    called=true;return Response.json(native?{content:[{type:'text',text:'verified'}]}:{choices:[{message:{content:'verified'}}]});
   }});
   assert.equal((await gateway({instructions:'read',model:{provider:'untrusted',id:'stale-preference'}})).output,'verified');assert(called);
+  if(task!=='build'){
+   await assert.rejects(proxyModel({model:model.id},{},{model}),/for this task/);
+   continue;
+  }
   let finished=false;
   await proxyModel({model:model.id,stream:true,max_tokens:2048},{writeHead(status){assert.equal(status,200)},end(){finished=true}},
    {model,controller:new AbortController()},{},{fetcher:async(url,options)=>{
@@ -58,5 +62,17 @@ test('task routes and encrypted credentials survive restart, enforce policy and 
  await assert.rejects(authorizeModel(previous),/no longer configured/);
  assert.equal(await providerKey('openai'),'rotated');
  assert.equal(await providerKey('anthropic'),keys.anthropic);
+ const view=await restarted.view('admin'),assignments={...view.assignments,build:['anthropic:build','openai:replacement'],chat:['openai:replacement','anthropic:build']};
+ await restarted.save('admin',{expectedVersion:view.version,models:view.models,assignments});
+ assert.deepEqual((await restarted.choices('build')).map(m=>m.selectionId),assignments.build);
+ assert.equal((await restarted.model('chat','anthropic:build')).provider,'anthropic');
+ const reply=await analysisFor('chat',{fetcher:async(url,options)=>{
+  assert.equal(url,'https://api.anthropic.com/v1/messages');
+  assert.equal(JSON.parse(options.body).model,'build');
+  return Response.json({content:[{type:'text',text:'alternate selected'}]});
+ }})({instructions:'Answer',modelRef:'anthropic:build'});
+ assert.equal(reply.output,'alternate selected');
+ await assert.rejects(restarted.model('chat','openai:analyse'),/unavailable/);
+ await assert.rejects(restarted.save('admin',{expectedVersion:view.version+1,models:view.models,assignments:{...assignments,chat:['openai:unknown']}}),/Choose available/);
  await assert.rejects(authorizeModel({...previous,baseUrl:'https://example.org'}),/Unsupported/);
 });

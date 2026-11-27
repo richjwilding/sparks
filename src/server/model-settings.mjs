@@ -1,3 +1,7 @@
+import {mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {Rpc} from './rpc.mjs';
 import {boundedJson} from './identity.mjs';
 import {Fault} from './data.mjs';
 
@@ -8,9 +12,23 @@ export const endpoints={
 export const classes=['build','chat','explanation','extraction','analysis'];
 const rules=['allowModels','denyModels','allowVendors','denyVendors'];
 const identifier=/^[a-z0-9][a-z0-9._:/-]{0,199}$/i;
+export const modelRef=m=>m.provider+':'+m.id;
+function inventory(state){return state.models??[...new Map(Object.values(state.routes??{}).map(m=>[modelRef(m),m])).values()]}
+function assignments(state){return state.assignments??Object.fromEntries(Object.entries(state.routes??{}).map(([task,m])=>[task,[modelRef(m)]]))}
 const record='server-model-settings';
 const validId=value=>typeof value==='string'&&identifier.test(value);
 const validProvider=value=>typeof value==='string'&&Object.hasOwn(endpoints,value);
+
+// OpenAI's list endpoint identifies accessible IDs but omits modality and limits.
+// Read the pinned Pi registry offline, with an empty profile and no real credentials.
+async function openAIProfiles(){
+ const dir=await mkdtemp(join(tmpdir(),'sparks-model-catalog-'));
+ const rpc=new Rpc('pi',['--offline','--mode','rpc','--no-session','--no-extensions','--no-skills','--no-mcp','--no-context-files','--no-prompt-templates','--no-themes','--no-tools'],{cwd:dir,env:{PATH:process.env.PATH,HOME:dir,PI_CODING_AGENT_DIR:dir,OPENAI_API_KEY:'offline-catalogue'}});
+ try{
+  const {models}=await rpc.command('get_available_models',{},6000);
+  return new Map(models.filter(m=>m.provider==='openai').map(m=>[m.id,m]));
+ }catch{return new Map()}finally{rpc.close();await rm(dir,{recursive:true,force:true})}
+}
 
 function validatePolicy(policy){
  const result={};
@@ -32,16 +50,16 @@ function descriptor(route){
  const {provider,id}=route??{};
  if(!validProvider(provider)||!validId(id))throw new Fault(400,'Choose a provider and enter its model ID for each task');
  if(provider==='openrouter'&&(!id.includes('/')||id.toLowerCase().startsWith('openrouter/')||id.includes('~')))throw new Fault(400,'Choose a specific OpenRouter publisher/model ID');
- const vendor=provider==='fireworks'?route.vendor:provider==='openrouter'?id.split('/')[0]:provider;
+ const vendor=provider==='fireworks'?(route.vendor||'fireworks'):provider==='openrouter'?id.split('/')[0]:provider;
  if(!validId(vendor))throw new Fault(400,'Enter the model vendor for this Fireworks model');
  return {provider,id,vendor:vendor.toLowerCase(),name:id,baseUrl:endpoints[provider],api:provider==='anthropic'?'anthropic-messages':'openai-completions',
-  input:route.vision===true?['text','image']:['text'],reasoning:false,contextWindow:route.contextWindow??32768,maxTokens:route.maxTokens??8192,
+  input:route.vision===true?['text','image']:['text'],reasoning:false,contextWindow:route.contextWindow??32768,maxTokens:route.maxTokens??Math.min(8192,Math.floor((route.contextWindow??32768)/2)),
   cost:{input:0,output:0,cacheRead:0,cacheWrite:0}};
 }
 export class ModelSettings{
  constructor({store,vault,admin}){Object.assign(this,{store,vault,admin})}
  state(c){return this.store.recordRead('operation','',record,c)}
- async view(user){await this.admin.require(user);return await this.state()??{version:0,routes:{},policy:validatePolicy({}),keyProviders:[]}}
+ async view(user){await this.admin.require(user);const state=await this.state()??{version:0,routes:{},policy:validatePolicy({}),keyProviders:[]};return {...state,models:inventory(state),assignments:assignments(state)}}
  async catalog(user,{provider,apiKey},fetcher=fetch){
   await this.admin.require(user);
   if(!validProvider(provider))throw new Fault(400,'Choose a supported provider');
@@ -50,13 +68,28 @@ export class ModelSettings{
   if(!key&&provider!=='openrouter')throw new Fault(400,'Enter the provider API key first');
   const urls={anthropic:endpoints.anthropic+'/v1/models?limit=1000',fireworks:'https://api.fireworks.ai/v1/accounts/fireworks/models?pageSize=200'};
   const headers=provider==='anthropic'?{'x-api-key':key,'anthropic-version':'2023-06-01'}:key?{Authorization:'Bearer '+key}:{};
-  const response=await fetcher(urls[provider]??endpoints[provider]+'/models',{headers,redirect:'error',signal:AbortSignal.timeout(15000)});
-  if(!response.ok){await response.body?.cancel();throw new Fault(502,'Provider model lookup returned HTTP '+response.status)}
-  const data=await boundedJson(response,8*1024*1024);
-  const rows=provider==='fireworks'?data.models:data.data;
-  if(!Array.isArray(rows))throw new Fault(502,'Provider returned an invalid model list');
-  return rows.map(row=>({id:provider==='fireworks'?row.name:row.id,vision:row.architecture?.input_modalities?.includes('image')??row.supportsImageInput??row.capabilities?.image_input?.supported,
-   contextWindow:row.context_length??row.contextLength??row.max_input_tokens,maxTokens:row.top_provider?.max_completion_tokens??row.max_tokens})).filter(row=>validId(row.id)).sort((a,b)=>a.id.localeCompare(b.id));
+  const url=new URL(urls[provider]??endpoints[provider]+'/models'),rows=[],seen=new Set();
+  const timeout=AbortSignal.timeout(20000);
+  for(;;){
+   const response=await fetcher(url.href,{headers,redirect:'error',signal:timeout});
+   if(!response.ok){await response.body?.cancel();throw new Fault(502,'Provider model lookup returned HTTP '+response.status)}
+   const data=await boundedJson(response,8*1024*1024),page=provider==='fireworks'?data.models:data.data;
+   if(!Array.isArray(page))throw new Fault(502,'Provider returned an invalid model list');
+   rows.push(...page);
+   const cursor=provider==='fireworks'?data.nextPageToken:provider==='anthropic'&&data.has_more?data.last_id:null;
+   if(!cursor)break;
+   if(seen.has(cursor)||seen.size>=49||rows.length>10000)throw new Fault(502,'Provider catalog pagination exceeded its limit');
+   seen.add(cursor);url.searchParams.set(provider==='fireworks'?'pageToken':'after_id',cursor);
+  }
+  const profiles=provider==='openai'?await openAIProfiles():new Map();
+  return rows.map(row=>{
+   const id=provider==='fireworks'?row.name:row.id,profile=profiles.get(id);
+   return {id,vendor:provider==='fireworks'?row.huggingFaceId?.split('/')[0]?.toLowerCase():undefined,
+    tools:Array.isArray(row.supported_parameters)?row.supported_parameters.includes('tools'):undefined,
+    vision:row.architecture?.input_modalities?.includes('image')??row.supportsImageInput??row.supportsImage??row.capabilities?.image_input?.supported??profile?.input?.includes('image'),
+    contextWindow:row.context_length??row.contextLength??row.max_input_tokens??profile?.contextWindow,
+    maxTokens:row.top_provider?.max_completion_tokens??row.max_tokens??profile?.maxTokens};
+  }).filter(row=>validId(row.id)).sort((a,b)=>a.id.localeCompare(b.id));
  }
  async save(user,input){
   return this.store.recordTransaction('platform-admin','platform-admin',async c=>{
@@ -68,26 +101,53 @@ export class ModelSettings{
     if(!validProvider(provider)||typeof key!=='string'||!key.length||key.length>4000||/\s/.test(key))throw new Fault(400,'Invalid provider API key');
     keyProviders.add(provider);
    }
-   for(const task of classes){
-    const raw=input.routes?.[task],model=descriptor(raw);
+   const modern=Array.isArray(input.models);
+   const entries=modern?input.models:Object.values(input.routes??{});
+   if(entries.length>512)throw new Fault(400,'Select at most 512 models');
+   const available=new Map();
+   for(const raw of entries){
+    const model=descriptor(raw);
     if(!Number.isSafeInteger(model.contextWindow)||model.contextWindow<2048||model.contextWindow>4000000||
-       !Number.isSafeInteger(model.maxTokens)||model.maxTokens<128||model.maxTokens>=model.contextWindow)throw new Fault(400,'Check the context and output token limits for '+task);
+       !Number.isSafeInteger(model.maxTokens)||model.maxTokens<128||model.maxTokens>model.contextWindow)throw new Fault(400,'Invalid token limits for '+model.id);
     checkPolicy(policy,model);
     if(!keyProviders.has(model.provider))throw new Fault(400,'Enter an API key for '+model.provider);
-    routes[task]={provider:model.provider,id:model.id,vendor:model.vendor,vision:model.input.includes('image'),contextWindow:model.contextWindow,maxTokens:model.maxTokens};
+    available.set(modelRef(model),{provider:model.provider,id:model.id,vendor:model.vendor,...(raw.vision!==undefined?{vision:!!raw.vision}:{}),...(raw.contextWindow?{contextWindow:raw.contextWindow}:{}),...(raw.maxTokens?{maxTokens:raw.maxTokens}:{}),...(typeof raw.tools==='boolean'?{tools:raw.tools}:{})});
+   }
+   const selected=modern?input.assignments:assignments({routes:input.routes});
+   const active=Object.values(selected??{}).some(v=>v?.length)||Object.keys(old?.routes??{}).length>0;
+   const choices={};
+   for(const task of classes){
+    const refs=selected?.[task]??[];
+    if(!Array.isArray(refs)||(active&&!refs.length)||new Set(refs).size!==refs.length||
+       (!['chat','build'].includes(task)&&refs.length>1)||refs.some(ref=>!available.has(ref)))throw new Fault(400,'Choose available models for '+task);
+    if(task==='build'&&refs.some(ref=>available.get(ref).tools===false))throw new Fault(400,'Build models must support tools');
+    choices[task]=refs;
+    if(refs.length)routes[task]=available.get(refs[0]);
    }
    for(const [provider,key] of Object.entries(keys))await this.vault.put('','llm:'+provider,{key},c);
-   const state={version:(old?.version??0)+1,routes,policy,keyProviders:[...keyProviders]};
+   const state={version:(old?.version??0)+1,routes,policy,models:[...available.values()],assignments:choices,keyProviders:[...keyProviders]};
    await this.store.recordWrite('operation','',record,state,c);
    return state;
   });
  }
- async model(task){const state=await this.state();if(!state)return null;return descriptor(state.routes[task])}
- async authorize(model){
+ async choices(task){
+  const state=await this.state();if(!state)return [];
+  const available=new Map(inventory(state).map(m=>[modelRef(m),m]));
+  return (assignments(state)[task]??[]).map(ref=>({...descriptor(available.get(ref)),selectionId:ref}));
+ }
+ async model(task,ref){
+  const choices=await this.choices(task);
+  if(!ref)return choices[0]??null;
+  const model=choices.find(m=>m.selectionId===ref);
+  if(!model)throw new Fault(400,'This model is unavailable for '+task);
+  return model;
+ }
+ async authorize(model,task){
   const state=await this.state();if(!state)return;
-  const route=Object.values(state.routes).find(r=>r.provider===model.provider&&r.id===model.id);
-  if(!route)throw new Fault(403,'This model is no longer configured on the server');
-  checkPolicy(state.policy,descriptor(route));
+  if(!Object.keys(state.routes).length){checkPolicy(state.policy,model);return}
+  const refs=assignments(state),ref=modelRef(model);
+  if(!(task?refs[task]:Object.values(refs).flat())?.includes(ref))throw new Fault(403,'This model is no longer configured on the server for this task');
+  checkPolicy(state.policy,descriptor(inventory(state).find(m=>modelRef(m)===ref)));
  }
  async key(provider){const value=await this.vault.read('','llm:'+provider);return value?.key}
 }

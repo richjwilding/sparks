@@ -154,17 +154,20 @@ export function Discussion({artefact,chat,published=false,api,onReviewDataset}:{
  const path=published?'/api/published/chat':'/api/discussion',params='?artefact='+encodeURIComponent(artefact)+'&chatId='+encodeURIComponent(chat);
  const [canSave,setCanSave]=useState(false),[saving,setSaving]=useState(false),[saved,setSaved]=useState<string[]>([]);
  const [saveError,setSaveError]=useState({id:'',message:''});
+ const [settingsVersion,setSettingsVersion]=useState(0);
+ useEffect(()=>{const refresh=()=>setSettingsVersion(v=>v+1);window.addEventListener('sparks:model-settings',refresh);return()=>window.removeEventListener('sparks:model-settings',refresh)},[]);
+ const [modelChoices,setModelChoices]=useState<{id:string;provider:string;name:string}[]>([]),[modelRef,setModelRef]=useState('');
  const [before,setBefore]=useState<string|null>(null);
  const submission=useRef<{text:string;requestId:string}|null>(null);
  const active=job&&['queued','running'].includes(job.status);
- useEffect(()=>{let live=true;api(path+params).then(d=>{if(live){setCanSave(!!d.canSaveAnalysis);setMessages(d.chat);setBefore(d.before);setJob(d.request)}}).catch(e=>{if(live)setError(String(e))});return()=>{live=false}},[path,params]);
+ useEffect(()=>{let live=true;api(path+params).then(d=>{if(live){setModelChoices(d.modelChoices??[]);setModelRef('');setCanSave(!!d.canSaveAnalysis);setMessages(d.chat);setBefore(d.before);setJob(d.request)}}).catch(e=>{if(live)setError(String(e))});return()=>{live=false}},[path,params,settingsVersion]);
  useEffect(()=>{if(!active)return;let live=true;
   const timer=setInterval(async()=>{try{const next=await api(path+params+'&id='+job.id);if(!live)return;
    if(!['running','queued'].includes(next.status)){const d=await api(path+params);if(!live)return;setCanSave(!!d.canSaveAnalysis);setMessages(d.chat);setBefore(d.before);setJob(d.request)}
   }catch(e){if(live)setError(String(e))}},900);return()=>{live=false;clearInterval(timer)}},[active,job?.id,path,params]);
  async function send(e:React.FormEvent){e.preventDefault();if(busy||active||!text.trim())return;setBusy(true);setError('');
   try{const input=submission.current?.text===text?submission.current:{text,requestId:crypto.randomUUID()};submission.current=input;
-   const next=await api(path,{artefact,chatId:chat,...input});submission.current=null;setJob(next);setText('');const d=await api(path+params);setCanSave(!!d.canSaveAnalysis);setMessages(d.chat);setBefore(d.before);setJob(d.request)}
+   const next=await api(path,{artefact,chatId:chat,...input,...(modelRef?{modelRef}:{})});submission.current=null;setJob(next);setText('');const d=await api(path+params);setCanSave(!!d.canSaveAnalysis);setMessages(d.chat);setBefore(d.before);setJob(d.request)}
   catch(e){setError(String(e))}finally{setBusy(false)}
  }
  async function save(messageId:string){
@@ -180,7 +183,7 @@ export function Discussion({artefact,chat,published=false,api,onReviewDataset}:{
  {(error||job?.error)&&<p role="alert">{error||job.error}</p>}<div className="composer-area discussion-composer"><form className="composer-editor" onSubmit={send}>
   <textarea aria-label="Private question" placeholder="Ask about this Spark…" maxLength={4000} value={text} onChange={e=>setText(e.target.value)}
    onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();e.currentTarget.form?.requestSubmit()}}}/>
-  <div className="composer-bottom">{active?<button type="button" className="send stop" onClick={()=>void api(path,{artefact,chatId:chat,action:'stop',id:job.id}).catch(e=>setError(String(e)))}>Stop</button>:
+  <div className="composer-bottom">{modelChoices.length>1&&<select aria-label="Discussion model" disabled={busy||active} value={modelRef||modelChoices[0].id} onChange={e=>{submission.current=null;setModelRef(e.target.value)}}>{modelChoices.map(m=><option key={m.id} value={m.id}>{m.name} · {m.provider}</option>)}</select>}{active?<button type="button" className="send stop" onClick={()=>void api(path,{artefact,chatId:chat,action:'stop',id:job.id}).catch(e=>setError(String(e)))}>Stop</button>:
    <button type="submit" className="send" aria-label="Send message" disabled={busy||!text.trim()}>↑</button>}</div>
  </form><small>Enter to send · Shift + Enter for a new line</small></div></div>
 }

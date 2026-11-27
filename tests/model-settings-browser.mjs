@@ -1,0 +1,68 @@
+// Disposable server and synthetic provider catalogue. Exercise the open editor's
+// model picker after an admin saves assignments without refreshing the page.
+import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import {createServer} from 'node:net';
+import {mkdir,mkdtemp,rm} from 'node:fs/promises';
+import {chromium} from '@playwright/test';
+import {Store} from '../src/server/store.mjs';
+
+function port(){return new Promise(resolve=>{const socket=createServer();socket.listen(0,'127.0.0.1',()=>{const value=socket.address().port;socket.close(()=>resolve(value))})})}
+await mkdir('.phase0',{recursive:true});
+const state=await mkdtemp('.phase0/browser-test-model-library-'),store=new Store(state);
+await store.recordWrite('operation','','platform-policy-v1',{version:0,bootstrapApplied:true,administrators:['full'],disabledUsers:[],connectors:{},audit:[],requests:{}});
+const spark=await store.createExperiment('full',{title:'Model library test',sourceArtefact:'none',requestId:crypto.randomUUID()});
+await store.close();
+const control=await port(),frame=await port(),origin='http://127.0.0.1:'+control;
+const app=spawn(process.execPath,['src/server/index.mjs'],{env:{...process.env,STATE_DIR:state,ADMIN_CONFIG:'',SPARKS_EXTENSIONS_CONFIG:'none',IDENTITY_MODE:'fixture',STORAGE_BACKEND:'file',PORT:String(control),FRAME_PORT:String(frame),STUDIO_ORIGIN:origin,PREVIEW_ORIGIN:'http://localhost:'+frame,MODEL_CATALOG_FIXTURE:'1',CHAT_STREAM_FIXTURE:'1'},stdio:'ignore'});
+let browser;
+try{
+ for(let i=0;i<100;i++){
+  if(await fetch(origin+'/api/auth').then(r=>r.ok).catch(()=>false))break;
+  await new Promise(resolve=>setTimeout(resolve,100));
+ }
+ browser=await chromium.launch();
+ const context=await browser.newContext(),page=await context.newPage();
+ const post=(path,data)=>context.request.post(origin+path,{data,headers:{origin}});
+ assert.ok((await post('/api/login',{user:'full'})).ok());
+ const ids=['example/alpha','example/beta'];
+ await page.route('**/api/admin/models/catalog',route=>route.fulfill({json:ids.map(id=>({id,tools:true,vision:true,contextWindow:64000}))}));
+ await page.goto(origin+'/?authentication&artefact='+spark.id);
+ await page.getByRole('button',{name:'Models',exact:true}).click();
+ const pane=page.locator('.model-settings');
+ await pane.getByLabel('OpenRouter API key').fill('synthetic-test-key');
+ await pane.getByText('Load provider models').click();
+ for(const id of ids){
+  await pane.getByLabel('Filter models').fill(id);
+  assert.equal(await pane.locator('.model-library input').count(),1);
+  await pane.locator('.model-library input').check();
+ }
+ await pane.getByText('Save settings').click();
+ await pane.getByText('Settings saved.').waitFor();
+ await pane.getByRole('button',{name:'Task assignments'}).click();
+ for(const block of await pane.locator('.model-task').all()){
+  const boxes=await block.locator('input[type=checkbox]').all();
+  if(boxes.length){for(const box of boxes)await box.check()}
+  else await block.locator('select').selectOption('openrouter:example/alpha');
+ }
+ await pane.getByText('Save settings').click();
+ await pane.getByText('Settings saved.').waitFor();
+ await page.getByLabel('Close administration').click();
+ const second='openrouter:example/beta';
+ await page.getByLabel('Build model',{exact:true}).selectOption(second);
+ await page.waitForFunction(value=>document.querySelector('select[aria-label="Build model"]')?.value===value,second);
+ const settings=await (await context.request.get(origin+'/api/authoring-model?artefact='+spark.id)).json();
+ assert.equal(settings.preference.modelId,second);
+ const chat=await (await post('/api/chats',{artefact:spark.id,type:'discuss',title:'Choose a model'})).json();
+ await page.goto(origin+'/?artefact='+spark.id+'&chat='+chat.id);
+ await page.getByLabel('Discussion model').selectOption(second);
+ await page.getByLabel('Private question').fill('Describe this Spark');
+ const posted=page.waitForRequest(r=>r.method()==='POST'&&new URL(r.url()).pathname==='/api/discussion');
+ await page.getByLabel('Send message',{exact:true}).click();
+ assert.equal((await posted).postDataJSON().modelRef,second);
+ console.log('Verified provider setup, filtered model library, task assignments and both chat pickers.');
+}finally{
+ await browser?.close();app.kill('SIGTERM');
+ if(app.exitCode===null)await new Promise(resolve=>app.once('exit',resolve));
+ await rm(state,{recursive:true,force:true});
+}

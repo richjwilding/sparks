@@ -6,11 +6,11 @@ import {Readable} from 'node:stream';
 import {endpoints} from './model-settings.mjs';
 let modelPromise,settings;
 export function useModelSettings(value){settings=value}
-export async function configuredModel(task){return await settings?.model(task)}
-export async function authorizeModel(model){
+export async function configuredModel(task,ref){return await settings?.model(task,ref)}
+export async function authorizeModel(model,task){
  const allowed=model.provider==='openrouter'?['https://openrouter.ai/api','https://openrouter.ai/api/v1']:[endpoints[model.provider]];
  if(!Object.hasOwn(endpoints,model.provider)||!allowed.includes(model.baseUrl?.replace(/\/$/,''))||!['openai-completions','anthropic-messages'].includes(model.api))throw Error('Unsupported model endpoint');
- await settings?.authorize(model);
+ await settings?.authorize(model,task);
 }
 export function tokenBudget(model,tokens){return model.provider==='openai'?{max_completion_tokens:tokens}:{max_tokens:tokens}}
 
@@ -26,7 +26,7 @@ const keyCache=new Map();
 export async function providerKey(provider){const saved=await settings?.key(provider);if(saved)return saved;if(provider==='openrouter'&&process.env.OPENROUTER_API_KEY){const value=process.env.OPENROUTER_API_KEY.trim();if(!value||value.includes('\n'))throw Error('Invalid host model credential');return value}const hit=keyCache.get(provider);if(hit&&hit.expires>Date.now())return hit.value;const readiness=await runProcess('pi',['auth','check','--provider',provider,'--no-refresh','--json'],undefined,{timeout:15000});if(readiness.code!==0)throw Error('Configured model credential unavailable');const kind=JSON.parse(readiness.stdout).authType==='oauth'?'print-bearer-token':'print-api-key';const result=await runProcess('pi',['auth',kind,'--provider',provider],undefined,{timeout:15000});if(result.code!==0)throw Error('Configured model credential unavailable');const value=result.stdout.trim();if(!value||value.includes('\n'))throw Error('Invalid model credential');keyCache.set(provider,{value,expires:Date.now()+300000});return value;}
 export async function proxyModel(body,res,context,requestHeaders={},{fetcher=fetch,keyProvider=providerKey}={}){
  const model=context.model??await selectedModel();
- await authorizeModel(model);
+ await authorizeModel(model,'build');
  if(body.models||body.route||body.transforms?.length||body.provider?.order||body.provider?.only||body.provider?.ignore)throw Error('Model routing overrides are not permitted');
  if(body.model!==model.id)throw Error('Model differs from configured route');
  const count=(context.modelRequests??0)+1;context.modelRequests=count;
@@ -95,7 +95,7 @@ export function createAnalysisGateway({fetcher=fetch,keyProvider=providerKey,sel
 }
 export function analysisFor(task,dependencies={}){
  const gateway=createAnalysisGateway({...dependencies,selectModel:()=>selectedModel(task)});
- const run=async args=>gateway({...args,model:await configuredModel(task)??args.model});
+ const run=async args=>gateway({...args,model:await configuredModel(task,args.modelRef)??args.model});
  run.batchBytes=async args=>classificationBatchBytes(await selectedModel(task),args);
  return run;
 }
