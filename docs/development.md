@@ -76,7 +76,7 @@ For local fixture-only administration, an operator can explicitly bootstrap `ful
 
 Before PI authoring, the coordinator checks that the worker image contains the same tool extension as the app. Stale images fail with an explicit rebuild/pin error rather than silently omitting capabilities. Immutable image IDs are cached; mutable tags are rechecked. Rebuild the PI/compiler worker after changing its tool extension, in addition to updating the app.
 
-The default PI model is OpenRouter’s `anthropic/claude-haiku-5.5`. Set `PI_MODEL` to override the host default. Explicit per-Spark build model choices take precedence.
+On installations without managed task routes, the default PI model is OpenRouter’s `anthropic/claude-haiku-5.5`. Set `PI_MODEL` to override the host default. Explicit per-Spark build model choices take precedence.
 
 ## Build timeouts
 
@@ -93,3 +93,5 @@ In **Task assignments**, choose the permitted models and default for build/edit 
 Provider setup displays whether credentials come from the Sparks vault, the host environment, or Pi. When both a saved and server credential exist, choose the credential source and load the catalog to test it before saving. Changing sources preserves the encrypted saved key. The catalog reports which credential the provider rejected. A saved key indicates storage only. Search the catalog or use vendor quick picks to select models and to add allow or block rules. Blocking a vendor removes matching models and assignments from the draft immediately. Saving applies the change. The next permitted choice becomes the default. An already-managed task with no choices stays unavailable until reassigned. Model and vendor policies apply to all five classes. Entries are case-insensitive exact matches. A vendor can match the API provider or model publisher. Blocking either takes precedence. These rules govern model selection. They do not select the underlying inference host inside a provider's network.
 
 Saving task assignments activates the routes across the server. Existing installations keep the operator's model configuration until an administrator saves routes. Provider keys are write-only in the UI and encrypted with the connector vault key. Back up that key with the deployment's protected configuration. A blank credential field keeps the saved key. Configuration persists in the platform store, including across server restarts. Local file parsing and Python execution continue using their respective workers.
+
+Direct OpenAI GPT-6.2 authoring uses the Responses API through the host relay. Requests set `store: false`, carry their own conversation input and expose Sparks function tools. Optional tool arguments can be omitted. The coordinator validates each call and enforces source permissions and acquisition rules regardless of provider. Older saved model selections can recover known token limits from the model catalog.
