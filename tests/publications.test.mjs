@@ -1,5 +1,5 @@
 import {test} from 'node:test';import assert from 'node:assert/strict';import {mkdtempSync,rmSync} from 'node:fs';import {tmpdir} from 'node:os';import {join} from 'node:path';import {randomUUID,randomBytes} from 'node:crypto';
-import {Store} from '../src/server/store.mjs';import {Publications} from '../src/server/publications.mjs';import {PublishedChat} from '../src/server/published-chat.mjs';import {FrameAssociations} from '../src/server/frame-associations.mjs';import {ExperimentGateway} from '../src/server/experiments.mjs';import {DataGateway} from '../src/server/data.mjs';import {recordRequest} from '../src/server/records.mjs';
+import {Store} from '../src/server/store.mjs';import {Publications} from '../src/server/publications.mjs';import {PublishedChat,discussionDataset} from '../src/server/published-chat.mjs';import {FrameAssociations} from '../src/server/frame-associations.mjs';import {ExperimentGateway} from '../src/server/experiments.mjs';import {DataGateway} from '../src/server/data.mjs';import {recordRequest} from '../src/server/records.mjs';
 const defs={settings:{version:1,schema:{type:'object',properties:{text:{type:'string',maxLength:100}},required:['text'],additionalProperties:false}}},build={code:'export default 1',runtime:{id:'a'.repeat(24)},recordSchemas:defs,timings:{}};
 async function setup(t){const dir=mkdtempSync(join(tmpdir(),'published-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));const base=new Store(dir),p=new Publications(base),store=p.store,a=await store.createExperiment('full',{title:'Published fixture',sourceArtefact:'technology',requestId:randomUUID()}),r=store.commit(a.id,null,'Version one',build);await base.message('full',a.id,{role:'user',text:'OWNER PRIVATE CHAT'});const publish=(version=0,revision=r.id,dataVersion=0)=>({action:'publish',expectedVersion:version,expectedRevision:revision,expectedDataVersion:dataVersion,requestId:randomUUID()});return {dir,base,p,store,a,r,publish}}
 test('publication is idempotent, owner-controlled, CAS fenced and pins source/data independently of draft',async t=>{const x=await setup(t),input=x.publish();const first=await x.p.update('full',x.a.id,input);assert.deepEqual(await x.p.update('full',x.a.id,input),first);await assert.rejects(x.p.update('restricted',x.a.id,x.publish()),e=>e.status===403);await x.p.share('full',x.a.id,{expectedVersion:0,members:[{user:'restricted',write:false}],requestId:randomUUID()});await assert.rejects(x.store.authorize('restricted',x.a.id),e=>e.status===403);const next=x.store.commit(x.a.id,x.r.id,'Version two',build);x.base.state.experiments[x.a.id].documents=[{id:'later',source:'gmail'}];x.base.state.experiments[x.a.id].dataVersion=1;await x.p.run('restricted',x.a.id,null,async()=>{assert.equal(await x.store.head(x.a.id),x.r.id);assert.deepEqual((await x.store.artefact(x.a.id)).documents,[]);await assert.rejects(x.store.authorize('restricted',x.a.id,'edit'),e=>e.status===403);await assert.rejects(x.store.authorize('restricted',x.a.id,'source'),e=>e.status===403)});assert.equal(await x.store.head(x.a.id),next.id);await assert.rejects(x.p.update('full',x.a.id,x.publish(0,next.id,1)),e=>e.status===409);await assert.rejects(x.p.update('full',x.a.id,x.publish(1,x.r.id,1)),e=>e.status===409);const outcomes=await Promise.allSettled([x.p.update('full',x.a.id,x.publish(1,next.id,1)),x.p.update('full',x.a.id,x.publish(1,next.id,1))]);assert.equal(outcomes.filter(r=>r.status==='fulfilled').length,1);const fresh=new Publications(new Store(x.dir));assert.equal((await fresh.pointer(x.a.id)).version,2)});
@@ -78,4 +78,15 @@ test('discussion follows up with private context, keeps different chats separate
  assert.ok(JSON.stringify(seen[2].history).includes('June'));
  assert.equal((await chat.messages('full',id,{chatId:'one'})).length,4);
  assert.equal(await x.base.head(id),x.r.id);assert.equal((await x.base.messages('full',id)).length,1);
+});
+
+test('discussion includes later groups in a small table and reports partial coverage for oversized evidence',()=>{
+ const rows=Array.from({length:30},(_,i)=>({group:Math.floor(i/10),period:i%10,value:i}));
+ const full=discussionDataset('groups',{rows,totalRows:30});
+ assert.equal(full.complete,true);
+ assert.deepEqual(full.rows,rows);
+ const partial=discussionDataset('groups',{rows:[...rows,{note:'a'.repeat(25000)}],totalRows:31});
+ assert.equal(partial.complete,false);
+ assert.equal(partial.returned,30);
+ assert.deepEqual(partial.rows,rows);
 });

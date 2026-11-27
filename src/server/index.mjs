@@ -57,7 +57,7 @@ import {AuthoringModels} from './authoring-models.mjs';
 import {MAX_PROMPT_CHARACTERS,TURN_BODY_BYTES,validateTurnInput,checkPromptContext} from './turn-input.mjs';
 import {skills} from './skills.mjs';
 import {Publications} from './publications.mjs';
-import {PublishedChat} from './published-chat.mjs';
+import {PublishedChat,discussionDataset} from './published-chat.mjs';
 import {FrameAssociations} from './frame-associations.mjs';
 import {authoringPage} from './authoring-page.mjs';
 import {ReviewTracker} from './review-tracker.mjs';
@@ -126,11 +126,11 @@ async function discussionContext(user,a,descriptor,text,draft){
  const names=datasets.map(d=>d.name),rank=name=>name.toLowerCase().split(/[_ -]+/).filter(word=>word&&text.toLowerCase().includes(word)).length;
  const samples=[],evidence=[];
  for(const name of [...names].sort((x,y)=>rank(y)-rank(x)).slice(0,3)){
-  const query={dataset:'uploaded-file',name,limit:5};
+  const query={dataset:'uploaded-file',name,limit:100};
   try{
    const page=await gateway.query(user,a,query);
-   samples.push({query,digest:createHash('sha256').update(JSON.stringify(page.rows)).digest('hex')});
-   evidence.push({name,returned:page.rows.length,totalRows:page.totalRows,sample:JSON.stringify(page.rows).slice(0,5000)});
+   samples.push({query,totalRows:page.totalRows,digest:createHash('sha256').update(JSON.stringify(page.rows)).digest('hex')});
+   evidence.push(discussionDataset(name,page));
   }catch(error){if(![403,404,409,422,503].includes(error.status))throw error}
  }
  let source;
