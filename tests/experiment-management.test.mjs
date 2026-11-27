@@ -23,3 +23,15 @@ test('the 500-Spark owner limit includes Trash and allows idempotent creation at
  assert.equal((await store.createExperiment('full',input)).id,created.id);
  await assert.rejects(store.createExperiment('full',{...input,requestId:'over-limit-create'}),e=>e.status===429&&e.message.includes('500'));
 });
+
+test('empty dataset selector lists accessible names and missing IDs explain how to recover',async()=>{
+ const {ExperimentGateway}=await import('../src/server/experiments.mjs');
+ const base={async inspectDataset(user,input){
+  assert.equal(user,'caller');
+  if(input.name)throw Object.assign(Error('Missing'),{status:404});
+  assert.deepEqual(input,{});return {datasets:[{name:'registered_id'}]};
+ }};
+ const gateway=new ExperimentGateway(base,{authorize:async()=>{},artefact:async()=>({sourceArtefact:'knowledge'})},'test');
+ await assert.rejects(gateway.inspectDataset('caller','spark',{name:'guess'}),/exact returned ID/);
+ for(const input of [{},{name:''}])assert.equal((await gateway.inspectDataset('caller','spark',input)).datasets[0].name,'registered_id');
+});

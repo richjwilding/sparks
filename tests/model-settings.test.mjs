@@ -178,7 +178,7 @@ test('GPT-6.2 authoring streams local function calls through Responses with stat
    assert.equal(url,'https://api.openai.com/v1/responses');
    const request=JSON.parse(options.body);
    assert.equal(request.store,false);assert.equal(request.reasoning.effort,'medium');
-   assert.ok(request.max_output_tokens>0);assert.deepEqual(request.tools,body.tools);
+   assert.ok(request.max_output_tokens>0);assert.deepEqual(request.tools,body.tools.map(tool=>({...tool,strict:false})));
    return new Response(null);
   }
  });
