@@ -69,31 +69,38 @@ type Calculation={
  recipe:{intent:string;source:string;inputs:{name:string;query:{name:string}}[];columns:{key:string}[]};
  rows:Record<string,string|number|boolean|null>[];inputCount:number;
 };
-function CalculationResult({calculation,canSave,busy,saved,onSave,error}:{
- calculation:Calculation;canSave:boolean;busy:boolean;saved:boolean;onSave:()=>void;error:string;
+const calculationTabs=['results','code','sources'] as const;
+type ReplySourceProps={reply:any;artefact:string;chat:string;published:boolean;onReviewDataset?:(name:string)=>void};
+function CalculationResult({calculation,canSave,busy,saved,onSave,error,sourceProps}:{
+ calculation:Calculation;canSave:boolean;busy:boolean;saved:boolean;onSave:()=>void;error:string;sourceProps:ReplySourceProps;
 }){
  const ref=useRef<HTMLDialogElement>(null),id=useId();
- const [open,setOpen]=useState(false),[tab,setTab]=useState<'results'|'code'>('results'),[page,setPage]=useState(0);
+ const [open,setOpen]=useState(false),[tab,setTab]=useState<typeof calculationTabs[number]>('results'),[page,setPage]=useState(0);
  const {recipe,rows,inputCount}=calculation;
  const size=50,pages=Math.ceil(rows.length/size);
  useEffect(()=>{if(open)ref.current?.showModal()},[open]);
  return <>
   <button className="inspect-chat-calculation" type="button" aria-haspopup="dialog" onClick={()=>{setTab('results');setPage(0);setOpen(true)}}>Inspect calculation</button>
-  {open&&createPortal(<dialog ref={ref} className="calculation-dialog" aria-labelledby={id+'-title'} onClose={()=>setOpen(false)}>
+  {open&&createPortal(<dialog ref={ref} className="calculation-dialog" aria-labelledby={id+'-title'} onClose={e=>{if(e.target===e.currentTarget)setOpen(false)}}>
    <header><h2 id={id+'-title'}>Inspect calculation</h2><button type="button" aria-label="Close calculation" onClick={()=>ref.current?.close()}><X size={17}/></button></header>
-   <section className="calculation-context"><p>{recipe.intent}</p><small>{recipe.inputs.map(i=>i.query.name).join(', ')} · {inputCount.toLocaleString()} input rows</small></section>
-   <div role="tablist" aria-label="Calculation details" className="calculation-tabs">{(['results','code'] as const).map(name=>
+   <section className="calculation-context"><p>{recipe.intent}</p><small>{inputCount.toLocaleString()} input rows</small></section>
+   <div role="tablist" aria-label="Calculation details" className="calculation-tabs">{calculationTabs.map((name,index)=>
     <button key={name} role="tab" id={id+name} aria-controls={id+'panel'+name} aria-selected={tab===name} tabIndex={tab===name?0:-1}
      onClick={()=>setTab(name)} onKeyDown={e=>{
       if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;
-      e.preventDefault();const next=e.key==='Home'?'results':e.key==='End'?'code':name==='results'?'code':'results';
+      e.preventDefault();
+      const step=e.key==='ArrowLeft'?-1:1;
+      const next=e.key==='Home'?'results':e.key==='End'?'sources':calculationTabs[(index+step+calculationTabs.length)%calculationTabs.length];
       setTab(next);document.getElementById(id+next)?.focus();
-     }}>{name==='results'?'Results':'Code'}</button>)}</div>
+     }}>{name==='results'?'Results':name==='code'?'Code':'Sources'}</button>)}</div>
    <div className="calculation-output" role="tabpanel" id={id+'panelresults'} aria-labelledby={id+'results'} hidden={tab!=='results'} tabIndex={0}>
     {rows.length?<table><thead><tr>{recipe.columns.map(c=><th key={c.key} scope="col">{c.key}</th>)}</tr></thead>
      <tbody>{rows.slice(page*size,(page+1)*size).map((row,index)=><tr key={index}>{recipe.columns.map(c=><td key={c.key}>{String(row[c.key]??'—')}</td>)}</tr>)}</tbody></table>:<p>No rows returned.</p>}
    </div>
    <div className="calculation-output calculation-code" role="tabpanel" id={id+'panelcode'} aria-labelledby={id+'code'} hidden={tab!=='code'} tabIndex={0}><pre><code>{recipe.source}</code></pre></div>
+   <div className="calculation-output" role="tabpanel" id={id+'panelsources'} aria-labelledby={id+'sources'} hidden={tab!=='sources'} tabIndex={0}>
+    <ReplySources {...sourceProps} onReviewDataset={sourceProps.onReviewDataset?name=>{ref.current?.close();sourceProps.onReviewDataset?.(name)}:undefined}/>
+   </div>
    {error&&<p role="alert">{error}</p>}
    <footer>{tab==='results'&&<span>{rows.length.toLocaleString()} result {rows.length===1?'row':'rows'}</span>}
     {tab==='results'&&pages>1&&<nav aria-label="Calculation result pages"><button disabled={!page} onClick={()=>setPage(page-1)}>Previous</button> {page+1} of {pages} <button disabled={page+1>=pages} onClick={()=>setPage(page+1)}>Next</button></nav>}
@@ -102,12 +109,12 @@ function CalculationResult({calculation,canSave,busy,saved,onSave,error}:{
   </dialog>,document.body)}
  </>
 }
-function ReplySources({reply,artefact,chat,published,onReviewDataset}:{reply:any;artefact:string;chat:string;published:boolean;onReviewDataset?:(name:string)=>void}){
+function ReplySources({reply,artefact,chat,published,onReviewDataset}:ReplySourceProps){
  const [inspecting,setInspecting]=useState<string|null>(null);
  return <div className="reply-evidence">
-  <small>{reply.calculation?'Python calculation':'Direct answer · No Python run'}</small>
+  {!reply.calculation&&<small>Direct answer · No Python run</small>}
   <div className="reply-source-list">
-   {reply.sources?.map((s:any)=><button type="button" key={s.name} onClick={()=>onReviewDataset&&!published?onReviewDataset(s.name):setInspecting('@file:'+s.name)}>{s.name}{s.executed?' · calculation input':''}</button>)}
+   {(reply.sources?.length?reply.sources:reply.calculation?.recipe.inputs.map((i:Calculation['recipe']['inputs'][number])=>({name:i.query.name,executed:true})))?.map((s:any)=><button type="button" key={s.name} onClick={()=>onReviewDataset&&!published?onReviewDataset(s.name):setInspecting('@file:'+s.name)}>{s.name}{s.executed?' · calculation input':''}</button>)}
    {reply.connectedCount>0&&<button type="button" onClick={()=>setInspecting('connected')}>Connected records</button>}
   </div>
   {inspecting&&<DatabaseDialog artefact={artefact} published={published} initialType={inspecting}
@@ -145,7 +152,7 @@ export function Discussion({artefact,chat,published=false,api,onReviewDataset}:{
   catch(e){setSaveError({id:messageId,message:String(e)})}finally{setSaving(false)}
  }
  return <div className="spark-discussion"><p>Ask about the Spark or add context for this conversation. Only you can see these messages.</p>
- <div className="published-messages">{before&&<button type="button" disabled={busy||active} onClick={async()=>{setBusy(true);try{const d=await api(path+params+'&before='+encodeURIComponent(before));setMessages(m=>[...d.chat,...m]);setBefore(d.before)}catch(e){setError(String(e))}finally{setBusy(false)}}}>Earlier messages</button>}{messages.map(m=><React.Fragment key={m.id}><article className={'message '+m.role}><small>{m.role==='user'?'YOU':'SPARKS'}</small><MarkdownMessage text={m.text}/>{m.calculation&&<CalculationResult error={saveError.id===m.id?saveError.message:''} calculation={m.calculation} canSave={canSave} busy={saving} saved={saved.includes(m.id)} onSave={()=>void save(m.id)}/>}{m.coverage&&<ReplySources reply={m} artefact={artefact} chat={chat} published={published} onReviewDataset={onReviewDataset}/>}</article>
+ <div className="published-messages">{before&&<button type="button" disabled={busy||active} onClick={async()=>{setBusy(true);try{const d=await api(path+params+'&before='+encodeURIComponent(before));setMessages(m=>[...d.chat,...m]);setBefore(d.before)}catch(e){setError(String(e))}finally{setBusy(false)}}}>Earlier messages</button>}{messages.map(m=><React.Fragment key={m.id}><article className={'message '+m.role}><small>{m.role==='user'?'YOU':'SPARKS'}</small><MarkdownMessage text={m.text}/>{m.calculation&&<CalculationResult sourceProps={{reply:m,artefact,chat,published,onReviewDataset}} error={saveError.id===m.id?saveError.message:''} calculation={m.calculation} canSave={canSave} busy={saving} saved={saved.includes(m.id)} onSave={()=>void save(m.id)}/>}{!m.calculation&&m.coverage&&<ReplySources reply={m} artefact={artefact} chat={chat} published={published} onReviewDataset={onReviewDataset}/>}</article>
   {active&&m.id===job.id+':user'&&<article className="message assistant"><small>SPARKS</small><p role="status">Thinking…</p></article>}
  </React.Fragment>)}</div>
  {(error||job?.error)&&<p role="alert">{error||job.error}</p>}<div className="composer-area discussion-composer"><form className="composer-editor" onSubmit={send}>
