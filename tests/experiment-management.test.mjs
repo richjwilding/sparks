@@ -11,3 +11,15 @@ test('owner metadata and recoverable Trash preserve content while fencing access
  const reloaded=new Store(dir);assert.ok((await reloaded.artefact(a.id)).deletedAt);await manageExperiment(reloaded,'full',a.id,{action:'restore',expectedVersion:2,requestId:'manage-restore'});await reloaded.authorize('full',a.id);assert.equal((await reloaded.artefact(a.id)).title,'Renamed');
  for(const bad of [{...input,tags:['x'.repeat(25)]},{...input,title:' '},{...input,owner:'other'},{...input,action:'purge'}])await assert.rejects(manageExperiment(reloaded,'full',a.id,bad),e=>e.status===400);
 });
+
+test('the 500-Spark owner limit includes Trash and allows idempotent creation at capacity',async t=>{
+ const dir=mkdtempSync(join(tmpdir(),'spark-limit-'));
+ t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ const store=new Store(dir);
+ store.state.experiments=Object.fromEntries(Array.from({length:499},(_,i)=>['existing-'+i,{owner:'full',...(i===0?{deletedAt:'2026-01-01'}:{})}]));
+ store.state.experiments.other={owner:'another-user'};
+ const input={title:'Final slot',sourceArtefact:'none',requestId:'final-slot-create'};
+ const created=await store.createExperiment('full',input);
+ assert.equal((await store.createExperiment('full',input)).id,created.id);
+ await assert.rejects(store.createExperiment('full',{...input,requestId:'over-limit-create'}),e=>e.status===429&&e.message.includes('500'));
+});

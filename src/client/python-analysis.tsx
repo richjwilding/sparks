@@ -1,3 +1,4 @@
+import {PythonReviews,ReviewControl} from './review-tracker';
 import {CalculationStep,CalculationDetails,ExplanationSkeleton} from './calculation-flow';
 import React,{useEffect,useRef,useState} from 'react';
 import {ArrowDown,ArrowRight,Code2,Database,GitBranch,Play,Table2,ArrowUpRight,Sparkles} from 'lucide-react';
@@ -14,7 +15,7 @@ function AnnotatedCode({source,section}:{source:string;section:any}){
  if(cursor<=section.endLine)parts.push(<pre key={'code-'+cursor}>{lines.slice(cursor-1,section.endLine).join('\n')}</pre>);
  return <div className="analysis-notebook-code-body">{parts}</div>;
 }
-function NotebookFlow({flow,source,notebook,busy,onGenerate,onCode}:{flow:any;source:string;notebook:any;busy:boolean;onGenerate:()=>void;onCode:(line:number)=>void}){
+function NotebookFlow({name,version,flow,source,notebook,busy,onGenerate,onCode}:{name:string;version:number;flow:any;source:string;notebook:any;busy:boolean;onGenerate:()=>void;onCode:(line:number)=>void}){
  const cells=flow.cells??[],sections=notebook?.sections??cells.reduce((groups:any[],cell:any)=>{
   const kind=cell.kind==='libraries'?'libraries':cell.kind==='helpers'?'helpers':'logic',last=groups.at(-1);
   if(last?.kind===kind){last.endLine=cell.endLine;last.cells.push(cell.id)}else groups.push({kind,title:cell.kind==='libraries'?cell.title:kind==='helpers'?'Reusable calculations':'Calculate the result',text:kind==='libraries'?'Prepare the libraries used by this calculation.':kind==='helpers'?'These supporting functions are available to the calculation.':'Open the code to inspect the calculation, or generate its plain-English walkthrough.',line:cell.line,endLine:cell.endLine,cells:[cell.id]});return groups;
@@ -23,7 +24,7 @@ function NotebookFlow({flow,source,notebook,busy,onGenerate,onCode}:{flow:any;so
   <header><div><span className="analysis-eyebrow">How it works</span></div><button type="button" disabled={busy} onClick={onGenerate}>{busy?'Explaining…':notebook?'Refresh explanation':'Explain the logic'}</button></header>
   {busy&&<ExplanationSkeleton/>}
   {sections.map((section:any,index:number)=><CalculationStep key={section.cells.join(',')} number={index+1} title={section.title} className="analysis-notebook-cell">
-   <div className="analysis-notebook-content">{section.context&&<p className="analysis-stage-context"><span>Starting with</span>{section.context}</p>}<p>{section.text}</p>{section.output&&<p className="analysis-stage-output"><span>Produces</span>{section.output}</p>}
+   <div className="analysis-notebook-content"><PythonReviews name={name} version={version} cells={section.cells}/>{section.context&&<p className="analysis-stage-context"><span>Starting with</span>{section.context}</p>}<p>{section.text}</p>{section.output&&<p className="analysis-stage-output"><span>Produces</span>{section.output}</p>}
     <CalculationDetails sections={[{label:'Show code · Lines '+section.line+'–'+section.endLine,content:<div className="analysis-notebook-code"><button type="button" aria-label={'Edit code from line '+section.line} onClick={()=>onCode(section.line)}>Open in editor <ArrowUpRight size={12}/></button><AnnotatedCode source={source} section={section}/></div>}]}/>
 
    </div></CalculationStep>)}
@@ -150,7 +151,7 @@ export function PythonAnalysisReview({artefact,name,datasets,api,disabled,onClos
  return <section className="artefact-files-body python-analysis-review" aria-label="Python analysis reviewer">
   <header className="analysis-review-heading"><button type="button" onClick={onClose}>{backLabel}</button><div><span className="analysis-eyebrow">Python analysis</span><h2>{name||info?.name||'New analysis'}</h2></div><div className="analysis-review-actions" hidden={inspectionOnly}><button type="button" disabled={locked||!title} onClick={()=>void save()}>Save script</button><button className="primary" type="button" disabled={locked||!title} onClick={()=>void save(true)}><Play size={13}/> Save and run</button>{active&&<button type="button" onClick={()=>void cancel()}>Stop</button>}</div></header>
   {!info&&<label>Dataset name<input aria-label="Analysis dataset name" value={title} disabled={locked} onChange={e=>setTitle(e.target.value.toLowerCase().replace(/\s+/g,'_'))}/></label>}
-  <div className="analysis-status-bar" role="status"><span className="analysis-badge">{info?'Script v'+info.version:'New script'}</span><span>{accepted?'Saved result · v'+accepted.recipeVersion+' · '+accepted.rowCount+' rows':'No saved output yet'}</span>{dirty&&<span className="analysis-draft-mark">Unsaved changes</span>}{job&&<span className={'analysis-run-status status-'+job.status}>{job.status}</span>}</div>
+  <div className="analysis-status-bar" role="status">{accepted&&<ReviewControl itemKey={'dataset/'+name} version={accepted.datasetVersion}/>}<span className="analysis-badge">{info?'Script v'+info.version:'New script'}</span><span>{accepted?'Saved result · v'+accepted.recipeVersion+' · '+accepted.rowCount+' rows':'No saved output yet'}</span>{dirty&&<span className="analysis-draft-mark">Unsaved changes</span>}{job&&<span className={'analysis-run-status status-'+job.status}>{job.status}</span>}</div>
   {error&&<p role="alert" className="error">{error}</p>}
   {!editorOnly&&<section className="analysis-overview" aria-label="Analysis summary"><h3>What this analysis does</h3>
    {notebookCurrent||explanationCurrent?<p className="analysis-overview-summary">{notebookCurrent?notebook.summary:explanation.summary}</p>:<div className="analysis-overview-pending">{notebookBusy?<ExplanationSkeleton/>:<p>{dirty?'The calculation has changed. Update its description for the current code.':'A short description will appear here.'}</p>}{!notebookBusy&&<button type="button" disabled={!!name&&!info} onClick={()=>void generateNotebook()}>Generate summary</button>}</div>}
@@ -166,9 +167,9 @@ export function PythonAnalysisReview({artefact,name,datasets,api,disabled,onClos
    {!!validBindings.length&&<div className="analysis-flow-connector"><ArrowDown size={16}/></div>}
    {flowBusy&&<p className="analysis-empty" role="status">Reading code structure…</p>}
    {flowError&&<div className="analysis-preview-error" role="alert">{flowError} <button type="button" onClick={()=>setFlowRetry(value=>value+1)}>Retry flow</button></div>}
-   {flow?.sourceText===source&&<NotebookFlow flow={flow} source={source} notebook={notebookCurrent?notebook:null} busy={notebookBusy} onGenerate={()=>void generateNotebook()} onCode={showCode}/>}
+   {flow?.sourceText===source&&<NotebookFlow name={name} version={dirty?-1:info?.version} flow={flow} source={source} notebook={notebookCurrent?notebook:null} busy={notebookBusy} onGenerate={()=>void generateNotebook()} onCode={showCode}/>}
    <div className="analysis-flow-connector"><ArrowDown size={16}/></div><div className="analysis-flow-output"><Table2 size={17}/><div><strong>{title||'Output dataset'}</strong><small>{shownColumns.map((column:any)=>column.title??column.key).join(' · ')}</small></div><span>{accepted?accepted.rowCount+' rows':'Not run'}</span></div>
-  </div>:<div id="analysis-code-panel" role="tabpanel" aria-labelledby="analysis-code-tab"><textarea ref={code} className="analysis-code-editor" aria-label="Python analysis script" spellCheck={false} value={source} readOnly={inspectionOnly} disabled={locked&&!inspectionOnly} onChange={e=>setSource(e.target.value)} rows={14}/></div>}
+  </div>:<div id="analysis-code-panel" role="tabpanel" aria-labelledby="analysis-code-tab"><PythonReviews name={name} version={dirty?-1:info?.version}/><textarea ref={code} className="analysis-code-editor" aria-label="Python analysis script" spellCheck={false} value={source} readOnly={inspectionOnly} disabled={locked&&!inspectionOnly} onChange={e=>setSource(e.target.value)} rows={14}/></div>}
   </div>{explanationOpen&&<aside className="analysis-explanation" aria-label="Analysis explanation">
    <header><Sparkles size={15}/><div><h3>What this does</h3><small>AI explanation · current code</small></div>{explanationCurrent&&<button type="button" aria-label="Refresh explanation" disabled={explanationBusy} onClick={()=>void generateExplanation()}>↻</button>}</header>
    {explanationBusy&&<ExplanationSkeleton/>}

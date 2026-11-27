@@ -67,6 +67,7 @@ export class VisibleProgress{
  }
  checkResult(ok){const step=[...this.data.steps].reverse().find(s=>s.label===labels.update_artefact);if(step){step.verdict=ok;step.status=ok?'done':'error';step.detail=ok?'The update passed the build checks.':'The update needs a correction before it can appear.';this.changed()}}
  applicationFailed(){this.data.steps.push({order:++this.order,id:'apply-failed',label:'Applying the update',status:'error'});this.changed()}
+ rejectAnswer(message){const last=this.data.messages.filter(item=>item.text.trim()).at(-1);if(last){last.text=message;last.complete=true;this.data.answerId=last.id}this.data.statusText='Data acquisition incomplete';this.changed()}
  ensure(){if(!this.current){this.current={order:++this.order,id:'m'+(this.messageId=(this.messageId??0)+1),text:'',complete:false};this.data.messages.push(this.current)}}
  changed(){
   if(this.current?.text.length>65536){this.current.text=this.current.text.slice(0,65536);this.data.truncated=true}

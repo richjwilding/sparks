@@ -5,7 +5,7 @@ import {runProcess} from './compiler.mjs';
 import {Readable} from 'node:stream';
 let modelPromise;
 export function selectedModel(){
- modelPromise??=(async()=>{const args=['--mode','rpc','--offline','--no-extensions','--no-skills','--no-mcp','--no-context-files','--no-prompt-templates','--no-themes','--no-tools','--no-session'];if(process.env.PI_MODEL)args.push('--model',process.env.PI_MODEL);const rpc=new Rpc('pi',args);try{return (await rpc.command('get_state')).model}finally{rpc.close()}})();return modelPromise;
+ modelPromise??=(async()=>{const args=['--mode','rpc','--offline','--no-extensions','--no-skills','--no-mcp','--no-context-files','--no-prompt-templates','--no-themes','--no-tools','--no-session'];args.push('--model',process.env.PI_MODEL||'openrouter/anthropic/claude-haiku-5.5');const rpc=new Rpc('pi',args);try{return (await rpc.command('get_state')).model}finally{rpc.close()}})();return modelPromise;
 }
 // Coding-agent conversation bodies include repeated source/tool context. Keep
 // this authenticated internal route separate from public mutation limits.
@@ -72,8 +72,11 @@ export function createAnalysisGateway({fetcher=fetch,keyProvider=providerKey,sel
   let output=content;
   if(outputSchema){
    try{output=JSON.parse(content.replace(/^\s*```(?:json)?\s*/,'').replace(/\s*```\s*$/,''))}
-   catch{throw Error('Model returned invalid structured output; no result was saved')}
-   if(!validate(output))throw Error('Model output does not match the requested schema; no result was saved');
+   catch{throw Object.assign(Error('Model returned invalid structured output; no result was saved'),{code:'MODEL_OUTPUT_FORMAT'})}
+   if(!validate(output)){
+    const {instancePath,keyword}=validate.errors[0];
+    throw Object.assign(Error('Model output does not match the requested schema; no result was saved'),{code:'MODEL_OUTPUT_FORMAT',validationIssue:{path:instancePath.slice(0,150),rule:keyword}});
+   }
   }
   return {output,model:{provider:model.provider,id:model.id},usage:result.usage??null};
  };

@@ -1,5 +1,6 @@
-import {readFile,stat} from 'node:fs/promises';
-import {createHash,randomUUID} from 'node:crypto';
+import {readFile,stat,lstat,mkdir,writeFile} from 'node:fs/promises';
+import {join} from 'node:path';
+import {createHash,randomUUID,randomBytes} from 'node:crypto';
 import {Fault} from './data.mjs';
 export const ADMIN_POLICY_KEY='platform-policy-v1';
 const plain=x=>x&&typeof x==='object'&&!Array.isArray(x);
@@ -7,6 +8,15 @@ const exact=(x,keys)=>plain(x)&&Object.keys(x).every(k=>keys.includes(k));
 const hash=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
 const initial=()=>({version:0,bootstrapApplied:false,administrators:[],disabledUsers:[],connectors:{},audit:[],requests:{}});
 export async function adminConfiguration(){if(!process.env.ADMIN_CONFIG)return{};const value=JSON.parse(await readFile(process.env.ADMIN_CONFIG,'utf8'));if(value.vaultKey&&(await stat(process.env.ADMIN_CONFIG)).mode&0o077)throw Error('Connector vault configuration must be owner-only');return value}
+export async function connectorVaultKey(config,identity,{kind,stateDir=process.env.STATE_DIR??'.phase0'}={}){
+ if(config.vaultKey){if(!/^[a-f0-9]{64}$/i.test(config.vaultKey))throw Error('Invalid connector vault key');return config.vaultKey}
+ if(identity)return createHash('sha256').update('sparks-connector-vault-v1:'+identity.encryptionKey).digest('hex');
+ if(kind!=='file')return randomBytes(32).toString('hex');
+ await mkdir(stateDir,{recursive:true,mode:0o700});const path=join(stateDir,'connector-vault.key');
+ try{await writeFile(path,randomBytes(32).toString('hex')+'\n',{flag:'wx',mode:0o600})}catch(e){if(e.code!=='EEXIST')throw e}
+ const info=await lstat(path);if(!info.isFile()||info.mode&0o077||info.uid!==process.getuid?.())throw Error('Local connector vault key must be an owner-only regular file');
+ const key=(await readFile(path,'utf8')).trim();if(!/^[a-f0-9]{64}$/.test(key))throw Error('Invalid local connector vault key');return key;
+}
 export class PlatformAdmin{
  constructor(store,config={},isMember=()=>true){this.store=store;this.config=config;this.isMember=isMember;this.definitions=new Map();for(const d of config.connectors??[]){if(!exact(d,['id','label','provider','version','tools'])||!/^[-a-z0-9]{1,60}$/.test(d.id)||typeof d.label!=='string'||d.label.length>100||typeof d.provider!=='string'||typeof d.version!=='string'||!Array.isArray(d.tools)||d.tools.length>100||d.tools.some(t=>!exact(t,['name','label','effect','schemaHash','inputSchema'])||typeof t.name!=='string'||!/^[-a-zA-Z0-9_]{1,100}$/.test(t.name)||typeof t.label!=='string'||t.label.length>150||!['read','write'].includes(t.effect)||typeof t.schemaHash!=='string'||t.schemaHash.length>128)||new Set(d.tools.map(t=>t.name)).size!==d.tools.length||this.definitions.has(d.id))throw Error('Invalid operator-approved connector catalog');this.definitions.set(d.id,d)}}
  async recordAudit(actor,target,action){await this.store.recordTransaction('platform-admin','platform-admin',async c=>{const s=await this.state(c);s.audit.push({id:randomUUID(),at:new Date().toISOString(),actor,target,action});s.audit=s.audit.slice(-1000);await this.store.recordWrite('operation','',ADMIN_POLICY_KEY,s,c)})}

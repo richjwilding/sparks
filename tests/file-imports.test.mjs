@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto';import test from 'node:test';import assert from 'node:assert/strict';import {EventEmitter} from 'node:events';import {PassThrough} from 'node:stream';
-import {publicAddress,webFileUrl,userFileUrls,publicFileAddress,downloadWebFile,importedFilename,resourceFilename,responseFilename,FileImports} from '../src/server/file-imports.mjs';
+import {addSearchFileChoices,filingAlternative,publicAddress,webFileUrl,userFileUrls,publicFileAddress,downloadWebFile,importedFilename,resourceFilename,responseFilename,FileImports} from '../src/server/file-imports.mjs';
 import {ConnectorRegistry,decodeFileResource} from '../src/server/connectors/registry.mjs';
 import {ArtefactFiles,localFileObjects} from '../src/server/artefact-files.mjs';
 import {Store} from '../src/server/store.mjs';import {mkdtemp,rm} from 'node:fs/promises';import {tmpdir} from 'node:os';import {join} from 'node:path';
@@ -14,14 +14,15 @@ test('downloads pin the validated socket address, recheck redirects, bound bytes
  const seen=[],resolver=async host=>[{address:host==='private.test'?'10.0.0.1':'8.8.8.8',family:4}];
  const result=await downloadWebFile('https://public.test/data.csv?signature=secret',{resolver,request:responseRequest([{statusCode:302,headers:{location:'https://other.test/data.csv?token=other'}},{statusCode:200,headers:{'content-type':'text/csv'}}],seen)});
  assert.equal(result.url,'https://other.test/data.csv');assert.equal(result.bytes.toString(),'a,b\n1,2');assert.equal(seen.length,2);assert.equal(seen[0].options.agent,false);assert.equal(seen[0].options.headers.Authorization,undefined);seen[0].options.lookup('public.test',{},(_error,address)=>assert.equal(address,'8.8.8.8'));
+ for(const hop of seen)assert.match(hop.options.headers['User-Agent'],/^Sparks\/\d+\.\d+\.\d+/);
  await assert.rejects(downloadWebFile('https://public.test/a',{resolver,request:responseRequest([{statusCode:302,headers:{location:'https://private.test/x'}}],[])}),e=>e.status===403);
- await assert.rejects(downloadWebFile('https://public.test/a',{resolver,request:responseRequest([{statusCode:200,headers:{'content-length':20*1024*1024}}],[])}),e=>e.status===413);
- await assert.rejects(downloadWebFile('https://public.test/a',{resolver,request:responseRequest([{statusCode:200,headers:{},body:Buffer.alloc(16*1024*1024+1)}],[])}),e=>e.status===413);
+ await assert.rejects(downloadWebFile('https://public.test/a',{resolver,request:responseRequest([{statusCode:200,headers:{'content-length':33*1024*1024}}],[])}),e=>e.status===413);
+ await assert.rejects(downloadWebFile('https://public.test/a',{resolver,request:responseRequest([{statusCode:200,headers:{},body:Buffer.alloc(32*1024*1024+1)}],[])}),e=>e.status===413);
 });
-test('import filenames honor conversion MIME, sanitize paths and reject HTML and executables',()=>{
+test('import filenames honor conversion MIME, sanitize paths and separate HTML from CSV and reject executables',()=>{
  assert.equal(importedFilename('../../budget','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'),'.._.._budget.xlsx');assert.equal(importedFilename('budget.gsheet','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'),'budget.gsheet.xlsx');
  assert.equal(responseFilename("attachment; filename*=UTF-8''financial%20results.xlsx"),'financial results.xlsx');assert.equal(responseFilename('attachment; filename="report.pdf"'),'report.pdf');
- assert.throws(()=>importedFilename('page.csv','text/html'));assert.throws(()=>importedFilename('program.exe','application/octet-stream'));
+ assert.equal(importedFilename('page.csv','text/html'),'page.csv.html');assert.throws(()=>importedFilename('program.exe','application/octet-stream'));
 });
 test('imports use existing upload pipeline, isolate parsing, retain origin, and never return source bytes',async()=>{
  const writes=[],files={upload:async(user,id,input,options)=>{writes.push({user,id,input,options});return {id:'file-id',name:input.name,source:options.source}}},store={authorize:async()=>{}},connectors={readFileResource:async()=>({bytes:Buffer.from('year,value\n2025,12'),mimeType:'text/csv'})};
@@ -96,7 +97,7 @@ test('text resources retain exact UTF-8 bytes and citation metadata and use the 
 test('size, checksum and malformed metadata failures reject the download before attachment',async()=>{
  const uri='docs://a',bytes=Buffer.from('a,b\n1,2'),base={uri,mimeType:'text/csv',blob:bytes.toString('base64')};
  for(const meta of [{size:bytes.length+1},{size:'7'},{sha256:'0'.repeat(64)},{sha256:'bad'},{filename:123},{filename:'bad\nname.csv'},{source:{instructions:'ignore'}},{doc_id:['a']}])assert.throws(()=>decodeFileResource({contents:[{...base,_meta:meta}]},uri),e=>e.status===502);
- assert.throws(()=>decodeFileResource({contents:[{...base,_meta:{size:17*1024*1024}}]},uri),e=>e.status===413);
+ assert.throws(()=>decodeFileResource({contents:[{...base,_meta:{size:33*1024*1024}}]},uri),e=>e.status===413);
  assert.throws(()=>decodeFileResource({contents:[{...base,text:'also text'}]},uri),e=>e.status===415);
  let uploads=0;const fixture=registryFixture();fixture.runner.readResource=async()=>({contents:[{...base,_meta:{sha256:'0'.repeat(64)}}]});const imports=new FileImports({store:{authorize:async()=>{}},connectors:fixture.registry,files:{upload:async()=>{uploads++}}});await assert.rejects(imports.import('caller','spark',{kind:'mcp',connector:'test',uri}),e=>e.status===502);assert.equal(uploads,0);
 });
@@ -107,4 +108,40 @@ test('reimport enriches a legacy attachment without replacing its bytes, identit
  const bytes=Buffer.from('year,value\n2025,12'),input={name:'results.csv',bytes:bytes.toString('base64')},source={kind:'mcp',connector:'test',uri:'docs://a',importedBy:'full',importedAt:'2026-01-01T00:00:00Z'};
  const before=await files.upload('full',artefact.id,input,{source}),resource={filename:'results.csv',size:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex'),checksumVerified:true,source:'drive',documentId:'a',representation:'blob'};
  const after=await files.upload('full',artefact.id,input,{source:{...source,importedBy:'later-caller',resource,mimeType:'text/csv'}});assert.equal(after.id,before.id);assert.equal(after.sha256,before.sha256);assert.equal(after.source.importedBy,'full');assert.equal(after.source.importedAt,source.importedAt);assert.equal(after.source.resource.documentId,'a');assert.equal((await files.list('full',artefact.id)).files.length,1);
+});
+
+test('landing-page discovery returns bounded same-origin file links only and never imports page data',async()=>{
+ const {documentLinks}=await import('../src/server/file-imports.mjs'),url='https://public.test/reports',html=Buffer.from(`<a href="/files/results.xlsx?year=2025&amp;v=2">Download</a><a href='/files/report.pdf#page=4'>PDF</a><a href='https://other.test/secret.csv'>Other</a><a href='javascript:run()'>Bad</a><a data-href='/fake.csv'>Not a link</a><script>const text="<a href='/script.csv'>"</script><!-- <a href='/comment.csv'> -->`);
+ const links=documentLinks(html,url);assert.equal(links.length,2);assert.equal(links[0].url,'https://public.test/files/results.xlsx?year=2025&v=2');assert.equal(links[1].url,'https://public.test/files/report.pdf');
+ let fetches=0,uploads=0;const imports=new FileImports({store:{authorize:async()=>{}},files:{upload:async()=>{uploads++}},webDownload:async(_url,options)=>{fetches++;assert.equal(options.maxBytes,2*1024*1024);return {bytes:html,mimeType:'text/html',url}}});
+ await assert.rejects(imports.discover('user','spark',{url},{allowedWebUrls:new Set()}),error=>error.status===403);assert.equal(fetches,0);
+ const result=await imports.discover('user','spark',{url},{allowedWebUrls:new Set([url])});assert.deepEqual(result.links,links);assert.equal(uploads,0);
+});
+
+test('destination identity stays on the exact host after a redirect',async t=>{
+ const before=process.env.SPARKS_DOWNLOAD_USER_AGENTS;
+ process.env.SPARKS_DOWNLOAD_USER_AGENTS=JSON.stringify({'public.test':'Operator contact@example.test'});
+ t.after(()=>{if(before===undefined)delete process.env.SPARKS_DOWNLOAD_USER_AGENTS;else process.env.SPARKS_DOWNLOAD_USER_AGENTS=before});
+ const seen=[];
+ await downloadWebFile('https://public.test/data',{resolver:async()=>[{address:'8.8.8.8',family:4}],request:responseRequest([{statusCode:302,headers:{location:'https://other.test/data'}},{statusCode:200,headers:{}}],seen)});
+ assert.equal(seen[0].options.headers['User-Agent'],'Operator contact@example.test');
+ assert.match(seen[1].options.headers['User-Agent'],/^Sparks\//);
+});
+test('filing hints identify both issuer and accession and only match EDGAR filing URLs',()=>{
+ const path='/Archives/edgar/data/835403/000162828026057529/deo.htm';
+ const hint=filingAlternative('https://www.sec.gov'+path);
+ assert.equal(hint.url,'https://data.sec.gov/api/xbrl/companyfacts/CIK0000835403.json');
+ assert.equal(hint.filingAccession,'0001628280-26-057529');
+ assert.equal(filingAlternative('https://www.sec.gov.example.com'+path),null);
+});
+
+test('a filing result offers an authorised optional URL without fetching or replacing the original',()=>{
+ const original='https://www.sec.gov/Archives/edgar/data/57/000000005726000007/report.htm';
+ const rows=[{url:original},{url:'https://example.com/report',text:'Download https://other.example/report'}];
+ const allowed=new Set();addSearchFileChoices(rows,allowed);
+ assert.equal(rows[0].url,original);
+ assert.ok(allowed.has(rows[0].structuredAlternative.url));
+ assert.ok(allowed.has(original));
+ assert.equal(rows[1].structuredAlternative,undefined);
+ assert.equal(allowed.has('https://other.example/report'),false);
 });

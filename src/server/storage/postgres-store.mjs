@@ -8,7 +8,7 @@ import {readFile} from 'node:fs/promises';
 import {randomUUID,createHash} from 'node:crypto';
 import {validateDefinitions,checkCompatibility,schemaHash} from '../../worker/record-schemas.mjs';
 import {defaultCollaboration,readManagedRecord,saveManagedRecord} from '../collaboration.mjs';
-import {creationInput,selectedExperiment} from '../experiments.mjs';
+import {creationInput,selectedExperiment,MAX_SPARKS_PER_OWNER} from '../experiments.mjs';
 import {Fault,users,artefacts} from '../data.mjs';
 const hash=value=>createHash('sha256').update(value).digest('hex');
 const canonical=value=>JSON.stringify(value,(_key,item)=>item&&typeof item==='object'&&!Array.isArray(item)?Object.fromEntries(Object.entries(item).sort(([a],[b])=>a.localeCompare(b))):item);
@@ -40,7 +40,7 @@ export class PostgresStore{
  async createExperiment(user,input){const value=creationInput(input);return this.transaction(async c=>{
   await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',[this.schema+':user:'+user]);const p=await this.principal(user,c);if(!p.editor)throw new Fault(403,'Spark creation permission required');await this.authorize(user,value.sourceArtefact,'view',c);
   const key='experiment:'+value.requestId,old=await this.read('operation',user,key,c);if(old){if((old.kind??'web')!==(value.kind??'web')||old.title!==value.title||old.sourceArtefact!==value.sourceArtefact||JSON.stringify(old.documents)!==JSON.stringify(value.documents)||JSON.stringify(old.exa)!==JSON.stringify(value.exa)||JSON.stringify(old.mcpSources??[])!==JSON.stringify(value.mcpSources??[])||JSON.stringify(old.mcpTenants??{})!==JSON.stringify(value.mcpTenants??{}))throw new Fault(409,'Request identity already used');return this.artefact(old.id,c)}
-  if((await c.query("SELECT count(*)::int n FROM documents WHERE kind='artefact' AND data->>'owner'=$1",[user])).rows[0].n>=100)throw new Fault(429,'Spark limit reached');
+  if((await c.query("SELECT count(*)::int n FROM documents WHERE kind='artefact' AND data->>'owner'=$1",[user])).rows[0].n>=MAX_SPARKS_PER_OWNER)throw new Fault(429,'Spark limit reached ('+MAX_SPARKS_PER_OWNER+' per owner, including Trash)');
   const a={id:'exp-'+randomUUID(),title:value.title,sourceArtefact:value.sourceArtefact,owner:user,...(value.kind?{kind:value.kind}:{}),...(value.documents?{documents:value.documents}:{}),...(value.exa?{exa:value.exa}:{}),...(value.mcpSources?{mcpSources:value.mcpSources,mcpTenants:value.mcpTenants??{}}:{}),created:new Date().toISOString()};
   await this.write('artefact','',a.id,a,c);await this.write('head','',a.id,null,c);await this.write('operation',user,key,a,c);return a;
  })}
@@ -137,7 +137,7 @@ export class PostgresStore{
  async message(user,artefact,value,c=this.pool){const msg={id:value.id??randomUUID(),artefact,...value};await c.query("INSERT INTO documents(kind,owner,key,data) VALUES('message',$1,$2,$3) ON CONFLICT DO NOTHING",[user,msg.id,JSON.stringify(msg)]);return msg}
  async turns(user,artefact){return (await this.pool.query("SELECT data FROM (SELECT data,sequence FROM documents WHERE kind='turn' AND owner=$1 AND data->>'artefact'=$2 ORDER BY sequence DESC LIMIT 10) t ORDER BY sequence",[user,artefact])).rows.map(r=>r.data)}
  async getTurn(id){return (await this.pool.query("SELECT data FROM documents WHERE kind='turn' AND key=$1",[id])).rows[0]?.data??null}
- async turn(user,artefact,prompt,requestId,{expectedBase,kind='authoring',modelSelection,resumeOf,inputHash}={}){
+ async turn(user,artefact,prompt,requestId,{expectedBase,kind='authoring',modelSelection,resumeOf,inputHash,automaticContinuation=false}={}){
   if(typeof requestId!=='string'||requestId.length<8||requestId.length>100)throw new Fault(400,'Request identity required');
   return this.transaction(async c=>{
    await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',[this.schema+':user:'+user]);await this.authorize(user,artefact,'edit',c);
@@ -151,8 +151,8 @@ export class PostgresStore{
    const activeTurns=(await c.query("SELECT data FROM documents WHERE kind='turn' AND owner=$1 AND data->>'status' IN ('running','queued')",[user])).rows.map(r=>r.data);
    if(activeTurns.length>=2||activeTurns.some(t=>t.artefact===artefact))throw new Fault(429,'An agent turn is already active for this Spark or your turn limit is reached');
    const parent=resumeOf?await this.read('turn',user,resumeOf,c):null,checkpoint=resumeOf?resumeCheckpoint(parent,{user,artefact,base,dataVersion:(await this.artefact(artefact,c))?.dataVersion??0}):null;
-   const turn={...(checkpoint?{checkpoint,resumeOf}:{}),id:randomUUID(),user,artefact,prompt,requestId,kind,...(inputHash?{inputHash}:{}),...(modelSelection?{model:modelSelection.model,modelPreferenceVersion:modelSelection.version}:{}),base,worker:this.worker,status:'running',events:[],started:Date.now()};
-   if(parent){parent.resumedBy=turn.id;await this.write('turn',user,parent.id,parent,c)}await this.write('turn',user,turn.id,turn,c);kind!=='manual'&&await this.message(user,artefact,{role:'user',text:prompt,turnId:turn.id,revision:turn.base},c);return {turn,duplicate:false};
+   const turn={...(checkpoint?{checkpoint,resumeOf}:{}),...(automaticContinuation?{automaticContinuation:true,activityStarted:parent?.activityStarted??parent?.started}:{}),id:randomUUID(),user,artefact,prompt,requestId,kind,...(inputHash?{inputHash}:{}),...(modelSelection?{model:modelSelection.model,modelPreferenceVersion:modelSelection.version}:{}),base,worker:this.worker,status:'running',events:[],started:Date.now()};
+   if(parent){parent.resumedBy=turn.id;await this.write('turn',user,parent.id,parent,c)}await this.write('turn',user,turn.id,turn,c);kind!=='manual'&&!automaticContinuation&&await this.message(user,artefact,{role:'user',text:prompt,turnId:turn.id,revision:turn.base},c);return {turn,duplicate:false};
   });
  }
  async updateProgress(turn,progress){await this.pool.query("UPDATE documents SET data=jsonb_set(data,'{progress}',$1::jsonb) WHERE kind='turn' AND owner=$2 AND key=$3",[JSON.stringify(progress),turn.user,turn.id])}

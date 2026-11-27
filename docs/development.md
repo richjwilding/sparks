@@ -6,6 +6,8 @@ This repository is the primary Sparks core checkout. Optional connector and orga
 
 Run `npm ci`, `npm run build`, `npm run typecheck` and `npm test`. Set `SPARKS_EXTENSIONS_CONFIG=none` for explicit core-only startup. No optional package is required for Freeform or generic OIDC. A local model configuration is needed only for actual authoring calls.
 
+Native file-backed development retains its connector encryption key in owner-only `STATE_DIR/connector-vault.key`. Preserve and protect that file with state backups; do not commit it. Explicit operator vault keys take precedence. Older sessions that saved credentials under a temporary process key require administrator re-entry after restart; unreadable credentials block that connector and appear as a configuration error without preventing workspace access. An administrator can replace the unreadable service key. Deployed/durable credential configuration still requires an operator-managed vault key.
+
 ## External packages
 
 Keep an optional package in a sibling checkout, for example `../my-sparks-extensions`. Create an ignored owner-only `.local/extensions.json` in core:
@@ -40,7 +42,7 @@ An agent may need the companion checkout included as an additional workspace fol
 
 Tabular extraction preserves up to 256 columns per CSV/XLS/XLSX worksheet. Suggestions cover the full worksheet width rather than silently selecting the first fields. Raw text previews remain bounded to 30 cells per row and report `columnCount` and `cellsTruncated`; use the suggested recipe to inspect the complete schema. Saved queries remain paged at up to 100 rows. Managed Python receives fully paged input within its separate row and byte budgets; its 30-column output limit is unchanged.
 
-The chat composer accepts PDF, Markdown, CSV, XLS, XLSX, PowerPoint and Word files up to 16 MiB each. The durable configuration uses the Spark object store for originals, extracted content and snapshots. The disposable file backend keeps those objects in its local state directory.
+The chat composer accepts HTML, JSON, PDF, Markdown, CSV, XLS, XLSX, PowerPoint and Word files up to 32 MiB each. The durable configuration uses the Spark object store for originals, extracted content and snapshots. The disposable file backend keeps those objects in its local state directory.
 
 The durable service uses Python 3, Poppler, xlrd and openpyxl inside the isolated native worker. In Text table mode, drag a rectangle around complete PDF table rows to preview the selected text and find a matching header. When the rectangle settles, Sparks reads the selected cells into an editable table and batches series-name suggestions with Jev. Saved rows keep the original headings and labels. Explicit currency and thousand/million/billion suffixes are stored as measurement metadata. The reviewer shows the reported amounts and lets you change the unit and scale by series. The Spark query returns the scaled amount and retains the original reporting measurement and value. Include footnote definitions in the rectangle to keep associated markers and note text as snapshot provenance. Adjust the selection box when the table is incomplete. Use Split dataset to move rows into separately named snapshots with shared period headers and relevant footnotes. Rebuild and pin the updated native worker before enabling uploads on a durable service. For the disposable file backend, configure `DOCUMENT_WORKER_IMAGE` to use the same isolated reader. If no worker image is configured, install those readers locally and set `UPLOAD_PYTHON` to the absolute path of a Python interpreter that can import xlrd and openpyxl. Poppler's `pdftotext` is required for PDFs. Scanned PDFs need a text layer, and workbooks use stored cell values without executing formulas or macros.
 
@@ -71,3 +73,13 @@ PI can also attach supported files from approved MCP resources or public HTTPS d
 Optional standalone malware scanning, including installation, signature freshness, engine updates and failure handling, is documented in [file scanning](file-scanner.md). Scanner configuration is loaded by the trusted app and covers manual uploads, downloads and retained source reads.
 
 For local fixture-only administration, an operator can explicitly bootstrap `full` with `DEVELOPMENT_ADMIN_USER=full` on first startup. This requires file storage, no connected identity and a loopback bind; it is not a production admin shortcut. Existing role policy is preserved. See [file scanning](file-scanner.md) for Files badges and Admin → File security policy controls.
+
+Before PI authoring, the coordinator checks that the worker image contains the same tool extension as the app. Stale images fail with an explicit rebuild/pin error rather than silently omitting capabilities. Immutable image IDs are cached; mutable tags are rechecked. Rebuild the PI/compiler worker after changing its tool extension, in addition to updating the app.
+
+The default PI model is OpenRouter’s `anthropic/claude-haiku-5.5`. Set `PI_MODEL` to override the host default. Explicit per-Spark build model choices take precedence.
+
+## Build timeouts
+
+The chat activity disclosure shows the latest update. Earlier updates stay in chronological order and can be browsed five at a time. Each expandable entry contains up to eight recorded steps.
+
+A Pi authoring request that times out after saving verified data, binding coverage, or passing a build check can resume automatically once from its checkpoint. Each attempt keeps its normal time and model-request limits. Chat shows “Continuing from saved work”. A repeated failed edit check during that continuation pauses for review. User decisions, cancellations and timeouts without progress remain manual.

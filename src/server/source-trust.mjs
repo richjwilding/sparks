@@ -1,6 +1,6 @@
 // Descriptive provenance, not a permission grant or injection classifier.
-const evidenceOperations=new Set(['import-artefact-file','read-artefact-files','collect-pdf-fields','find-pdf-candidates',
- 'select-pdf-table','read-pdf-chart-table','suggest-file-dataset','configure-file-dataset','compose-uploaded-dataset',
+const evidenceOperations=new Set(['import-artefact-file','discover-file-downloads','read-artefact-files','collect-pdf-fields','find-pdf-candidates',
+ 'data-acquisition','select-pdf-table','read-pdf-chart-table','suggest-file-dataset','configure-file-dataset','compose-uploaded-dataset',
  'extend-uploaded-dataset','prepare-report-comparison','query','search','datasets','schema','presentation-research',
  'presentation-inspect','workbook-inspect','analytics','python-analysis']);
 export function sourceTrustResult(operation,result){

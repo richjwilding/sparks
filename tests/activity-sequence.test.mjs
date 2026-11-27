@@ -32,3 +32,12 @@ test('chat anchors legacy paused attempts to their prompts and keeps live activi
  assert.deepEqual(ids(chatTimeline([...messages,completed],turns)),['request','first','resume1','second','resume2','third:assistant']);
  assert.deepEqual(ids(chatTimeline(messages,[turns[1]])),['request','resume1','second','resume2']);
 });
+
+test('long activity retains every step in order with notes following their final batch',async()=>{
+ const {activityBatches}=await import('../src/client/activity-sequence.mjs');
+ const steps=Array.from({length:19},(_,i)=>({id:'s'+i,order:i+2}));
+ const notes=[{id:'before',order:1},{id:'after',order:21}];
+ const batches=activityBatches(notes,steps);
+ assert.deepEqual(batches.map(group=>[group.steps.length,group.note?.id]),[[0,'before'],[8,undefined],[8,undefined],[3,'after']]);
+ assert.deepEqual(batches.flatMap(group=>group.steps),steps);
+});

@@ -1,4 +1,8 @@
-import {FileImports,userFileUrls,webFileUrl} from './file-imports.mjs';
+import {gatheringOperation} from '../worker/acquisition-tools.mjs';
+import {comparisonIntent,sourceChoice,passageAction,coverageStatus,requestsStructuredOutput,decisionGuidance,coveredInputs,coverageBindingDiagnostics,requiresBuiltView,requestsProvisionalReview,startsFileCoverage,downloadRestriction,incompleteAcquisition} from './acquisition-workflow.mjs';
+import {DataAcquisition} from './data-acquisition.mjs';
+import {SourceDataReview} from './source-data-review.mjs';
+import {FileImports,addSearchFileChoices,userFileUrls,webFileUrl} from './file-imports.mjs';
 import {decideChartLabels} from './decisions.mjs';
 import {ArtefactFiles,localFileObjects,UPLOAD_MAX,chartRows,pdfTableContext,preferredPdfTableRegion} from './artefact-files.mjs';
 import {configuredFileScanner} from './file-scanner.mjs';
@@ -10,7 +14,9 @@ import {loadExtensions} from './extensions.mjs';
 import {DocumentCoherence} from './document-coherence.mjs';
 import {DocumentPlans,listBlueprints,fingerprint as planFingerprint} from './document-plans.mjs';
 import {readBlueprint,BlueprintUse} from './content-blueprints.mjs';
-import {chartRuntime} from './chart-runtime.mjs';
+import {preparationLabels} from './preparation-labels.mjs';
+import {preparationDefinitions} from '../worker/preparation-contract.mjs';
+import {reviewControlCss,chartRuntime,installCalculationLinks,installChartSourceLinks} from './chart-runtime.mjs';
 import {Workbooks} from './workbooks.mjs';
 import {workbookGuidance} from './workbook-guidance.mjs';
 import {STARTERS} from '../workbooks/recipes.mjs';
@@ -28,8 +34,8 @@ import {McpRunner} from './connectors/mcp-runner.mjs';
 import {OAuthBroker} from './connectors/oauth-broker.mjs';
 import {ConnectorRegistry} from './connectors/registry.mjs';
 import {xeroProvider,connectorCatalog} from './connectors/providers/xero.mjs';
-import {PlatformAdmin,adminConfiguration} from './platform-admin.mjs';
-import {publicTurn,sourceBuildBudget} from './build-checkpoint.mjs';
+import {PlatformAdmin,adminConfiguration,connectorVaultKey} from './platform-admin.mjs';
+import {publicTurn,sourceBuildBudget,canAutoContinue} from './build-checkpoint.mjs';
 import {terminalToolGuard,terminalFailureMessage,toolErrorPayload} from './terminal-tools.mjs';
 import {ServiceKeyProfile} from './connectors/service-key.mjs';
 import {exaCatalog,migrateExaPolicy,validateExaSelection} from './connectors/providers/exa.mjs';
@@ -53,6 +59,7 @@ import {Publications} from './publications.mjs';
 import {PublishedChat} from './published-chat.mjs';
 import {FrameAssociations} from './frame-associations.mjs';
 import {authoringPage} from './authoring-page.mjs';
+import {ReviewTracker} from './review-tracker.mjs';
 import {PreparationReview} from './preparation-review.mjs';
 import {updateWebProject,webModules,projectSource} from './web-project.mjs';
 import {manageExperiment} from './experiment-management.mjs';
@@ -85,8 +92,8 @@ import {readScenarios} from './scenarios.mjs';
 import {sourceHistory,historicalSource,sourceExport,renameHistoricalRevision,prepareActivation,activateHistoricalRevision} from './history.mjs';
 import {openStorage} from './storage/open.mjs';
 import {seeds,EMPTY_SOURCE} from './seeds.mjs';
-import {compileCandidate,embeddedUploadedObservations,literalUploadedDatasetNames,uploadedDatasetDiagnostics,comparisonSourceStrings,hasStaticComparisonFigures,literalUploadedQueries} from './compiler.mjs';
-import {isPdfComparison,reportComparison,comparisonBindings} from './report-comparison.mjs';
+import {compileCandidate,embeddedUploadedObservations,sourceObservationDiagnostics,inspectUploadedReads,literalUploadedDatasetNames,uploadedDatasetDiagnostics,comparisonSourceStrings,hasStaticComparisonFigures,literalUploadedQueries} from './compiler.mjs';
+import {isPdfComparison,reportComparison,comparisonBindings,reviewablePdfTable} from './report-comparison.mjs';
 import {PiPool} from './pi.mjs';
 import {AGENT_GUIDANCE_VERSION,PI_SYSTEM_PROMPT} from './agent-guidance.mjs';
 import {Analytics} from './analytics.mjs';
@@ -105,7 +112,7 @@ for(const definition of extensions.connectors){const provider=await definition.c
 const sourceBrain=installedProviders.find(p=>p.id===knowledgeExtension?.connectorId),xeroCatalog=await connectorCatalog(mcpRunner,connectorRuntime.provider);
 const installedCatalogs=await Promise.all(installedProviders.map(async p=>remoteCatalog(p,(await store.recordRead('operation','',inventoryKey(p.id)))?.tools??[])));
 adminConfig.connectors=[...(adminConfig.connectors??[]).filter(d=>!['exa','xero',...installedProviders.map(p=>p.id)].includes(d.id)),xeroCatalog,exaCatalog,...installedCatalogs];const administration=new PlatformAdmin(store,adminConfig,p=>workspaceMember(identityConfig,p));await assertOidcActivation(store,identityConfig,adminConfig);await administration.bootstrap();
-const connectorProviders=new Map([['xero',connectorRuntime.provider],...installedProviders.map(p=>[p.id,p])]),vaultKey=adminConfig.vaultKey??(identityConfig?createHash('sha256').update('sparks-connector-vault-v1:'+identityConfig.encryptionKey).digest('hex'):randomBytes(32).toString('hex'));
+const connectorProviders=new Map([['xero',connectorRuntime.provider],...installedProviders.map(p=>[p.id,p])]),vaultKey=await connectorVaultKey(adminConfig,identityConfig,{kind:store.kind});
 let connectorRegistry;const oauthBroker=new OAuthBroker({store,key:vaultKey,origin,providers:connectorProviders,...(connectorRuntime.fetcher?{fetcher:(input,options)=>installedProviders.some(p=>new URL(input).origin===new URL(p.endpoint).origin)?fetch(input,options):connectorRuntime.fetcher(input,options)}:{}),access:(u,id)=>connectorRegistry.access(u,id)});const exaService=new ServiceKeyProfile({id:'exa',vault:oauthBroker,store,fallbackKeyProvider:exa.keyProvider});connectorRegistry=new ConnectorRegistry({admin:administration,broker:oauthBroker,runner:mcpRunner,providers:connectorProviders,store,services:new Map([['exa',exaService]])});administration.connections={status:(user,id)=>id==='exa'?exaService.status():oauthBroker.status(user,id),application:id=>id==='exa'?exaService.application():oauthBroker.application(id),ready:async id=>id==='exa'||(await oauthBroker.application(id)).configured};await migrateExaPolicy(administration);exa.keyProvider=()=>exaService.key();exa.authorizer=async(user,type)=>{await connectorRegistry.access(user,'exa',type);return key=>exaService.authorize(connectorRegistry,user,type,key)};exa.policyStatus=async user=>{try{const grant=await connectorRegistry.access(user,'exa'),state=await administration.state(),allowedTypes=state.version===grant.version?EXA_SEARCH_TYPES.filter(t=>state.connectors.exa.tools.includes(t.id)).map(t=>t.id):[];return{available:allowedTypes.length>0,allowedTypes}}catch(e){if(e.status!==403)throw e;return{available:false,allowedTypes:[]}}};gateway.connectors=connectorRegistry;publications.connectorQueries=(a,c)=>connectorRegistry.data.plans(a,c);const retainedData=new RetainedDataService({store,gateway,connectors:connectorRegistry});const registeredBrain=sourceBrain?new BrainCapabilityBinding(connectorRegistry,knowledgeExtension.bindingConfiguration({operatorIdentityConfig,settings:adminConfig.connectorExtensions?.[sourceBrain.id]??adminConfig.ccBrain})):null;let brainRegistryManaged=!!registeredBrain&&!!(await administration.state()).connectors['cc-brain'];if(registeredBrain&&(identityConfig?.adapter==='oidc'||brainRegistryManaged))gateway.base=new ConnectedGateway(randomBytes(32),registeredBrain,store,{client:registeredBrain.client});
 
 const analytics=await new Analytics({store,gateway,...(process.env.FAST_RELEVANCE_FIXTURE==='1'?{decision:await (async()=>{if(!/^\.phase0\/browser-test-/.test(process.env.STATE_DIR??'')||process.env.ANALYTICS_FIXTURE!=='1')throw Error('Decision double requires disposable analytics-test state');return (await import('../../tests/fixtures/relevance-model.mjs')).relevanceDecision})()}:{}),model:process.env.ANALYTICS_FIXTURE==='1'?await (async()=>{if(!/^\.phase0\/browser-test-/.test(process.env.STATE_DIR??''))throw Error('Analytics double requires disposable test state');return (await import('../../tests/fixtures/analytics-model.mjs')).analyticsModel})():analyseWithModel,cache:storage.cache}).init();
@@ -120,10 +127,12 @@ const fileSecurity=await new FileSecurity({store,admin:administration,scanner:fi
 const artefactFiles=new ArtefactFiles(store,storage.objects??localFileObjects((process.env.STATE_DIR??'.phase0')+'/uploaded-objects'),
  {isolated:!!storage.objects||!!process.env.DOCUMENT_WORKER_IMAGE,scanner:fileScanner});
 const fileImports=new FileImports({store,files:artefactFiles,connectors:connectorRegistry});
+const dataAcquisition=new DataAcquisition({store,files:artefactFiles}),sourceDataReview=new SourceDataReview();
 artefactFiles.sourceAccess=(user,id,source)=>fileImports.verify(user,id,source);
 gateway.files=artefactFiles;
 retainedData.uploads=new UploadedData(artefactFiles);
 const pythonAnalysis=new PythonAnalysis({store,files:artefactFiles,gateway,analytics,explainer:analytics.model,checkModel:process.env.ANALYTICS_FIXTURE==='1'?undefined:async(user,id,pinned)=>{const preference=pinned?{modelId:pinned.id,settings:pinned.settings}:await store.recordRead('authoring-model',user,id)??{modelId:null};return authoringModels.configured(preference.modelId,preference.settings)}});
+const reviewTracker=new ReviewTracker(store,artefactFiles,pythonAnalysis);
 const preparationReview=new PreparationReview({store,model:analytics.model,analyses:pythonAnalysis,resolveModel:(user,id)=>pythonAnalysis.checkModel?.(user,id)});
 artefactFiles.analyses=pythonAnalysis;
 const chartReaders=new Set();
@@ -159,67 +168,262 @@ async function editor(s){if(!(await store.principal(s.user)).editor)throw new Fa
 const runtimeCall=runtimeBroker({frames,publications,scopeForCheck,store,gateway,analytics});
 async function asset(res,path,type,extra={}){const data=await readFile(path);res.writeHead(200,{'Content-Type':type,'X-Content-Type-Options':'nosniff',...extra});res.end(data);}
 function event(turn,value){const entry={...value,at:Date.now()};turn.events.push(entry);if(turn.events.length>200)turn.events.shift();const pending=(eventQueues.get(turn.id)??Promise.resolve()).then(()=>store.appendEvent(turn,entry)).then(()=>turnBus.emit(turn.id));pending.catch(()=>{});eventQueues.set(turn.id,pending);return pending;}
-async function processTurn(turn,mode){
+async function processTurn(turn,mode,dataDecision){
+ let buildModel=turn.model,continuation=null;
+ let madeProgress=false;
+ const blockers=new Set();
+ function advanced(){madeProgress=true;blockers.clear()}
+
  const controller=new AbortController(),blueprintUse=new BlueprintUse();controllers.set(turn.id,controller);
  let initialDataVersion=turn.checkpoint?.dataVersion??0;
  if(turn.checkpoint?.dataSelection)turn.dataSelection=structuredClone(turn.checkpoint.dataSelection);
  const sparkKind=(await store.artefact(turn.artefact))?.kind??'web';
  const webImportUrls=new Set([...(turn.checkpoint?.webImportUrls??[]),...userFileUrls(turn.checkpoint?.originalPrompt??turn.prompt),...(await store.messages(turn.user,turn.artefact)).filter(message=>message.role==='user').flatMap(message=>userFileUrls(message.text))].slice(0,100));
+ const failedWebDownloads=new Map();
  const uploadedSourceFiles=new Set(turn.checkpoint?.uploadedSourceFiles??[]);
+ let sourceEvidenceSeen=!!turn.checkpoint?.sourceEvidenceSeen,hasAttachedFiles=false,acquisitionActive=!!turn.checkpoint?.acquisitionActive;
  const pdfReviewFiles=new Set(turn.checkpoint?.pdfReviewFiles??[]);
+ const saveEvidenceCheckpoint=async()=>{
+  turn.checkpoint.acquisitionActive=acquisitionActive;turn.checkpoint.coveragePlanId=coveragePlanId;turn.checkpoint.originalsOnly=originalsOnly;turn.checkpoint.needsCoveragePlan=needsCoveragePlan;turn.checkpoint.unplannedSave=unplannedSave;
+  if(sourceEvidenceSeen)turn.checkpoint.sourceEvidenceSeen=true;
+  if(uploadedSourceFiles.size)turn.checkpoint.uploadedSourceFiles=[...uploadedSourceFiles];
+  if(pdfReviewFiles.size)turn.checkpoint.pdfReviewFiles=[...pdfReviewFiles];
+  await store.saveBuildCheckpoint(turn,turn.checkpoint);
+ };
  let pdfFiles=[],comparisonRequired=false;
  let comparisonPlan=turn.checkpoint?.comparisonPlan??null;
- const pdfCandidates=new Map();
+ const requestIntent=turn.checkpoint?.originalPrompt??turn.prompt;
+ const requestedView=sparkKind==='web'&&requiresBuiltView(requestIntent);
+ const originalsOnly=!!turn.checkpoint?.originalsOnly||dataDecision?.status==='declined';
+ const explicitReview=sparkKind==='web'&&requestsProvisionalReview(requestIntent);
+ if(explicitReview)acquisitionActive=true;
+ let unplannedSave=!!turn.checkpoint?.unplannedSave;
+ let needsCoveragePlan=!!turn.checkpoint?.needsCoveragePlan||explicitReview;
+ let coveragePlanId=turn.checkpoint?.coveragePlanId??dataDecision?.planId;
+ const inspectedOriginals=new Set();
+ const inspectedSourceContent=new Set();
+ let inspectedCapture;
+ const acquisitionWorkflow=()=>dataAcquisition.workflow(turn.user,turn.artefact,{intent:requestIntent});
+ const pendingSourceAssessment=async fileId=>{
+  if(!coveragePlanId)return null;
+  const state=await dataAcquisition.state(turn.user,turn.artefact);
+  const original=state.originals?.findLast(item=>item.fileId===fileId&&item.status==='attached');
+  if(!original)return null;
+  for(const item of state.plan?.requirements??[]){
+   const candidate=item.shortlist?.find(c=>c.url===original.url);
+   if(!candidate)continue;
+   if(candidate.assessment?.fit==='unsuitable')return {ok:false,guidance:'This original was marked unsuitable. Choose another original.',nextAction:sourceChoice(item,state.originals)};
+   const nextAction=sourceChoice(item,state.originals);
+   if(nextAction)return {ok:false,blockedBy:'source-assessment',nextAction};
+  }
+  return null;
+ };
+ const refreshCoverage=async()=>{
+  if(!coveragePlanId)return;
+  const workflow=await acquisitionWorkflow();
+  acquisitionActive=(!comparisonPlan&&workflow.needsAssembledComparison)||workflow.planId!==coveragePlanId||!workflow.coverage.length||workflow.coverage.some(item=>item.status!=='covered');
+ };
+ // Bounded inspection for web originals PI acquired for this plan. User drops stay passive.
+ const inspectPlannedOriginal=async()=>{
+  const state=await dataAcquisition.state(turn.user,turn.artefact);
+  const query=state.plan?.fields.find(field=>field.type==='number')?.title;
+  if(!coveragePlanId||state.plan?.id!==coveragePlanId||!query||inspectedOriginals.size>=2)return;
+  const {files}=await artefactFiles.list(turn.user,turn.artefact);
+  const file=files.find(f=>f.format==='pdf'&&!inspectedOriginals.has(f.id)&&state.plan.requirements?.some(r=>
+   r.fileIds?.includes(f.id)||state.originals?.some(o=>o.fileId===f.id&&r.urls.includes(o.url))));
+  if(!file)return;
+  inspectedOriginals.add(file.id);
+  const result=await artefactFiles.findPdfCandidates(turn.user,turn.artefact,{fileId:file.id,query:query.slice(0,160),limit:3},{assess:true});
+  const candidates=await dataAcquisition.registerCandidates(turn.user,turn.artefact,file.id,result.candidates);
+  if(candidates.length)inspectedSourceContent.add(file.id);
+  return {fileId:file.id,query,candidates:candidates.map(({page,candidateId,assessment,labels})=>({page,candidateId,assessment,labels:labels?.slice(0,10)}))};
+ };
+ const inspectAfterSave=async()=>{
+  try{return await inspectPlannedOriginal()}catch(error){
+   // Candidate inspection cannot undo an already completed attachment or plan save.
+   return {unavailable:true,reason:error.message};
+  }
+ };
+ const scopedInputs=async()=>{
+  const workflow=await acquisitionWorkflow(),state=await artefactFiles.state(turn.user,turn.artefact);
+  return {verified:new Set(workflow.coverage.filter(r=>r.status==='covered').map(r=>r.binding.dataset)),
+   definitions:state.dataPolicy?.mode==='snapshot'?state.dataPolicy.datasets:state.datasets};
+ };
+ const extendFileBudget=()=>{context.modelRequestLimit=48;if(buildModel&&!buildModel.authoringSettings?.timeoutSeconds&&authoringTurnBudget(buildModel)<420000)buildModel={...buildModel,authoringSettings:{...buildModel.authoringSettings,timeoutSeconds:420}}};
+ const verifySaved=async result=>{
+  const names=result.datasets?.map(dataset=>dataset.name)??(result.name?[result.name]:[]);
+  const verified=[];
+  for(const name of names)verified.push(await dataAcquisition.verifyDataset(turn.user,turn.artefact,name));
+  if(verified.length){
+   advanced();
+   if(needsCoveragePlan&&!coveragePlanId)unplannedSave=true;
+   if(coveragePlanId)await refreshCoverage();else if(!needsCoveragePlan)acquisitionActive=false;
+  }
+  const workflow=acquisitionActive?await acquisitionWorkflow():null;
+  const nextActions=workflow?.nextActions??verified.map(dataset=>({tool:'query_data',arguments:{dataset:'uploaded-file',name:dataset.name,limit:5}}));
+  return {...result,verifiedDatasets:verified,...(workflow?{coverage:workflow.coverage}:{}),nextActions};
+ };
  const prepareComparison=async input=>{
   const {files,datasets}=await artefactFiles.list(turn.user,turn.artefact);
   return reportComparison({files:files.filter(file=>file.format==='pdf'),datasets,
    query:query=>artefactFiles.query(turn.user,turn.artefact,query)},input);
  };
  const checkUploadedSources=async source=>{
-  const names=literalUploadedDatasetNames(source);
-  if(!names.length&&!uploadedSourceFiles.size&&!pdfReviewFiles.size)return [];
+  const names=literalUploadedDatasetNames(source),acquisition=await dataAcquisition.inspect(turn.user,turn.artefact);
+  const researchContext=sourceEvidenceSeen||hasAttachedFiles||acquisition.receipts.length>0||/dataset\s*:\s*['\"]exa/.test(source);
+  const observationDiagnostics=sourceObservationDiagnostics(source,{hasSourceEvidence:researchContext||!!names.length||!!uploadedSourceFiles.size||!!pdfReviewFiles.size});
+  if(!names.length&&!uploadedSourceFiles.size&&!pdfReviewFiles.size&&!observationDiagnostics.length&&!researchContext)return [];
   const priorNames=literalUploadedDatasetNames((await store.revision(turn.base))?.source??'');
   const inventory=await artefactFiles.list(turn.user,turn.artefact);
+  const boundFiles=new Set(inventory.datasets.filter(dataset=>names.includes(dataset.name)).flatMap(dataset=>dataset.fileIds??[dataset.fileId]).filter(Boolean));
   const comparisonFiles=comparisonPlan&&new Set(comparisonPlan.sourceIds);
-  const sourceFiles=comparisonFiles?new Set([...uploadedSourceFiles].filter(id=>!comparisonFiles.has(id)&&!pdfFiles.some(file=>file.id===id))):uploadedSourceFiles;
-  const reviewFiles=comparisonFiles?new Set():pdfReviewFiles;
-  const diagnostics=uploadedDatasetDiagnostics(names,priorNames,sourceFiles,inventory,reviewFiles);
+  const sourceFiles=new Set([...uploadedSourceFiles].filter(id=>boundFiles.has(id)&&(!comparisonFiles||!comparisonFiles.has(id)&&!pdfFiles.some(file=>file.id===id))));
+  const reviewFiles=comparisonFiles?new Set():new Set([...pdfReviewFiles].filter(id=>boundFiles.has(id)));
+  const approvedFallback=inventory.datasets.some(dataset=>names.includes(dataset.name)&&dataset.kind==='provisional'&&dataset.provisional?.approvedBy);
+  const diagnostics=uploadedDatasetDiagnostics(names,priorNames,approvedFallback?new Set():sourceFiles,inventory,approvedFallback?new Set():reviewFiles);
   if(comparisonPlan){
    diagnostics.push(...comparisonBindings(comparisonPlan,inventory.datasets,literalUploadedQueries(source),comparisonSourceStrings(source)));
    if(hasStaticComparisonFigures(source))diagnostics.push('Render currency amounts, percentages and basis-point changes from verified query results instead of static dashboard text.');
   }
-  if(embeddedUploadedObservations(source))diagnostics.push('Embedded observation rows found. Derive displayed metrics from saved dataset query results, including summary cards and fallback states. Keep source values out of App.tsx.');
+  diagnostics.push(...observationDiagnostics);
+  if(!diagnostics.length&&(researchContext||names.length)){
+   diagnostics.push(...await sourceDataReview.check({source,intent:turn.checkpoint?.originalPrompt??turn.prompt,datasets:inventory.datasets,plan:acquisition.plan,verified:acquisition.verifiedDatasets??[],model:turn.model,signal:controller.signal}));
+  }
   return diagnostics;
  };
  let nativeProject=turn.checkpoint?.project??null;
  let candidate=nativeProject?{source:JSON.stringify({format:'spark-native-project-v1',pending:true}),build:{kind:sparkKind,project:nativeProject,code:'',map:'',recordSchemas:{},versions:{office:nativeProject.toolchain}}}:null,editingSource=turn.checkpoint?.source??null,editingModules=turn.checkpoint?.modules??webModules(await store.revision(turn.base)),attempts=0,stagedModules=false,lastRejection=null,documentPlanRejection=null,sourcePause=null,modelPause=null,repairDiagnostics=turn.checkpoint?.repairDiagnostics??[];const sourceBudget=sourceBuildBudget();const progress=new VisibleProgress(async snapshot=>{await store.updateProgress(turn,snapshot);turnBus.emit(turn.id)});
  const research=['presentation','workbook'].includes(sparkKind)?new PresentationResearch(presentationData,turn,{onCapture:async id=>{
-  turn.checkpoint={...(turn.checkpoint??{version:1,originalPrompt:turn.prompt,source:editingSource,modules:editingModules,dataSelection:turn.dataSelection??null,dataVersion:initialDataVersion}),presentationSources:id};await store.saveBuildCheckpoint(turn,turn.checkpoint);
+  turn.checkpoint={...(turn.checkpoint??{version:1,originalPrompt:turn.prompt,source:editingSource,modules:editingModules,dataSelection:turn.dataSelection??null,dataVersion:initialDataVersion}),presentationSources:id};await saveEvidenceCheckpoint();
  }}):null;
  const recovery=sparkKind==='presentation'?new PresentationRecovery(presentations,turn,{lineage:()=>research.lineage(),onCheckpoint:async id=>{
   turn.checkpoint={version:1,webImportUrls:[...webImportUrls],originalPrompt:turn.checkpoint?.originalPrompt??turn.prompt,source:editingSource,modules:editingModules,dataSelection:turn.dataSelection??null,dataVersion:initialDataVersion,presentationDraft:id,...(research?.entries?.length?{presentationSources:research.id}:{}),...(nativeProject?{project:nativeProject}:{}),...(turn.checkpoint?.presentationReply?{presentationReply:turn.checkpoint.presentationReply}:{})};
-  await store.saveBuildCheckpoint(turn,turn.checkpoint);
+  await saveEvidenceCheckpoint();
  }}):null;
- const checkpointNative=async()=>{if(sparkKind!=='presentation')return;turn.checkpoint={...(turn.checkpoint??{}),version:1,originalPrompt:turn.checkpoint?.originalPrompt??turn.prompt,source:candidate?.source,project:nativeProject,dataVersion:initialDataVersion,dataSelection:turn.dataSelection??null,...(research?.entries?.length?{presentationSources:research.id}:{})};await store.saveBuildCheckpoint(turn,turn.checkpoint)};
+ const checkpointNative=async()=>{if(sparkKind!=='presentation')return;turn.checkpoint={...(turn.checkpoint??{}),version:1,originalPrompt:turn.checkpoint?.originalPrompt??turn.prompt,source:candidate?.source,project:nativeProject,dataVersion:initialDataVersion,dataSelection:turn.dataSelection??null,...(research?.entries?.length?{presentationSources:research.id}:{})};await saveEvidenceCheckpoint()};
  const context={turn,controller,model:turn.model,onModelBudget:error=>{modelPause=error},onModelRequest:metadata=>{progress.status('Waiting for the model response');return event(turn,{type:'model-request',...metadata})},invoke:async(operation,payload)=>fileImports.withScope(async()=>{
   if(controller.signal.aborted||(await store.getTurn(turn.id))?.status!=='running')throw new Fault(409,'Turn cancelled');
   await store.authorize(turn.user,turn.artefact,['update','search','select','live-query','data-mode'].includes(operation)?'edit':operation==='source'?'source':'view');
-  if(operation==='import-artefact-file'){const result=await fileImports.import(turn.user,turn.artefact,payload,{signal:controller.signal,allowedWebUrls:webImportUrls});pdfFiles=(await artefactFiles.list(turn.user,turn.artefact)).files.filter(file=>file.format==='pdf');comparisonRequired=isPdfComparison(turn.checkpoint?.originalPrompt??turn.prompt,pdfFiles);event(turn,{type:'activity',text:'Attached file '+result.name});return {...result,fileId:result.id,datasetSaved:false}}
+  if(sparkKind==='web'&&['configure-file-dataset','suggest-file-dataset','collect-pdf-fields','find-pdf-candidates'].includes(operation))extendFileBudget();
+  if(sparkKind==='web'&&!coveragePlanId&&requestsStructuredOutput(requestIntent)&&
+   (['read-artefact-files','import-artefact-file','find-pdf-candidates','suggest-file-dataset'].includes(operation)||operation==='query'&&payload.dataset==='exa')){
+   needsCoveragePlan=true;acquisitionActive=true;
+  }
+  if(sparkKind==='web'&&unplannedSave&&!coveragePlanId&&!['source','data-acquisition'].includes(operation))
+   return {ok:false,blockedBy:'coverage-plan',guidance:'The extraction is saved. Call acquire_data plan. Provide name, intent and requirements [{id,label,fileIds,urls}]. The saved dataset names and file IDs are in read_source.'};
+  if(sparkKind==='web'&&!coveragePlanId&&startsFileCoverage(operation,payload)){
+   acquisitionActive=true;
+   needsCoveragePlan=true;
+  }
+  if(sparkKind==='web'&&coveragePlanId&&!gatheringOperation(operation))await refreshCoverage();
+  if(sparkKind==='web'&&acquisitionActive&&!gatheringOperation(operation))return {ok:false,blockedBy:'acquisition',acquisition:await acquisitionWorkflow(),guidance:'Use the listed extraction tools and acquire_data bind for each required input.'};
+  if(operation==='discover-file-downloads'){
+   const result=await fileImports.discover(turn.user,turn.artefact,payload,{signal:controller.signal,allowedWebUrls:webImportUrls});
+   for(const link of result.links)if(webImportUrls.size<100)webImportUrls.add(link.url);
+   return result;
+  }
+  if(operation==='import-artefact-file'){
+   sourceEvidenceSeen=true;extendFileBudget();let result;
+   const web=payload.kind==='web'&&webImportUrls.has(payload.url);
+   if(web&&sparkKind==='web'&&requestsStructuredOutput(requestIntent)&&!userFileUrls(requestIntent).includes(payload.url)){
+    const state=await dataAcquisition.state(turn.user,turn.artefact);
+    const planned=coveragePlanId&&state.plan?.requirements.some(r=>r.shortlist?.some(c=>c.url===payload.url)||r.recovery?.leads.some(l=>l.url===payload.url));
+    const ranked=state.plan?.requirements.filter(r=>r.shortlist?.some(c=>c.url===payload.url))??[];
+    if(planned&&ranked.length&&!state.originals?.some(o=>o.url===payload.url&&o.status==='attached')&&
+       !ranked.some(r=>sourceChoice(r,state.originals)?.arguments.url===payload.url||r.recovery?.leads?.some(l=>l.url===payload.url))){
+     return {ok:false,blockedBy:'source-order',nextAction:sourceChoice(ranked[0],state.originals),guidance:'Inspect the highest-ranked available original first. Once it is sufficient, extract that source. A partial assessment advances to the next original.'};
+    }
+    if(state.receipts.length&&!planned&&(comparisonIntent(requestIntent)||coveragePlanId&&state.plan?.requirements.length>1))return {ok:false,blockedBy:'shortlist',
+     guidance:'Before downloading a search result for this comparison, rank the observed originals for each subject using acquire_data plan. Supply requirements [{id,label,urls,shortlist:[{url,reason}]}]. List the full originals with the best coverage first. Add a newly discovered URL to that plan or use a targeted recovery lead.'};
+   }
+   const previous=web&&failedWebDownloads.get(payload.url);
+   if(previous&&Date.now()<previous.retryAt)throw new Fault(previous.status,'This URL already failed in this turn. Try another observed original or acquire_data recover for the missing item.');
+   try{result=await fileImports.import(turn.user,turn.artefact,payload,{signal:controller.signal,allowedWebUrls:webImportUrls})}
+   catch(error){
+    if(web){
+     failedWebDownloads.set(payload.url,{status:error.status??502,retryAt:error.status>=500||error.status===429?Date.now()+60000:Infinity});
+     await dataAcquisition.recordOriginal(turn.user,turn.artefact,{url:payload.url,status:'failed',reason:error.message});
+     throw new Fault(error.status??502,error.message+'. Keep verified datasets. Try another observed original, or plan the missing item and use acquire_data recover with requirementId and a targeted query.');
+    }
+    if(payload.kind==='mcp')await dataAcquisition.recordOriginal(turn.user,turn.artefact,{url:payload.uri,status:'failed',reason:error.message});
+    throw error;
+   }
+   await dataAcquisition.recordOriginal(turn.user,turn.artefact,{url:payload.url??payload.uri,fileId:result.id,status:'attached'});
+   if(sparkKind==='web'){uploadedSourceFiles.add(result.id);hasAttachedFiles=true}
+   pdfFiles=(await artefactFiles.list(turn.user,turn.artefact)).files.filter(file=>file.format==='pdf');comparisonRequired=isPdfComparison(requestIntent,pdfFiles);
+   event(turn,{type:'activity',text:'Attached file '+result.name});return {...result,fileId:result.id,datasetSaved:false,candidateInspection:await inspectAfterSave(),acquisition:await acquisitionWorkflow()};
+  }
   if(operation==='read-artefact-files'){
    const result=await artefactFiles.raw(turn.user,turn.artefact,payload);
-   if(sparkKind==='web'&&(result.rows?.length||result.text))uploadedSourceFiles.add(result.file.id);
+   if(result.tableMatches?.length){
+    const {sections,...file}=result.file;
+    result.file={...file,sectionCount:sections.length};
+    result.nextAction={tool:'suggest_file_dataset',arguments:{fileId:file.id,section:result.tableMatches[0].section},guidance:'Inspect the ranked table matches and choose the applicable original table. The preview keeps dated numeric columns.'};
+   }
+   if(sparkKind==='web'&&(result.rows?.length||result.text||result.matches?.length)){uploadedSourceFiles.add(result.file.id);inspectedSourceContent.add(result.file.id)}
+   if(sparkKind==='web'&&acquisitionActive){
+    const action=passageAction(result,(await dataAcquisition.state(turn.user,turn.artefact)).plan?.fields);
+    if(action){inspectedCapture=action;return {...result,nextAction:action};}
+   }
    return research&&result.file&&(result.rows||result.matches||result.text!==undefined)
     ?research.capture({dataset:'uploaded-file',fileId:payload.fileId},{...result,provenance:{file:result.file}}):result;
   }
   if(operation==='collect-pdf-fields'){
    const result=await artefactFiles.collectPdfFields(turn.user,turn.artefact,payload);
+   for(const document of result.documents)document.tables=await dataAcquisition.registerCandidates(turn.user,turn.artefact,document.fileId,document.tables);
    await store.recordTransaction(turn.artefact,turn.user,async c=>{
     await store.recordWrite('operation','','candidate-fields:'+turn.artefact,
      {...result,capturedAt:new Date().toISOString(),brief:turn.prompt},c);
    });
    return result;
   }
-  if(operation==='extraction-plan')return artefactFiles.extractionPlan(turn.user,turn.artefact,payload);
+  if(operation==='data-acquisition'){
+   // Report unusable PDF evidence when binding the input, before PI authors the dashboard.
+   if(payload.action==='bind'&&payload.dataset&&pdfReviewFiles.size&&!comparisonPlan){
+    const inventory=await artefactFiles.list(turn.user,turn.artefact);
+    const dataset=inventory.datasets.find(item=>item.name===payload.dataset);
+    if(dataset&&!(dataset.kind==='provisional'&&dataset.provisional?.approvedBy)){
+     const files=new Set((dataset.fileIds??[dataset.fileId]).filter(id=>pdfReviewFiles.has(id)));
+     const diagnostics=uploadedDatasetDiagnostics([dataset.name],[],new Set(),inventory,files);
+     if(diagnostics.length)return {ok:false,blockedBy:'uploaded-data',diagnostics,acquisition:await acquisitionWorkflow()};
+    }
+   }
+   let result;
+   try{result=await dataAcquisition.invoke(turn.user,turn.artefact,payload,{
+    requestIntent,inspectedSourceContent,allowedUrls:webImportUrls,restricted:downloadRestriction(requestIntent),previousPlanId:coveragePlanId,originalsOnly,
+    budgetExhausted:authoringTurnBudget(buildModel??{})-(Date.now()-turn.started)<15000,
+    search:async terms=>{
+     const q={dataset:'exa',query:terms,limit:4};
+     const page=await gateway.query(turn.user,turn.artefact,q,undefined,undefined,{live:true,signal:controller.signal});
+     const result=await dataAcquisition.capture(turn.user,turn.artefact,q,page);
+     addSearchFileChoices(result.rows??[],webImportUrls);
+     await event(turn,{type:'alternative-search',requirementId:payload.requirementId,query:terms,count:result.rows.length});
+     return result;
+    }
+   })}catch(error){
+    if(!error.recovery)throw error;
+    return {ok:false,guidance:error.message,...error.recovery,acquisition:await acquisitionWorkflow()};
+   }
+   if(sparkKind==='web'&&payload.action==='plan'){
+    coveragePlanId=result.plan.id;
+    acquisitionActive=true;
+    candidate=null;
+   }
+   if(sparkKind==='web'&&payload.action==='bind'){
+    const previouslyGathering=acquisitionActive;
+    coveragePlanId=(await dataAcquisition.state(turn.user,turn.artefact)).plan.id;
+    await refreshCoverage();
+    if(previouslyGathering&&!acquisitionActive)advanced();
+   }
+   if(result.approvalRequired){
+    acquisitionActive=true;candidate=null;lastRejection=null;repairDiagnostics=[];attempts=0;stagedModules=false;
+    editingSource=null;editingModules=webModules(await store.revision(turn.base));
+   }
+   return {...result,...(payload.action==='plan'?{candidateInspection:await inspectAfterSave()}:{}),acquisition:await acquisitionWorkflow()};
+  }
+  if(operation==='extraction-plan'){
+   return await artefactFiles.extractionPlan(turn.user,turn.artefact,payload)??{version:0,fields:[],sources:[],guidance:'No file extraction plan exists. Start it with expectedVersion 0 if a multi-file extraction plan is needed.'};
+  }
   if(operation==='prepare-report-comparison'){
    if(sparkKind!=='web')throw new Fault(400,'This planning tool is for web Sparks');
    const extraction=await artefactFiles.extractionPlan(turn.user,turn.artefact);
@@ -250,30 +454,26 @@ async function processTurn(turn,mode){
   }
   if(operation==='find-pdf-candidates'){
    const result=await artefactFiles.findPdfCandidates(turn.user,turn.artefact,payload,{assess:true});
-   for(const candidate of result.candidates){
-    if(candidate.kind!=='table'||!candidate.captureRegion||pdfCandidates.size>=256)continue;
-    candidate.candidateId='table-'+randomBytes(12).toString('hex');
-    pdfCandidates.set(candidate.candidateId,{fileId:payload.fileId,page:candidate.page,region:candidate.captureRegion,...(payload.fieldId?{fieldId:payload.fieldId}:{})});
-   }
-   await artefactFiles.extractionEvidence(turn.user,turn.artefact,{fieldId:payload.fieldId,fileId:payload.fileId,
+   result.candidates=await dataAcquisition.registerCandidates(turn.user,turn.artefact,payload.fileId,result.candidates);
+   if(result.candidates.length)inspectedSourceContent.add(payload.fileId);
+   const readable=result.candidates.find(candidate=>candidate.assessment?.status==='readable'&&candidate.candidateId);
+   if(readable)inspectedCapture=readable.nextAction;
+   const evidence=await artefactFiles.extractionEvidence(turn.user,turn.artefact,{fieldId:payload.fieldId,fileId:payload.fileId,
     search:{query:payload.query,at:new Date().toISOString(),readable:result.candidates.some(candidate=>candidate.assessment?.status==='readable'),
      candidates:result.candidates.slice(0,12).map(candidate=>({page:candidate.page,candidateId:candidate.candidateId,kind:candidate.kind,region:candidate.captureRegion??candidate.region,assessment:candidate.assessment}))}});
+   if(evidence?.recorded===false)result.fieldGuidance=evidence.guidance;
    return result;
   }
   if(operation==='select-pdf-table'){
+   extendFileBudget();
+   if(payload.save&&!payload.candidateId)throw new Fault(409,'Save using a candidateId returned by find_pdf_candidates, collect_candidate_fields or a successful select_pdf_table preview. Do not guess page/header coordinates.');
    if(payload.candidateId!==undefined){
-    let candidate=pdfCandidates.get(payload.candidateId);
-    if(!candidate){
-     const plan=await artefactFiles.extractionPlan(turn.user,turn.artefact);
-     for(const cell of plan?.coverage??[])for(const search of cell.searches)
-      for(const saved of search.candidates??[])if(saved.candidateId===payload.candidateId)
-       candidate={fileId:cell.fileId,fieldId:cell.fieldId,page:saved.page,region:saved.region};
-    }
-    if(!candidate)throw new Fault(409,'Candidate unavailable in this turn. Search again or use the reported page and captureRegion.');
+    const candidate=await dataAcquisition.resolveCandidate(turn.user,turn.artefact,payload.candidateId);
     if((payload.fileId!==undefined&&payload.fileId!==candidate.fileId)||(payload.page!==undefined&&payload.page!==candidate.page)||
        payload.region!==undefined||payload.headerRow!==undefined)throw new Fault(400,'Use the candidateId by itself as the PDF selection');
     payload={...payload,...candidate};
    }
+   if(payload.save){const pending=await pendingSourceAssessment(payload.fileId);if(pending)return pending}
    if(sparkKind==='web'&&typeof payload.fileId==='string')pdfReviewFiles.add(payload.fileId);
    let result;
    if(payload.save&&payload.region){
@@ -296,16 +496,33 @@ async function processTurn(turn,mode){
     throw error;
    }
    if(sparkKind==='web'&&(payload.region||payload.headerRow!==undefined))uploadedSourceFiles.add(payload.fileId);
-   if(result.datasetSaved)turn.uploadedDataChanged=true;
-   await artefactFiles.extractionEvidence(turn.user,turn.artefact,{fieldId:payload.fieldId,fileId:payload.fileId,
+   if(result.datasetSaved){result=await verifySaved(result);turn.uploadedDataChanged=true}
+   else if(result.assessment?.status==='readable'){
+    const region=result.region??payload.region;
+    const [selection]=await dataAcquisition.registerCandidates(turn.user,turn.artefact,payload.fileId,[{page:payload.page,region,assessment:result.assessment}]);
+    result.candidateId=selection.candidateId;
+    result.nextAction={tool:'select_pdf_table',arguments:{candidateId:selection.candidateId,save:true,datasetName:'<choose_dataset_name>'}};
+   }else if(result.periodHeaderRows?.length){
+    result.periodHeaderRows=await dataAcquisition.registerCandidates(turn.user,turn.artefact,payload.fileId,
+     result.periodHeaderRows.filter(h=>h.region).map(h=>({...h,page:payload.page})));
+    result.guidance='Preview a matching periodHeaderRows candidateId. A readable preview returns the exact save action.';
+   }
+   if(result.assessment?.status==='rejected'){const file=(await artefactFiles.list(turn.user,turn.artefact)).files.find(file=>file.id===payload.fileId);await dataAcquisition.recordOriginal(turn.user,turn.artefact,{url:file?.source?.url,fileId:payload.fileId,status:'capture-rejected',reason:result.assessment.reason,candidateId:payload.candidateId})}
+   const evidence=await artefactFiles.extractionEvidence(turn.user,turn.artefact,{fieldId:payload.fieldId,fileId:payload.fileId,
     capture:{page:payload.page,region:payload.region,readable:result.assessment?.status==='readable',
      saved:!!result.datasetSaved,datasets:result.datasets??[],assessment:result.assessment}});
+   if(evidence?.recorded===false)result.fieldGuidance=evidence.guidance;
    return result;
   }
   if(operation==='read-pdf-chart-table'){
+   extendFileBudget();
+   if(payload.save){const pending=await pendingSourceAssessment(payload.fileId);if(pending)return pending}
    const result=await artefactFiles.stageChart(turn.user,turn.artefact,payload);
    if(sparkKind==='web')uploadedSourceFiles.add(payload.fileId);
-   if(result.datasetSaved)turn.uploadedDataChanged=true;
+   if(result.datasetSaved){
+    turn.uploadedDataChanged=true;
+    return verifySaved(result);
+   }
    return result;
   }
   if(operation==='extend-uploaded-dataset'){
@@ -314,16 +531,48 @@ async function processTurn(turn,mode){
    return result;
   }
   if(operation==='compose-uploaded-dataset'){
+   if(coveragePlanId&&payload.inputs?.some(input=>Object.keys(input.constants??{}).some(k=>!payload.keyFields?.includes(k))))throw new Fault(422,'Constants may identify matching keys. Map observations from saved source columns.');
    const result=await artefactFiles.compose(turn.user,turn.artefact,payload);
-   turn.uploadedDataChanged=true;return result;
+   turn.uploadedDataChanged=true;
+   if(coveragePlanId){
+    const plan=(await dataAcquisition.state(turn.user,turn.artefact)).plan,diagnostics=[];
+    for(const item of plan.requirements){
+     try{
+      const current=await dataAcquisition.state(turn.user,turn.artefact);
+      await dataAcquisition.bind(turn.user,turn.artefact,{dataset:result.name,requirementId:item.id,columns:(plan.fields.length?plan.fields:result.spec.columns.filter(c=>c.type==='number')).map(f=>f.key),expectedVersion:current.version},{allowMissing:true});
+     }catch(error){if(![400,422].includes(error.status))throw error;diagnostics.push({item:item.label,reason:error.message})}
+    }
+    await refreshCoverage();
+    return {...result,diagnostics,acquisition:await acquisitionWorkflow()};
+   }
+   return result;
+  }
+  if(operation==='python-analysis'&&coveragePlanId&&['configure','start'].includes(payload.action)){
+   const {verified,definitions}=await scopedInputs();
+   const inputs=payload.action==='configure'?payload.inputs:(await pythonAnalysis.project(turn.user,turn.artefact)).recipes.find(r=>r.name===payload.name)?.inputs;
+   if(!inputs?.length||inputs.some(i=>i.query?.dataset!=='uploaded-file'||!coveredInputs(i.query.name,verified,definitions)))
+    throw new Fault(409,'Prepare this request using its coverage-bound datasets or analyses derived from them.');
   }
   if(operation==='python-analysis'){const result=await pythonAnalysis.invoke(turn.user,turn.artefact,payload,{intent:turn.checkpoint?.originalPrompt??turn.prompt,waitForRun:true,signal:controllers.get(turn.id)?.signal});if(payload.action==='get'&&result.status==='completed')turn.uploadedDataChanged=true;return result;}
-  if(operation==='suggest-file-dataset')return artefactFiles.suggestDataset(turn.user,turn.artefact,payload);
+  if(operation==='suggest-file-dataset'){const file=(await artefactFiles.list(turn.user,turn.artefact)).files.find(file=>file.id===payload.fileId);if(file?.format==='pdf')return {ok:false,nextAction:{tool:'find_pdf_candidates',arguments:{fileId:file.id,query:'<one requested measure>'}},guidance:'PDFs use the PDF reviewer. Select a returned candidateId and save it; this detector is only for spreadsheets.'};return artefactFiles.suggestDataset(turn.user,turn.artefact,payload)}
   if(operation==='configure-file-dataset'){
-   const result=await artefactFiles.configure(turn.user,turn.artefact,payload);
+   if(!payload.preview){const pending=await pendingSourceAssessment(payload.fileId);if(pending)return pending}
+   if(payload.spec?.columns?.some(column=>column.type==='number')){
+    const {files}=await artefactFiles.state(turn.user,turn.artefact,'view',undefined,{metadataOnly:true});
+    if(files.find(file=>file.id===payload.fileId)?.format==='pdf'){
+     const workflow=await acquisitionWorkflow();
+     return {ok:false,blockedBy:'pdf-reviewer',acquisition:workflow,guidance:'For numeric PDF tables call find_pdf_candidates with this fileId and one requested field, then select_pdf_table with its candidateId. Spreadsheet recipes do not capture PDF table regions.'};
+    }
+   }
+   const plan=coveragePlanId?(await dataAcquisition.state(turn.user,turn.artefact)).plan:null;
+   const planned=plan?.requirements.length>1&&!payload.spec?.columns?.some(c=>['unit','currency'].includes(c.key))?plan.fields:[];
+   const missingUnits=planned.filter(field=>field.measurement&&payload.spec?.columns?.some(c=>c.key===field.key&&c.type==='number'&&!c.measurement));
+   if(missingUnits.length&&!payload.preview)throw new Fault(422,'Supply the source measurement for '+missingUnits.map(f=>f.key+' (planned '+JSON.stringify(f.measurement)+')').join(', ')+'. Verify the reported unit and scale, preview again, then save.');
+   const configured=await artefactFiles.configure(turn.user,turn.artefact,payload);
+   const result=payload.preview?configured:await verifySaved(configured);
    if(sparkKind==='web')uploadedSourceFiles.add(payload.fileId);
    if(!payload.preview)turn.uploadedDataChanged=true;
-   return {...result,datasetSaved:!payload.preview,...(payload.preview?{guidance:'Preview only. Verify the typed values, then call configure_file_dataset with preview:false to save before building.'}:{})};
+   return {...result,datasetSaved:!payload.preview,...(missingUnits.length?{missingSourceMeasurements:missingUnits.map(({key,measurement})=>({key,planned:measurement}))}:{}),...(payload.preview?{guidance:'Preview only. Verify the typed values, then call configure_file_dataset with preview:false to save before building.'}:{})};
   }
   if(sparkKind==='workbook'){
    if(operation==='source')return {kind:'workbook',baseRevision:turn.base,project:publicProject(nativeProject??await workbooks.current(turn.user,turn.artefact,turn.base)),starters:STARTERS.filter(s=>s.id!=='forecast'),dataSources:sourceDescription(await store.artefact(turn.artefact)),research:await research.inspect(),guidance:'Use inspect_workbook for bounded ranges and workbook_guidance for optional recipe instructions. Native workbooks capture source data; browser formulas recalculate locally. Edits use targeted tools, not App.tsx.'};
@@ -333,8 +582,8 @@ async function processTurn(turn,mode){
    if(['workbook-create','workbook-edit'].includes(operation)){
     if(++attempts>24)throw new Fault(429,'Workbook update budget reached; resume to continue prepared work');
     let update;try{update=await workbooks.build(turn.user,turn.artefact,turn.base,{...payload,operation:operation==='workbook-create'?'create':'edit'},{project:nativeProject,research:await research.lineage()});}catch(e){lastRejection=e;throw e}
-    candidate=update.candidate;nativeProject=candidate.build.project;lastRejection=null;await checkpointNative();
-    turn.checkpoint={version:1,webImportUrls:[...webImportUrls],originalPrompt:turn.checkpoint?.originalPrompt??turn.prompt,source:candidate.source,project:nativeProject,dataVersion:initialDataVersion,dataSelection:turn.dataSelection??null,...(research?.entries?.length?{presentationSources:research.id}:{})};await store.saveBuildCheckpoint(turn,turn.checkpoint);
+    advanced();candidate=update.candidate;nativeProject=candidate.build.project;lastRejection=null;await checkpointNative();
+    turn.checkpoint={version:1,webImportUrls:[...webImportUrls],originalPrompt:turn.checkpoint?.originalPrompt??turn.prompt,source:candidate.source,project:nativeProject,dataVersion:initialDataVersion,dataSelection:turn.dataSelection??null,...(research?.entries?.length?{presentationSources:research.id}:{})};await saveEvidenceCheckpoint();
     await event(turn,{type:'build',kind:'workbook'});return update.result;
    }
    if(!['schema','datasets','search','query','select'].includes(operation))throw new Fault(400,'This tool is not available for a Spreadsheet Spark');
@@ -344,8 +593,8 @@ async function processTurn(turn,mode){
    if(operation==='document-plan-review')return documentCoherence.start(turn.user,turn.artefact,{planId:payload?.planId});
    if(operation==='document-plan-inspect'){const plan=await documentPlans.read(turn.user,turn.artefact,{project:nativeProject??await presentations.current(turn.user,turn.artefact,turn.base),planId:payload?.planId});turn.planReadVersion=plan?.version??0;if(documentPlanRejection?.status===409)documentPlanRejection=null;return {plan,blueprints:listBlueprints()}}
    if(operation==='document-plan-edit'){
-    const input={...payload};delete input.__manual;if(input.requestId)input.requestId=planFingerprint([turn.id,payload.__manual?'manual':'pi',input.requestId,...(payload.__manual?[]:[input.expectedVersion])]);let update;try{if(!payload?.__manual)blueprintUse.check(input);update=await documentPlans.edit(turn.user,turn.artefact,turn.base,input,{project:nativeProject,research:await research.lineage()})}catch(e){documentPlanRejection=e;throw e}documentPlanRejection=null;candidate=update.candidate;nativeProject=candidate.build.project;if(!payload?.__manual)turn.planReadVersion=update.result.plan.version;
-    turn.checkpoint={...(turn.checkpoint??{}),version:1,originalPrompt:turn.checkpoint?.originalPrompt??turn.prompt,source:candidate.source,project:nativeProject,dataVersion:initialDataVersion,dataSelection:turn.dataSelection??null,...(research?.entries?.length?{presentationSources:research.id}:{})};await store.saveBuildCheckpoint(turn,turn.checkpoint);await event(turn,{type:'document-plan',version:update.result.plan.version});return {ok:true,plan:update.result.plan,appliesWhenTurnSucceeds:true};
+    const input={...payload};delete input.__manual;if(input.requestId)input.requestId=planFingerprint([turn.id,payload.__manual?'manual':'pi',input.requestId,...(payload.__manual?[]:[input.expectedVersion])]);let update;try{if(!payload?.__manual)blueprintUse.check(input);update=await documentPlans.edit(turn.user,turn.artefact,turn.base,input,{project:nativeProject,research:await research.lineage()})}catch(e){documentPlanRejection=e;throw e}documentPlanRejection=null;advanced();candidate=update.candidate;nativeProject=candidate.build.project;if(!payload?.__manual)turn.planReadVersion=update.result.plan.version;
+    turn.checkpoint={...(turn.checkpoint??{}),version:1,originalPrompt:turn.checkpoint?.originalPrompt??turn.prompt,source:candidate.source,project:nativeProject,dataVersion:initialDataVersion,dataSelection:turn.dataSelection??null,...(research?.entries?.length?{presentationSources:research.id}:{})};await saveEvidenceCheckpoint();await event(turn,{type:'document-plan',version:update.result.plan.version});return {ok:true,plan:update.result.plan,appliesWhenTurnSucceeds:true};
    }
    if(operation.startsWith('presentation-')&&!['presentation-research','presentation-inspect'].includes(operation)){
     const plan=await documentPlans.read(turn.user,turn.artefact,{project:nativeProject??await presentations.current(turn.user,turn.artefact,turn.base)});if(plan&&turn.planReadVersion!==plan.version)throw new Fault(409,'The blueprint/narrative changed. Read inspect_document_plan before continuing native edits. Preserve the user’s latest direction.');
@@ -358,7 +607,7 @@ async function processTurn(turn,mode){
    if(operation==='presentation-recovery'){
     if(['repair','retry'].includes(payload?.action)&&++attempts>6) return recovery.decision();
     const update=await recovery.invoke(payload,{project:nativeProject,signal:controller.signal});
-    if(update?.candidate){candidate=update.candidate;nativeProject=candidate.build.project;lastRejection=null;await checkpointNative();await event(turn,{type:'build',kind:'presentation'});return update.result}
+    if(update?.candidate){advanced();candidate=update.candidate;nativeProject=candidate.build.project;lastRejection=null;await checkpointNative();await event(turn,{type:'build',kind:'presentation'});return update.result}
     progress.status('Adjusting the layout so the text fits');return update;
    }
    if(['presentation-begin','presentation-append','presentation-notes','presentation-finish'].includes(operation)){
@@ -366,7 +615,7 @@ async function processTurn(turn,mode){
     if(operation==='presentation-finish'&&++attempts>6)throw new Fault(429,'Presentation check budget reached; prepared work is retained');
     const action=({'presentation-begin':'begin','presentation-append':'append','presentation-notes':'notes','presentation-finish':'finish'})[operation];
     let update;try{update=await recovery.assemble(action,payload,{project:nativeProject,signal:controller.signal});}catch(e){if(operation==='presentation-finish')lastRejection=e;throw e}
-    if(update?.candidate){candidate=update.candidate;nativeProject=candidate.build.project;lastRejection=null;await checkpointNative();await event(turn,{type:'build',kind:'presentation'});return update.result}
+    if(update?.candidate){advanced();candidate=update.candidate;nativeProject=candidate.build.project;lastRejection=null;await checkpointNative();await event(turn,{type:'build',kind:'presentation'});return update.result}
     if(update?.status==='needs_repair')progress.status('Adjusting the layout so the text fits');return update;
    }
    if(['presentation-create','presentation-template-create','presentation-edit'].includes(operation)){
@@ -375,7 +624,7 @@ async function processTurn(turn,mode){
     let update;try{update=await recovery.build({...payload,operation:operation==='presentation-edit'?'edit':'create'},{project:nativeProject,signal:controller.signal});}catch(e){lastRejection=e;throw e}
     if(!update?.candidate){progress.status('Adjusting the layout so the text fits');return update}
     if(controller.signal.aborted||(await store.getTurn(turn.id))?.status!=='running')throw new Fault(409,'Presentation request cancelled');
-    candidate=update.candidate;nativeProject=candidate.build.project;lastRejection=null;await checkpointNative();event(turn,{type:'build',kind:'presentation'});return update.result;
+    advanced();candidate=update.candidate;nativeProject=candidate.build.project;lastRejection=null;await checkpointNative();event(turn,{type:'build',kind:'presentation'});return update.result;
    }
    if(!['schema','datasets','search','query','select','sdk-guidance'].includes(operation))throw new Fault(400,'This tool is not available for a Presentation Spark');
   }
@@ -390,16 +639,20 @@ async function processTurn(turn,mode){
    const project=await pythonAnalysis.inspect(turn.user,turn.artefact);
    const analysisProject={format:project.format,version:project.version,files:project.files.map(({path,version})=>({path,version})),recipes:project.recipes.map(({name,version,path})=>({name,version,path}))};
    const comparison=comparisonPlan??(comparisonRequired?{required:true,files:pdfFiles.map(({id,name})=>({id,name})),next:'Start or inspect plan_file_extraction, then use prepare_report_comparison to inspect saved extracts and validate matching measures before update_artefact.'}:undefined);
-   return {source,files:editingModules,analysisProject,uploadedFiles,uploadedFileGuidance:uploadedFiles.length?'These files are already uploaded. Inspect them with read_artefact_files before asking for another upload. Extract requested spreadsheet data using suggest_file_dataset and configure_file_dataset; use select_pdf_table for PDFs.':undefined,uploadedDataWarning,comparison,extractionPlan,chartGuidance:extractionPlan?'For comparison graphs preserve the mapped measures for every subject, the same chart type and common periods. Use separate labelled panels for distinct currencies. Read data guidance before editing graphs.':undefined,pending:editingSource!==null,baseRevision:turn.base,recordPolicies:await authoringRecordPolicies(store,turn.user,turn.artefact,turn.base),artefact:{id:turn.artefact,title:(await store.artefact(turn.artefact)).title},dataSources:sourceDescription(await store.artefact(turn.artefact)),sdk:SDK_OVERVIEW,latestReview:(await store.messages(turn.user,turn.artefact)).findLast(m=>m.outcome==='review')?.review??null};;
+   return {currentDate:new Date().toISOString().slice(0,10),acquisition:await acquisitionWorkflow(),source,files:editingModules,analysisProject,uploadedFiles,uploadedFileGuidance:uploadedFiles.length?'These files are already uploaded. Inspect them with read_artefact_files before asking for another upload. Extract requested spreadsheet data using suggest_file_dataset and configure_file_dataset; use select_pdf_table for PDFs.':undefined,uploadedDataWarning,comparison,extractionPlan,chartGuidance:extractionPlan?'For comparison graphs preserve the mapped measures for every subject, the same chart type and common periods. Use separate labelled panels for distinct currencies. Read data guidance before editing graphs.':undefined,pending:editingSource!==null,baseRevision:turn.base,recordPolicies:await authoringRecordPolicies(store,turn.user,turn.artefact,turn.base),artefact:{id:turn.artefact,title:(await store.artefact(turn.artefact)).title},dataSources:sourceDescription(await store.artefact(turn.artefact)),dataAcquisition:await dataAcquisition.inspect(turn.user,turn.artefact),sdk:SDK_OVERVIEW,latestReview:(await store.messages(turn.user,turn.artefact)).findLast(m=>m.outcome==='review')?.review??null};;
   }
   if(operation==='datasets'){const result=await gateway.inspectDataset(turn.user,turn.artefact,payload,controller.signal);return research?research.capture({dataset:'ccbrain-metadata',...(payload?.name?{name:payload.name}:{})},{...result,guidance:'Use the named typed dataset to research this native document. Capture the relevant values in its saved contents with source/as-of notes; do not build runtime React queries.'}):result}
   if(operation==='schema')return gateway.schema(turn.user,turn.artefact,turn.dataSelection?.documents,turn.dataSelection?.queries);
   if(operation==='analytics'&&turn.dataSelection&&payload?.request?.inputs?.query)throw new Fault(409,'Analyse newly selected sources through the runtime SDK after this request completes');
   if(operation==='analytics')return analytics.invoke(turn.user,turn.artefact,payload);
-  if(operation==='query'){const result=await gateway.query(turn.user,turn.artefact,payload,turn.dataSelection?.documents,turn.dataSelection?.queries,{live:!!turn.dataSelection,signal:controller.signal});if(payload.dataset==='exa')for(const row of result.rows??[]){if(webImportUrls.size>=100)break;try{webImportUrls.add(webFileUrl(row.url).href)}catch{}}return research?research.capture(payload,result):authoringPage(result,payload)}
+  if(operation==='query'){sourceEvidenceSeen=true;let result=await gateway.query(turn.user,turn.artefact,payload,turn.dataSelection?.documents,turn.dataSelection?.queries,{live:!!turn.dataSelection,signal:controller.signal});if(payload.dataset==='uploaded-file'&&result.rows?.length){await dataAcquisition.verifyDataset(turn.user,turn.artefact,payload.name);if(coveragePlanId)await refreshCoverage();else if(!needsCoveragePlan)acquisitionActive=false}if(payload.dataset==='exa'){
+   result=await dataAcquisition.capture(turn.user,turn.artefact,payload,result);
+   addSearchFileChoices(result.rows??[],webImportUrls);
+  }
+  return research?research.capture(payload,result):authoringPage(result,payload)}
   if(['search','select','live-query','data-mode'].includes(operation)){
    const a=await store.artefact(turn.artefact);if(!discovery||a?.sourceArtefact!=='knowledge'||a.owner!==turn.user)throw new Fault(403,'Source discovery requires your own CC Brain Spark');
-   if(operation==='search'){if((turn.searches=(turn.searches??0)+1)>12)throw new Fault(429,'Search limit reached for this request');const result=await discovery.search(turn.user,payload);return research?research.capture({dataset:'ccbrain',search:payload},result,{search:true}):result}
+   if(operation==='search'){sourceEvidenceSeen=true;if((turn.searches=(turn.searches??0)+1)>12)throw new Fault(429,'Search limit reached for this request');const result=await discovery.search(turn.user,payload);return research?research.capture({dataset:'ccbrain',search:payload},result,{search:true}):result}
    if(operation==='live-query'||operation==='data-mode'){
     if(!payload||payload.expectedVersion!==(a.dataVersion??0))throw new Fault(409,'Discover the current data settings before changing them');
     const current=turn.dataSelection??{documents:a.documents??[],queries:a.queries??[],expectedVersion:payload.expectedVersion};
@@ -419,20 +672,25 @@ async function processTurn(turn,mode){
     controller.abort(sourcePause);
     throw sourcePause;
    }
-   if(comparisonRequired&&!comparisonPlan){
+   const approvedFallback=(await artefactFiles.state(turn.user,turn.artefact,'view',undefined,{metadataOnly:true})).datasets.some(dataset=>dataset.kind==='provisional'&&literalUploadedDatasetNames(projectSource(payload?.source??editingSource??'',editingModules)).includes(dataset.name));
+   const updateSource=projectSource(payload?.source??editingSource??'',editingModules);
+   const verifiedComparison=coveragePlanId&&!acquisitionActive&&comparisonRequired?await scopedInputs():null;
+   const composed=verifiedComparison?.verified.size===1&&verifiedComparison.definitions.some(d=>d.kind==='combined'&&verifiedComparison.verified.has(d.name)&&literalUploadedDatasetNames(updateSource).includes(d.name));
+   if(comparisonRequired&&!comparisonPlan&&!composed&&!approvedFallback&&(literalUploadedDatasetNames(updateSource).length||hasStaticComparisonFigures(updateSource)||embeddedUploadedObservations(updateSource))){
     const {datasets}=await artefactFiles.list(turn.user,turn.artefact);
-    const names=datasets.filter(dataset=>dataset.textRegion&&!dataset.flagged).map(dataset=>dataset.name);
+    const names=datasets.filter(reviewablePdfTable).map(dataset=>dataset.name);
     const next=names.length?'Call prepare_report_comparison({datasets:'+JSON.stringify(names.slice(0,12))+'}) to get exact series and reported periods.':'Use find_pdf_candidates and select_pdf_table to save the missing source datasets.';
     const diagnostics=['A verified report comparison is required before editing. '+next+' Submit the measures, a common reported period per measure (e.g. "2025"), and exact series or explicit gaps.'];
     lastRejection=new Error(diagnostics[0]);
     await event(turn,{type:'diagnostics',diagnostics});
-    return {ok:false,blockedBy:'comparison-data',diagnostics,previewChanged:false};
+    acquisitionActive=true;
+    return {ok:false,blockedBy:'comparison-data',diagnostics,previewChanged:false,acquisition:await acquisitionWorkflow()};
    }
    if(!sourceBudget.begin()){
     sourcePause=Object.assign(new Fault(429,'This build reached its source edit safety limit. Pending work is saved for resume.'),{code:'BUILD_SOURCE_PAUSED'});
     throw sourcePause;
    }
-   try{const next=updateWebProject({source:editingSource??(await store.revision(turn.base))?.source??EMPTY_SOURCE,modules:editingModules},payload,{newProject:!turn.base});editingSource=next.source;editingModules=next.modules;if(next.stageOnly){candidate=null;stagedModules=true;turn.checkpoint={version:1,webImportUrls:[...webImportUrls],originalPrompt:turn.checkpoint?.originalPrompt??turn.prompt,source:editingSource,modules:editingModules,dataSelection:turn.dataSelection??null,dataVersion:initialDataVersion};await store.saveBuildCheckpoint(turn,turn.checkpoint);return {ok:true,stageOnly:true,previewChanged:false,requiresCheckedUpdate:true,guidance:'Module source is retained in the editing buffer. Submit App.tsx with a checked update before finishing; nothing has been committed.'}}payload={source:editingSource}}catch(e){
+   try{const next=updateWebProject({source:editingSource??(await store.revision(turn.base))?.source??EMPTY_SOURCE,modules:editingModules},payload,{newProject:!turn.base});editingSource=next.source;editingModules=next.modules;if(next.stageOnly){candidate=null;stagedModules=true;turn.checkpoint={version:1,webImportUrls:[...webImportUrls],originalPrompt:turn.checkpoint?.originalPrompt??turn.prompt,source:editingSource,modules:editingModules,dataSelection:turn.dataSelection??null,dataVersion:initialDataVersion};await saveEvidenceCheckpoint();return {ok:true,stageOnly:true,previewChanged:false,requiresCheckedUpdate:true,guidance:'Module staged. Before writing App.tsx, make sure the preparation returns the rows, filtered series and totals the dashboard needs. Keep filtering, joins and aggregation in the preparation. App.tsx should query the verified datasets and render the prepared outputs. Submit a checked update to finish.'}}payload={source:editingSource}}catch(e){
     candidate=null;lastRejection=e;repairDiagnostics=[e.message];
     event(turn,{type:'diagnostics',diagnostics:repairDiagnostics});
     if(sourceBudget.checked(false)){
@@ -443,11 +701,30 @@ async function processTurn(turn,mode){
    }
    attempts++;
    const a=await store.artefact(turn.artefact),policy=a.sourceArtefact==='knowledge'?connectedSourcePolicy(projectSource(payload.source,editingModules)):{ok:true};
+   candidate=null;
+   if(coveragePlanId){
+    const {verified,definitions}=await scopedInputs();
+    const prior=await store.revision(turn.base);
+    const reads=inspectUploadedReads(projectSource(payload.source,editingModules));
+    const names=[...new Set(reads.queries.map(q=>q.name))];
+    const diagnostics=coverageBindingDiagnostics(
+     names,verified,definitions,
+     literalUploadedDatasetNames(projectSource(prior?.source??'',webModules(prior))),reads.unresolvedHelpers
+    );
+    for(const name of names){
+     const dataset=definitions.find(d=>d.name===name);
+     if(dataset?.kind==='combined'&&!dataset.comparison&&(dataset.spec.inputs??[]).some(i=>i.pivot)&&(!verified.has(name)||verified.size!==1))
+      diagnostics.push('Verify the assembled comparison for each requested source before using '+name+'. Recompose after correcting missing mappings.');
+    }
+    if(diagnostics.length)return {ok:false,blockedBy:'coverage-bindings',diagnostics};
+   }
    const uploadDiagnostics=await checkUploadedSources(projectSource(payload.source,editingModules));
    if(uploadDiagnostics.length){
+    if(!literalUploadedDatasetNames(projectSource(payload.source,editingModules)).length)acquisitionActive=true;
     candidate=null;repairDiagnostics=uploadDiagnostics;lastRejection=new Error(repairDiagnostics.join('\n'));
     event(turn,{type:'diagnostics',diagnostics:repairDiagnostics});
-    return {ok:false,blockedBy:'uploaded-data',diagnostics:repairDiagnostics,previewChanged:false,remainingRepairs:sourceBudget.remainingRepairs};
+    if(sourceBudget.checked(false))sourcePause=Object.assign(new Fault(429,'Several consecutive data-provenance checks failed. Pending work is saved for resume.'),{code:'BUILD_SOURCE_PAUSED'});
+    return {ok:false,...(sourcePause?{resumeRequired:true}:{}),blockedBy:'uploaded-data',diagnostics:repairDiagnostics,previewChanged:false,remainingRepairs:sourceBudget.remainingRepairs};
    }
    event(turn,{type:'activity',text:`Validating candidate ${attempts}`});
    const diagnostics=policy.ok?[]:policy.diagnostics;
@@ -456,7 +733,7 @@ async function processTurn(turn,mode){
    const exhausted=sourceBudget.checked(build.ok);
    progress.checkResult(build.ok);
    if(build.ok){
-    candidate={source:payload.source,build};stagedModules=false;lastRejection=null;repairDiagnostics=[];
+    advanced();candidate={source:payload.source,build};stagedModules=false;lastRejection=null;repairDiagnostics=[];
     event(turn,{type:'build',timings:build.timings,executor:build.executor});
    }else{
     candidate=null;repairDiagnostics=build.diagnostics;lastRejection=new Error(repairDiagnostics.join('\n'));
@@ -469,14 +746,27 @@ async function processTurn(turn,mode){
   }
   throw new Fault(400,'Unknown agent tool');
  })};
- let layoutDecision=null;const rawInvoke=context.invoke;context.invoke=async(...args)=>{try{return await rawInvoke(...args)}catch(e){if(e instanceof PresentationDecision){layoutDecision=e;controller.abort(e);throw e}throw e}};
+ let layoutDecision=null;const rawInvoke=context.invoke;context.invoke=async(...args)=>{try{const result=await rawInvoke(...args);return sparkKind==='web'&&result&&typeof result==='object'?{...result,authoringPhase:unplannedSave&&!coveragePlanId?'plan':acquisitionActive?'acquire':'build'}:result}catch(e){if(e instanceof PresentationDecision){layoutDecision=e;controller.abort(e);throw e}throw e}};
  const guardedTools=terminalToolGuard(context.invoke,error=>{progress.block(error);void event(turn,{type:'terminal-tool-error',code:error.code,text:error.message,retryable:false});controller.abort(error)});
- context.invoke=serialTools(async(operation,payload)=>{const result=await guardedTools(operation,payload);progress.toolResult(operation,result);return sourceTrustResult(operation,result)});
+ context.invoke=serialTools(async(operation,payload)=>{const result=await guardedTools(operation,payload);
+  if(turn.automaticContinuation&&operation==='update'&&result?.ok===false){
+   const reason=JSON.stringify([result.blockedBy,result.diagnostics]);
+   if(blockers.has(reason)){
+    sourcePause=Object.assign(new Fault(409,'Build paused: the same check failed again. '+(result.diagnostics?.[0]??result.blockedBy??'Review the pending edit.')),{code:'BUILD_SOURCE_PAUSED'});
+    controller.abort(sourcePause);throw sourcePause;
+   }
+   blockers.add(reason);
+  }
+  progress.toolResult(operation,result);return sourceTrustResult(operation,result)});
  try{
   if(recovery?.ref){const restored=await recovery.restore();if(restored){nativeProject=restored;candidate={source:JSON.stringify({format:'spark-native-project-v1',pending:true}),build:{kind:'presentation',project:restored,code:'',map:'',recordSchemas:{},versions:{office:restored.toolchain}}}}}
-  let buildModel=turn.model;
+  if(dataDecision&&sparkKind==='web'){
+   await dataAcquisition.bindApproved(turn.user,turn.artefact,dataDecision);
+   await refreshCoverage();
+  }
   if(mode==='pi'&&sparkKind==='web'){
-   pdfFiles=(await artefactFiles.list(turn.user,turn.artefact)).files.filter(file=>file.format==='pdf');
+   const attached=(await artefactFiles.list(turn.user,turn.artefact)).files;
+   hasAttachedFiles=attached.length>0;pdfFiles=attached.filter(file=>file.format==='pdf');
    comparisonRequired=isPdfComparison(turn.checkpoint?.originalPrompt??turn.prompt,pdfFiles);
   }
   if(pdfFiles.length){
@@ -513,15 +803,44 @@ async function processTurn(turn,mode){
    event(turn,{type:'agent-guidance',version:AGENT_GUIDANCE_VERSION});
    event(turn,{type:'pi-isolation',executor:containerEngine().engine,upstreamModel:session.model});
    event(turn,{type:'model',model:state?.model?`${state.model.provider}/${state.model.id}`:'configured Pi default'});
-   const runPrompt=message=>session.rpc.prompt(message,{timeout:Math.max(1000,authoringTurnBudget(buildModel??{})-(Date.now()-turn.started)),signal:controller.signal,onEvent:e=>{
+   const runPrompt=message=>session.rpc.prompt(message,{timeout:()=>authoringTurnBudget(buildModel??{})-(Date.now()-turn.started),signal:controller.signal,onEvent:e=>{
     progress.accept(e);
     if(e.type==='tool_execution_start')event(turn,{type:'activity',text:e.toolName});
     if(e.type==='message_end'&&e.message?.role==='assistant'&&e.message?.stopReason==='error'){lastRejection=new Error(e.message.errorMessage??'Model request failed');event(turn,{type:'provider-error',text:lastRejection.message})}
     if(e.type==='message_end'&&e.message?.role==='assistant'&&e.message?.stopReason==='length'){progress.status('The response ran out of room. Preparing a complete update');lastRejection=new Error('Model output token limit reached before a complete source update was produced');event(turn,{type:'output-limit',text:lastRejection.message})}
    }});
    const continuation=sparkKind==='workbook'?`Continue the paused workbook. Original request: ${turn.checkpoint?.originalPrompt}. Read read_source and inspect_workbook to see retained pending files. Continue only missing edits; do not recreate completed sheets.`:sparkKind==='presentation'?`Continue the paused presentation without restarting completed preparation. Original request: ${turn.checkpoint?.originalPrompt}. User layout direction: ${recovery?.state?.userDirection??'continue the saved work'}. Use read_source.prepared. If status is assembling, continue only missing batches/notes with append_presentation_elements/set_presentation_notes, then finish_presentation; accepted batches are retained. Otherwise use presentation_recovery to inspect and patch/retry the durable draft. Do not recreate a rejected deck from memory. Active base revision ${turn.base??'none'}.`:`Continue the paused request without restarting completed research. Original request: ${turn.checkpoint?.originalPrompt}. The pending source and data selection have been restored; use read_source to inspect that pending source (not the unchanged preview). Continue from the session history, correct any incomplete work, and finish the update. For uploaded data, verify saved dataset bindings before updating. Saved diagnostics: ${JSON.stringify(repairDiagnostics)}. Active base revision ${turn.base??'none'}.`;
-   const comparisonWorkflow=comparisonRequired?' This request requires prepare_report_comparison before update_artefact. First use collect_candidate_fields across all reports with two or three concepts from the brief. Assess the returned inventories together for common measures and relevant single-source fields, considering definition, units, period and reporting scope. Then start plan_file_extraction with the selected fields, target dataset name and source subjects. Use fieldId on searches and captures to record coverage. Resolve every planned field. Record unavailable or incompatible with a reason only after searching and inspecting candidates. A missing extract does not establish absence. Reuse available saved table extracts. For missing counterparts, search one exact metric phrase at a time, e.g. search net sales and turnover in separate calls. Preview and save table candidate IDs using lower-case dataset names. Inspect exact series and periods with prepare_report_comparison({datasets:[...]}) and validate the checklist before writing any source. Use one exact shared period instead of a range. When the brief leaves the year open, use the most recent shared period. The successful tool saves a combined dataset. Read its returned dataset name with useQuery({dataset:"uploaded-file",name:"report_comparison",limit:100}) to build the comparison table. Each row includes measure, period, subject, display, value, unit, currency and basis. Read display after checking its type. Individual verified cell queries remain available. Use a simple side-by-side table first. Leave supporting extracts with unverified units or scope in Datasets.':'';
-   await runPrompt(turn.resumeOf?continuation+comparisonWorkflow:`Active base revision ${turn.base??'none'}. Re-read current source; prior session context may be stale.${comparisonWorkflow} Request: ${turn.prompt}`);
+   const comparisonWorkflow=comparisonRequired&&coveragePlanId?' For mixed-format sources, compose_uploaded_dataset can assemble the selected measures across original extracts. Bind the combined dataset for each required subject and read it in the dashboard.':comparisonRequired?' This request requires prepare_report_comparison before update_artefact. First use collect_candidate_fields across all reports with two or three concepts from the brief. Assess the returned inventories together for common measures and relevant single-source fields, considering definition, units, period and reporting scope. Then start plan_file_extraction with the selected fields, target dataset name and source subjects. Use fieldId on searches and captures to record coverage. Resolve every planned field. Record unavailable or incompatible with a reason only after searching and inspecting candidates. A missing extract does not establish absence. Reuse available saved table extracts. For missing counterparts, search one exact metric phrase at a time, e.g. search net sales and turnover in separate calls. Preview and save table candidate IDs using lower-case dataset names. Inspect exact series and periods with prepare_report_comparison({datasets:[...]}) and validate the checklist before writing any source. Use one exact shared period instead of a range. When the brief leaves the year open, use the most recent shared period. The successful tool saves a combined dataset. Read its returned dataset name with useQuery({dataset:"uploaded-file",name:"report_comparison",limit:100}) to build the comparison table. Each row includes measure, period, subject, display, value, unit, currency and basis. Read display after checking its type. Individual verified cell queries remain available. Use a simple side-by-side table first. Leave supporting extracts with unverified units or scope in Datasets.':'';
+   await runPrompt('Current date: '+new Date().toISOString().slice(0,10)+'. '+decisionGuidance(dataDecision)+(explicitReview?'Downloads are restricted. Use acquire_data plan and propose to open the actual review card from retained evidence. ':'')+'For latest results verify reporting dates from current sources; do not assume a year from model memory. '+(turn.resumeOf?continuation+comparisonWorkflow:`Active base revision ${turn.base??'none'}. Re-read current source; prior session context may be stale.${comparisonWorkflow} Request: ${turn.prompt}`));
+   if(!coveragePlanId&&failedWebDownloads.size&&acquisitionActive&&!downloadRestriction(requestIntent)&&!sourcePause&&!modelPause&&!controller.signal.aborted&&authoringTurnBudget(buildModel??{})-(Date.now()-turn.started)>20000){
+    await event(turn,{type:'acquisition-recovery',reason:'unplanned-web-failure'});
+    await runPrompt('The requested data is still missing after an original failed. Declare the missing requirement in acquire_data plan, then try unused original sources and recover by a different search route. Continue the original request.');
+   }
+   if(coveragePlanId&&acquisitionActive&&!downloadRestriction(requestIntent)&&!sourcePause&&!modelPause&&!controller.signal.aborted){
+    const state=await dataAcquisition.state(turn.user,turn.artefact);
+    const routes=(await acquisitionWorkflow()).nextActions.filter(a=>['assess-alternatives','search-alternatives'].includes(a.stage));
+    if(routes.length&&!state.proposals.some(p=>p.planId===coveragePlanId&&p.status==='pending')&&authoringTurnBudget(buildModel??{})-(Date.now()-turn.started)>20000){
+     await event(turn,{type:'acquisition-recovery',reason:'unused-alternative-routes'});
+     await runPrompt('Continue the original request. Some missing items still have unexplored source routes. Use acquire_data recover for each requirement with a targeted search query and follow credible originals. Preserve completed extracts. '+JSON.stringify(routes).slice(0,8000));
+    }
+   }
+   if((unplannedSave||inspectedCapture)&&acquisitionActive&&!explicitReview&&!sourcePause&&!modelPause&&!controller.signal.aborted&&authoringTurnBudget(buildModel??{})-(Date.now()-turn.started)>20000){
+    const inventory=await artefactFiles.list(turn.user,turn.artefact);
+    const saved=inventory.datasets.map(d=>({dataset:d.name,fileId:d.fileId,columns:d.spec?.columns.map(c=>c.key)}));
+    await event(turn,{type:'acquisition-recovery',reason:unplannedSave?'saved-extracts-need-coverage':'inspected-source-needs-extraction'});
+    await runPrompt((inspectedCapture?'You inspected an original with this actionable capture: '+JSON.stringify(inspectedCapture)+'. Preview and save a relevant selection. ':'')+'Finish the original request. First use acquire_data to plan any undeclared requirements from the request and bind each using actual saved column keys. Use fileIds for originals already in this Spark. As soon as coverage is verified, a requested view still requires a checked source update. Saved extracts: '+JSON.stringify(saved).slice(0,12000));
+   }
+   if(requestedView&&coveragePlanId&&!acquisitionActive&&!candidate&&!sourcePause&&!modelPause&&!controller.signal.aborted&&authoringTurnBudget(buildModel??{})-(Date.now()-turn.started)>20000){
+    await event(turn,{type:'acquisition-recovery',reason:'requested-view-missing'});
+    await runPrompt('The requested view has no checked source update yet. Your datasets are saved. Use update_artefact to build the requested interface over those datasets. Only a passing checked update creates the preview.');
+   }
+   if(explicitReview&&!sourcePause&&!modelPause&&!controller.signal.aborted&&acquisitionActive){
+    const state=await dataAcquisition.state(turn.user,turn.artefact);
+    if(!state.proposals.some(p=>p.planId===coveragePlanId&&p.status==='pending')&&authoringTurnBudget(buildModel??{})-(Date.now()-turn.started)>20000){
+     await event(turn,{type:'acquisition-recovery',reason:'requested-review-card-missing'});
+     await runPrompt('The requested host review card is missing. Call acquire_data inspect, then plan if necessary, then propose with raw readings and retained receipt IDs. The host displays the decision. If evidence is insufficient, explain that gap. Do not present provisional figures or a mock card in chat.');
+    }
+   }
    if(sourcePause)throw sourcePause;
    if(modelPause&&!candidate)throw modelPause;
    if(layoutDecision)throw layoutDecision;
@@ -541,11 +860,24 @@ async function processTurn(turn,mode){
   }
   if(turn.dataSelection){const a=await store.artefact(turn.artefact);if((turn.dataSelection.dataMode??a.dataMode??'live')==='snapshot')turn.dataSelection.snapshot=await captureSnapshot(gateway,store,turn.user,turn.artefact,turn.dataSelection,controller.signal);}
   await progress.complete();await eventQueues.get(turn.id);if((await store.getTurn(turn.id))?.status!=='running')return;
+  if(sparkKind==='web'){
+   if(coveragePlanId)await refreshCoverage();
+   const acquisition=await dataAcquisition.state(turn.user,turn.artefact),incomplete=incompleteAcquisition(acquisitionActive,{...acquisition,proposals:acquisition.proposals.filter(p=>p.planId===coveragePlanId)});
+   if(!incomplete&&requestedView&&!candidate&&(coveragePlanId||needsCoveragePlan)&&!acquisition.proposals.some(p=>p.planId===coveragePlanId&&p.status==='pending')){
+    const detail='The requested view was not built. Saved extractions are available in Datasets. No dashboard update was applied.';
+    progress.rejectAnswer(detail);throw new Fault(409,detail);
+   }
+   if(incomplete){const coverage=coveragePlanId?(await acquisitionWorkflow()).coverage:[];
+    const remaining=coverage.filter(item=>item.status==='open').map(item=>item.label);
+    const saved=coverage.filter(item=>item.status==='covered').map(item=>item.binding.dataset);
+    const detail=incomplete+(saved.length?' Verified datasets: '+[...new Set(saved)].join(', ')+'.':'')+(remaining.length?' Still needed: '+remaining.join(', ')+'.':'');
+    progress.rejectAnswer(detail);await event(turn,{type:'acquisition-incomplete',verifiedDatasets:acquisition.verifiedDatasets?.map(item=>item.name)??[]});throw new Fault(409,detail)}
+  }
   if(stagedModules&&!candidate&&!lastRejection)throw Object.assign(new Fault(409,'Data logic is saved as pending work. Resume to finish and check the interface before it can be shown.'),{code:'BUILD_SOURCE_PAUSED'});
   if(!candidate&&!lastRejection&&!documentPlanRejection&&attempts===0&&progress.result().text.trim()){
    turn.outcome=turn.dataSelection||turn.uploadedDataChanged?'data':'answer';turn.durationMs=Date.now()-turn.started;
    await store.authorize(turn.user,turn.artefact,'view');const finished=await store.finishTurn(turn,'succeeded');
-   if(finished?.status==='succeeded')await store.message(turn.user,turn.artefact,{id:turn.id+':assistant',role:'assistant',...progress.result(),outcome:turn.outcome,turnId:turn.id,revision:turn.base,durationMs:turn.durationMs});return;
+   if(finished?.status==='succeeded')await store.message(turn.user,turn.artefact,{id:turn.id+':assistant',role:'assistant',...progress.result(),outcome:turn.outcome,turnId:turn.id,revision:turn.base,durationMs:turn.durationMs+(turn.started-(turn.activityStarted??turn.started))});return;
   }
   if(layoutDecision)throw layoutDecision;
   if(recovery?.unresolved)await recovery.decision();
@@ -562,21 +894,36 @@ async function processTurn(turn,mode){
   await event(turn,{type:'preview-ready',revision:revision.id,timeToCheckedBuildMs:(turn.events.find(e=>e.type==='build')?.at??Date.now())-turn.started,timeToPreviewReadyMs:Date.now()-turn.started});
   if(sparkKind==='presentation')await documentCoherence.schedule(turn.user,turn.artefact);
   turn.revision=revision.id;turn.durationMs=Date.now()-turn.started;await store.finishTurn(turn,'succeeded');
-  await store.message(turn.user,turn.artefact,{id:turn.id+':assistant',role:'assistant',...progress.result(),text:progress.result().text||(mode==='seed'?'Validated fixture example ready. This example is deterministic; use Pi mode for model generation.':'Your changes are now visible in the preview.'),turnId:turn.id,outcome:'edit',revision:revision.id,durationMs:turn.durationMs,timings:candidate.build.timings});
+  await store.message(turn.user,turn.artefact,{id:turn.id+':assistant',role:'assistant',...progress.result(),text:progress.result().text||(mode==='seed'?'Validated fixture example ready. This example is deterministic; use Pi mode for model generation.':'Your changes are now visible in the preview.'),turnId:turn.id,outcome:'edit',revision:revision.id,durationMs:turn.durationMs+(turn.started-(turn.activityStarted??turn.started)),timings:candidate.build.timings});
  }catch(e){
   e=guardedTools.failure??layoutDecision??sourcePause??modelPause??e;if(guardedTools.failure)turn.failure={code:e.code,retryable:false,requiresSetup:true};
   if((['BUILD_TIMEOUT','PRESENTATION_DECISION','BUILD_SOURCE_PAUSED','BUILD_MODEL_REQUEST_PAUSED'].includes(e.code))&&!guardedTools.failure){
    controller.abort();await context.invoke.drain();progress.pause();await progress.flush();await eventQueues.get(turn.id)?.catch(()=>{});
    turn.checkpoint={version:1,webImportUrls:[...webImportUrls],originalPrompt:turn.checkpoint?.originalPrompt??turn.prompt,source:editingSource,modules:editingModules,dataSelection:turn.dataSelection??null,dataVersion:initialDataVersion,...(repairDiagnostics.length?{repairDiagnostics}:{}),...(e.code==='BUILD_SOURCE_PAUSED'?{sourceRepairPaused:true}:{}),...(e.code==='BUILD_MODEL_REQUEST_PAUSED'?{modelRequestPaused:true}:{}),...(nativeProject?{project:nativeProject}:{}),...(recovery?.ref?{presentationDraft:recovery.ref}:{}),...(research?.entries?.length?{presentationSources:research.id}:{}),...(e.code==='PRESENTATION_DECISION'?{presentationDecision:e.decision}:{}),...(turn.checkpoint?.presentationReply?{presentationReply:turn.checkpoint.presentationReply}:{})};turn.resumable=true;
    if(uploadedSourceFiles.size)turn.checkpoint.uploadedSourceFiles=[...uploadedSourceFiles];
+   turn.checkpoint.acquisitionActive=acquisitionActive;turn.checkpoint.coveragePlanId=coveragePlanId;turn.checkpoint.originalsOnly=originalsOnly;turn.checkpoint.needsCoveragePlan=needsCoveragePlan;turn.checkpoint.unplannedSave=unplannedSave;
+   if(sourceEvidenceSeen)turn.checkpoint.sourceEvidenceSeen=true;
    if(pdfReviewFiles.size)turn.checkpoint.pdfReviewFiles=[...pdfReviewFiles];
    if(comparisonPlan)turn.checkpoint.comparisonPlan=comparisonPlan;
-   if(e.code==='PRESENTATION_DECISION'){progress.status('Your layout choice is needed');await progress.flush()}await store.finishTurn(turn,'paused',e.message);const key=`${turn.user}:${turn.artefact}`,pausedSession=pool.sessions.get(key);if(pausedSession?.rpc.failure&&pausedSession.name){pool.sessions.delete(key);await pool.cleanup(pausedSession)}return;
+
+   if(e.code==='PRESENTATION_DECISION'){progress.status('Your layout choice is needed');await progress.flush()}await store.finishTurn(turn,'paused',e.message);const key=`${turn.user}:${turn.artefact}`,pausedSession=pool.sessions.get(key);if(pausedSession?.rpc.failure&&pausedSession.name){pool.sessions.delete(key);await pool.cleanup(pausedSession)}
+   if(!stopping&&mode==='pi'&&canAutoContinue(turn,e.code,{progress:madeProgress})){
+    try{
+     const decisionPending=!!layoutDecision||!!turn.checkpoint.presentationDecision||!!(coveragePlanId&&(await dataAcquisition.state(turn.user,turn.artefact)).proposals.some(p=>p.status==='pending'&&p.planId===coveragePlanId));
+     if(decisionPending)return;
+     const next=await store.turn(turn.user,turn.artefact,'Continue from saved work','automatic-'+turn.id,{
+      resumeOf:turn.id,automaticContinuation:true,expectedBase:turn.base,modelSelection:{version:turn.modelPreferenceVersion,model:turn.model}});
+     if(!next.duplicate)continuation=next.turn;
+    }catch(err){if(![403,404,409,429].includes(err.status))console.error('Automatic continuation unavailable',err.name)}
+   }
+   return;
   }
   if(attempts>0&&!guardedTools.failure)progress.applicationFailed();
   await progress.flush().catch(()=>{});await eventQueues.get(turn.id)?.catch(()=>{});
   try{const current=await store.getTurn(turn.id);if(current?.status==='running'){await store.finishTurn(turn,'failed',e.message);await store.message(turn.user,turn.artefact,{id:turn.id+':assistant',role:'assistant',text:guardedTools.failure?terminalFailureMessage(e):failureMessage(e.message),outcome:'failed',activity:progress.result().activity,turnId:turn.id,revision:turn.base})}}catch{console.error('Unable to persist turn outcome; reconcile from durable state after recovery')}
- }finally{controller.abort();progress.dispose();turnBus.emit(turn.id);eventQueues.delete(turn.id);controllers.delete(turn.id);for(const [k,v]of toolContexts)if(v.turn.id===turn.id)toolContexts.delete(k);}
+ }finally{controller.abort();progress.dispose();turnBus.emit(turn.id);eventQueues.delete(turn.id);controllers.delete(turn.id);for(const [k,v]of toolContexts)if(v.turn.id===turn.id)toolContexts.delete(k);
+  if(continuation){const task=processTurn(continuation,'pi');processing.add(task);task.finally(()=>processing.delete(task))}
+ }
 
 }
 async function processPresentationImport(turn,input){
@@ -644,7 +991,13 @@ const server=http.createServer((req,res)=>fileImports.withScope(()=>identityRequ
   }
   if(path.startsWith('/api/')){
    const session=await auth(req),user=session.user;await store.principal(user);if(req.method!=='GET')mutation(req);
-   if(path==='/api/preparation-review'&&req.method==='POST'){const {artefact,action,id}=await readBody(req,2000);return json(res,200,action==='explain'?await preparationReview.explain(user,artefact,id):await preparationReview.inspect(user,artefact))}
+   if(path==='/api/review-tracker'&&req.method==='POST'){
+    const {artefact,action,...input}=await readBody(req,12000);
+    if(action==='save'){await reviewTracker.save(user,artefact,input);return json(res,200,{saved:true})}
+    if(action!=='inspect')throw new Fault(400,'Unknown review action');
+    return json(res,200,await reviewTracker.inspect(user,artefact));
+   }
+   if(path==='/api/preparation-review'&&req.method==='POST'){const {artefact,action,id,revision}=await readBody(req,2000);if(action==='progress')return json(res,200,await preparationReview.progress(user,artefact,id,revision));return json(res,200,action==='explain'?await preparationReview.explain(user,artefact,id):await preparationReview.inspect(user,artefact))}
    if(path==='/api/python-analysis'&&req.method==='POST'){const {artefact,...input}=await readBody(req,160000);return json(res,200,await pythonAnalysis.invoke(user,artefact,input))}
    if(path==='/api/artefact-files/import'&&req.method==='POST'){await editor(session);const {artefact,...input}=await readBody(req,8000);return json(res,200,await fileImports.import(user,artefact,input))}
    if(path==='/api/artefact-files'&&req.method==='GET')return json(res,200,await artefactFiles.list(user,url.searchParams.get('artefact'),{includeDrafts:true}));
@@ -735,9 +1088,24 @@ const server=http.createServer((req,res)=>fileImports.withScope(()=>identityRequ
     const {artefact,...input}=await readBody(req);
     return json(res,200,await artefactFiles.raw(user,artefact,input,{maxRows:100}));
    }
+   if(path==='/api/file-datasets/warnings'&&req.method==='POST'){
+    const {artefact,name,offset,version}=await readBody(req);
+    await scopeForCheck(user,artefact);
+    return json(res,200,await artefactFiles.query(user,artefact,{dataset:'uploaded-file',name,limit:1},undefined,undefined,false,{offset,version}));
+   }
+   if(path==='/api/html-source-document'&&req.method==='POST'){
+    const {artefact,...input}=await readBody(req);
+    return json(res,200,await artefactFiles.htmlDocument(user,artefact,input));
+   }
+   if(path==='/api/html-source-review'&&req.method==='POST'){
+    const {artefact,...input}=await readBody(req,256*1024);
+    return json(res,200,await artefactFiles.htmlReview(user,artefact,input));
+   }
    if(path==='/api/file-datasets/suggest'&&req.method==='POST'){
     const input=await readBody(req);return json(res,200,await artefactFiles.suggestRecipe(user,input.artefact,input));
    }
+   if(path==='/api/data-acquisition'&&req.method==='GET')return json(res,200,await dataAcquisition.inspect(user,url.searchParams.get('artefact')));
+   if(path==='/api/data-acquisition'&&req.method==='POST'){await editor(session);const {artefact,...input}=await readBody(req,2000);if(await store.experimentBusy(artefact))throw new Fault(409,'Wait for the active request before deciding.');return json(res,200,await dataAcquisition.decide(user,artefact,input));}
    if(path==='/api/file-extraction-plan'&&req.method==='POST'){
     const {artefact,...input}=await readBody(req);return json(res,200,await artefactFiles.extractionPlan(user,artefact,input));
    }
@@ -769,8 +1137,8 @@ const server=http.createServer((req,res)=>fileImports.withScope(()=>identityRequ
    if(path==='/api/admin/authentication'&&req.method==='GET')return json(res,200,await authentication.view(user,session));
    if(path==='/api/admin/authentication'&&req.method==='POST'){const result=await authentication.mutate(user,session,await readBody(req));await syncAuthentication();return json(res,200,result)}
    if(path==='/api/admin/connector-inventory'&&req.method==='POST'){const input=await readBody(req);if(!input||Object.keys(input).some(k=>k!=='connectorId'))throw new Fault(400,'Connector required');return json(res,200,await connectorRegistry.reviewInventory(user,input.connectorId))}
-   if(path==='/api/admin/connector-key'&&req.method==='POST'){await administration.require(user);if(identity&&!adminConfig.vaultKey)throw new Fault(503,'Configure the durable connector vault key before saving credentials');const input=await readBody(req);if(!input||input.connectorId!=='exa'||Object.keys(input).some(k=>!['connectorId','apiKey','expectedVersion'].includes(k)))throw new Fault(400,'Invalid service-key settings');const result=await exaService.configure(input,c=>administration.require(user,c));await administration.recordAudit(user,'exa','service-credentials');return json(res,200,result)}
-   if(path==='/api/admin/oauth'&&req.method==='POST'){await administration.require(user);if(identity&&!adminConfig.vaultKey)throw new Fault(503,'The operator must configure the durable connector vault key before saving credentials');const input=await readBody(req);if(!input||Object.keys(input).some(k=>!['connectorId','clientId','clientSecret','expectedVersion'].includes(k)))throw new Fault(400,'Invalid OAuth application settings');const result=await oauthBroker.configure(input.connectorId,input,c=>administration.require(user,c));await administration.recordAudit(user,input.connectorId,'oauth-application');return json(res,200,result)}
+   if(path==='/api/admin/connector-key'&&req.method==='POST'){await administration.require(user);if((identity||store.kind!=='file')&&!adminConfig.vaultKey)throw new Fault(503,'Configure the durable connector vault key before saving credentials');const input=await readBody(req);if(!input||input.connectorId!=='exa'||Object.keys(input).some(k=>!['connectorId','apiKey','expectedVersion'].includes(k)))throw new Fault(400,'Invalid service-key settings');const result=await exaService.configure(input,c=>administration.require(user,c));await administration.recordAudit(user,'exa','service-credentials');return json(res,200,result)}
+   if(path==='/api/admin/oauth'&&req.method==='POST'){await administration.require(user);if((identity||store.kind!=='file')&&!adminConfig.vaultKey)throw new Fault(503,'The operator must configure the durable connector vault key before saving credentials');const input=await readBody(req);if(!input||Object.keys(input).some(k=>!['connectorId','clientId','clientSecret','expectedVersion'].includes(k)))throw new Fault(400,'Invalid OAuth application settings');const result=await oauthBroker.configure(input.connectorId,input,c=>administration.require(user,c));await administration.recordAudit(user,input.connectorId,'oauth-application');return json(res,200,result)}
    if(path==='/api/connectors'&&req.method==='GET')return json(res,200,{connectors:await connectorRegistry.list(user)});
    if(path==='/api/connectors'&&req.method==='POST'){const b=await readBody(req);if(!b||Object.keys(b).some(k=>!['action','connectorId','tenantId'].includes(k)))throw new Fault(400,'Invalid connector request');const id=b.connectorId;if(connectorRegistry.services.has(id))throw new Fault(400,'This connector uses an administrator-managed service key; no personal connection is required');if(b.action==='disconnect'){const r=await oauthBroker.disconnect(user,id);await administration.recordAudit(user,id,'source-disconnected');return json(res,200,r)}await connectorRegistry.access(user,id);if(b.action==='start')return json(res,200,await oauthBroker.start(user,session.id,id));if(b.action==='tenants')return json(res,200,{tenants:await oauthBroker.tenants(user,id),allowedTenantIds:(await connectorRegistry.access(user,id)).tenantIds});if(b.action==='select'){const r=await oauthBroker.selectTenant(user,id,b.tenantId);await administration.recordAudit(user,id,'source-organisation');return json(res,200,r)}throw new Fault(400,'Unknown connector action')}
    if(path==='/api/admin/audit'&&req.method==='GET')return json(res,200,await adminAudit(store,administration,user,Object.fromEntries(url.searchParams)));
@@ -827,7 +1195,7 @@ const server=http.createServer((req,res)=>fileImports.withScope(()=>identityRequ
    if(path==='/api/publication'&&req.method==='GET')return json(res,200,await publications.status(user,url.searchParams.get('artefact')));
    if(path==='/api/publication'&&req.method==='POST'){const {artefact,...input}=await readBody(req);return json(res,200,await publications.update(user,artefact,input))}
    if(path==='/api/publication/access'&&req.method==='POST'){const {artefact,...input}=await readBody(req);return json(res,200,await publications.share(user,artefact,input))}
-   if(path==='/api/published'&&req.method==='GET'){const a=url.searchParams.get('artefact');return await publications.run(user,a,null,async()=>{const descriptor=await store.artefact(a),p=await publications.pointer(a);await scopeForCheck(user,a);return json(res,200,{title:descriptor.title,head:await store.head(a),releaseId:p.releaseId,version:p.version,user:await store.principal(user),recordClock:(await store.recordRead('record-clock','',a))?.version??0,recordTypes:Object.keys(await store.recordDefinitions(a,await store.head(a))),...(url.searchParams.get('meta')==='1'?{}:{chat:await viewerChat.messages(user,a),request:await (async()=>{const jobs=(await store.viewerRequests(user)).filter(j=>j.artefact===a).sort((x,y)=>y.createdMs-x.createdMs);return jobs[0]?viewerChat.public(jobs[0]):null})()})})})}
+   if(path==='/api/published'&&req.method==='GET'){const a=url.searchParams.get('artefact');return await publications.run(user,a,null,async()=>{const descriptor=await store.artefact(a),p=await publications.pointer(a);await scopeForCheck(user,a);return json(res,200,{title:descriptor.title,provisionalData:(await artefactFiles.state(user,a,'view',undefined,{metadataOnly:true})).datasets.filter(dataset=>dataset.provisional).map(dataset=>({name:dataset.name,...dataset.provisional})),head:await store.head(a),releaseId:p.releaseId,version:p.version,user:await store.principal(user),recordClock:(await store.recordRead('record-clock','',a))?.version??0,recordTypes:Object.keys(await store.recordDefinitions(a,await store.head(a))),...(url.searchParams.get('meta')==='1'?{}:{chat:await viewerChat.messages(user,a),request:await (async()=>{const jobs=(await store.viewerRequests(user)).filter(j=>j.artefact===a).sort((x,y)=>y.createdMs-x.createdMs);return jobs[0]?viewerChat.public(jobs[0]):null})()})})})}
    if(path==='/api/published/chat'){const body=req.method==='GET'?Object.fromEntries(url.searchParams):await readBody(req),a=body.artefact;return await publications.run(user,a,null,async()=>json(res,200,req.method==='GET'?await viewerChat.get(user,a,body.id):body.action==='stop'?await viewerChat.stop(user,a,body.id):await viewerChat.start(user,a,{text:body.text,requestId:body.requestId})))}
    if(path==='/api/source-data-settings'&&req.method==='POST'){const {artefact,...input}=await readBody(req);return json(res,200,await retainedData.update(user,artefact,input));}
    if(path==='/api/mcp-data-mode'&&req.method==='POST'){const body=await readBody(req);if(!body||Object.keys(body).some(k=>!['artefact','mode','sharing','expectedVersion','refresh'].includes(k)))throw new Fault(400,'Invalid connector data settings');const {artefact,...settings}=body;return json(res,200,await retainedData.updateLegacy(user,artefact,'connectors',settings));}
@@ -873,10 +1241,17 @@ const server=http.createServer((req,res)=>fileImports.withScope(()=>identityRequ
    if(path==='/api/workspace'&&req.method==='GET'){
     await scopeForCheck(user,artefact);const head=await store.head(artefact);let sourceAllowed=true,editAllowed=true;try{await store.authorize(user,artefact,'edit')}catch(e){if(e.status===403)editAllowed=false;else throw e}try{await store.authorize(user,artefact,'source')}catch(e){if(e.status===403)sourceAllowed=false;else throw e}const shared=await sharedExperiment(store,user,artefact),sharedIds=new Set(shared?.messages.map(m=>m.id)??[]),chat=(await store.messages(user,artefact)).filter(m=>!sharedIds.has(m.id));await store.authorize(user,artefact,'view');const artefactInfo=await store.artefact(artefact);if(identity&&artefact==='knowledge'&&!artefactInfo.owner)editAllowed=false;const currentRevision=sourceAllowed?await store.revision(head):null,collaboration=await store.collaboration(artefact),recordClock=(await store.recordRead('record-clock','',artefact))?.version??0,recordTypes=[];
     if(head)for(const type of Object.keys(await store.recordDefinitions(artefact,head)))recordTypes.push(await managedRecordInfo(store,user,artefact,head,{type}));
-    await store.authorize(user,artefact);return json(res,200,{head,kind:artefactInfo.kind??'web',project:['presentation','workbook'].includes(artefactInfo.kind)?publicProject(await (artefactInfo.kind==='workbook'?workbooks:presentations).current(user,artefact,head)):null,dataSources:sourceDescription(artefactInfo),recordState:{canManage:artefactInfo.owner===user,version:collaboration.version,clock:recordClock,types:recordTypes},dataVersion:(await store.artefact(artefact)).dataVersion??0,uploadedDatasetVersion:artefact==='none'?0:await artefactFiles.version(user,artefact),dataPolicy:await retainedData.info(user,artefact,{unmanaged:!!(sourceAllowed&&currentRevision&&artefactInfo.sourceArtefact==='knowledge'&&!connectedSourcePolicy(currentRevision.source).ok)}),permissions:{source:sourceAllowed,edit:editAllowed},sharedExample:shared,chat,turns:(await store.turns(user,artefact)).map(publicTurn),source:sourceAllowed?currentRevision?.source??EMPTY_SOURCE:undefined,modules:sourceAllowed?webModules(currentRevision):undefined,saves:await store.saves(user,artefact)});
+    await store.authorize(user,artefact);
+    const acquisition=await dataAcquisition.inspect(user,artefact),fileIndex=await artefactFiles.state(user,artefact,'view',undefined,{metadataOnly:true});
+    const currentDefinitions=fileIndex.dataPolicy?.mode==='snapshot'?fileIndex.dataPolicy.datasets:fileIndex.datasets;
+    return json(res,200,{head,kind:artefactInfo.kind??'web',project:['presentation','workbook'].includes(artefactInfo.kind)?publicProject(await (artefactInfo.kind==='workbook'?workbooks:presentations).current(user,artefact,head)):null,dataSources:sourceDescription(artefactInfo),dataAcquisition:{...acquisition,coverage:coverageStatus(acquisition.plan,currentDefinitions)},provisionalData:fileIndex.datasets.filter(dataset=>dataset.provisional).map(dataset=>({name:dataset.name,...dataset.provisional})),recordState:{canManage:artefactInfo.owner===user,version:collaboration.version,clock:recordClock,types:recordTypes},dataVersion:(await store.artefact(artefact)).dataVersion??0,uploadedDatasetVersion:artefact==='none'?0:await artefactFiles.version(user,artefact),dataPolicy:await retainedData.info(user,artefact,{unmanaged:!!(sourceAllowed&&currentRevision&&artefactInfo.sourceArtefact==='knowledge'&&!connectedSourcePolicy(currentRevision.source).ok)}),permissions:{source:sourceAllowed,edit:editAllowed},sharedExample:shared,chat,turns:(await store.turns(user,artefact)).map(publicTurn),source:sourceAllowed?currentRevision?.source??EMPTY_SOURCE:undefined,modules:sourceAllowed?webModules(currentRevision):undefined,saves:await store.saves(user,artefact)});
    }
    if(path==='/api/frame'&&req.method==='POST'){
-    const body=await readBody(req);if(['presentation','workbook'].includes((await store.artefact(body.artefact))?.kind))throw new Fault(400,'Native documents use their document preview');const f=body.published===true?await publications.run(user,body.artefact,null,()=>frames.issue(session,body.artefact,body.previous)):await frames.issue(session,body.artefact,body.previous);return json(res,200,{binding:f.binding,origin:f.origin,revision:f.revision,expires:f.expires,url:`${f.origin}/preview/${f.binding}/index.html?parent=${encodeURIComponent(origin)}`});
+    const body=await readBody(req);if(['presentation','workbook'].includes((await store.artefact(body.artefact))?.kind))throw new Fault(400,'Native documents use their document preview');const f=body.published===true?await publications.run(user,body.artefact,null,()=>frames.issue(session,body.artefact,body.previous)):await frames.issue(session,body.artefact,body.previous);let links={};
+    if(body.calculationLinks===true&&!body.published){
+     try{await store.authorize(user,body.artefact,'source');const rev=await store.revision(f.revision),modules=webModules(rev);links=preparationLabels(rev?.source,modules,preparationDefinitions(modules).definitions,{automaticLinks:true})}catch(error){if(error.status!==403)throw error}
+    }
+    return json(res,200,{links,binding:f.binding,origin:f.origin,revision:f.revision,expires:f.expires,url:`${f.origin}/preview/${f.binding}/index.html?parent=${encodeURIComponent(origin)}`});
    }
    if(path==='/api/bridge'&&req.method==='POST'){
     const body=await readBody(req);return json(res,200,await runtimeCall(session,body.binding,body.operation,body.payload));
@@ -886,7 +1261,9 @@ const server=http.createServer((req,res)=>fileImports.withScope(()=>identityRequ
    if(path==='/api/turn'&&req.method==='POST'){
     await editor(session);const body=validateTurnInput(await readBody(req,TURN_BODY_BYTES));const nativeTurn=['presentation','workbook'].includes((await store.artefact(body.artefact))?.kind);const review=nativeTurn?null:reviewIntent(body.prompt,body.intent);if(review&&!await store.head(body.artefact))throw new Fault(409,'Build a Spark before reviewing it');await scopeForCheck(user,body.artefact);if(identity&&body.artefact==='knowledge'&&!(await store.artefact(body.artefact)).owner)throw new Fault(409,'Use New Spark to create a named Spark before editing this starter');
     let modelSelection;if(body.mode==='pi'||review){const preference=await authoringModels.preference(store,user,body.artefact);const scripted=(process.env.CHAT_STREAM_FIXTURE==='1'||process.env.PRESENTATION_FIXTURE==='1'||process.env.WORKBOOK_FIXTURE==='1')&&/^\.phase0\/browser-test-/.test(process.env.STATE_DIR??'');const model=scripted?(preference.modelId?await authoringModels.resolve(preference.modelId):{provider:'fixture',id:'scripted',contextWindow:200000,maxTokens:65536,input:['text']}):await authoringModels.configured(preference.modelId,preference.settings);if(scripted)model.authoringSettings=preference.settings;if(!scripted)checkPromptContext(body.prompt,PI_SYSTEM_PROMPT,model,modelOutputLimit(model));modelSelection={version:preference.version,model};}
-    await store.authorize(user,body.artefact,'edit');const {turn,duplicate}=await store.turn(user,body.artefact,body.prompt,body.requestId,{modelSelection,kind:review?'review':'authoring'});if(!duplicate){const task=review?processReview(turn,session,review):processTurn(turn,body.mode);processing.add(task);task.finally(()=>processing.delete(task));}return json(res,202,{id:turn.id,status:turn.status});
+    await store.authorize(user,body.artefact,'edit');
+    const decision=body.dataDecision?await dataAcquisition.continuation(user,body.artefact,body.dataDecision):undefined;
+    const {turn,duplicate}=await store.turn(user,body.artefact,body.prompt,body.requestId,{modelSelection,inputHash:decision?.proposalId,kind:review?'review':'authoring'});if(!duplicate){const task=review?processReview(turn,session,review):processTurn(turn,body.mode,decision);processing.add(task);task.finally(()=>processing.delete(task));}return json(res,202,{id:turn.id,status:turn.status});
    }
    if(path==='/api/turn/resume'&&req.method==='POST'){
     await editor(session);const body=await readBody(req);if(typeof body?.id!=='string'||body.reply!==undefined&&(typeof body.reply!=='string'||!body.reply.trim()||body.reply.length>1000))throw new Fault(400,'Paused build and a bounded reply are required');const parent=await store.getTurn(body.id);if(!parent||parent.user!==user)throw new Fault(404,'Paused build unavailable');await scopeForCheck(user,parent.artefact);await store.authorize(user,parent.artefact,'edit');
@@ -921,7 +1298,7 @@ const server=http.createServer((req,res)=>fileImports.withScope(()=>identityRequ
   return await asset(res,resolve('dist',assets[path]),path.endsWith('.js')?'text/javascript':path.endsWith('.css')?'text/css':'text/html',{'Content-Security-Policy':csp,'Cache-Control':'no-store'});
  }catch(e){if(!res.headersSent)json(res,e.status??500,{...toolErrorPayload(e),error:e.status?e.message:'Service error: '+e.message});else res.end();}
 })));
-async function scopeForCheck(user,id){await syncAuthentication();if(identity&&!workspaceMember(identityConfig,await store.principal(user)))throw new Fault(403,'Workspace access is no longer available');await store.authorize(user,id);if(identity&&id==='knowledge'&&!(await store.artefact(id))?.owner)throw new Fault(403,'This legacy source starter is not a shared Spark. Create a Spark to use CC Brain.');return gateway.schema(user,id);}
+async function scopeForCheck(user,id){await syncAuthentication();if(identity&&!workspaceMember(identityConfig,await store.principal(user)))throw new Fault(403,'Workspace access is no longer available');await store.authorize(user,id);if(identity&&id==='knowledge'&&!(await store.artefact(id))?.owner)throw new Fault(403,'This legacy source starter is not a shared Spark. Create a Spark to use CC Brain.');await gateway.baseSchema(user,id);if(id!=='none')await artefactFiles.state(user,id);}
 const frameServer=http.createServer(async(req,res)=>{
  try{
   const url=new URL(req.url,`http://${req.headers.host}`);
@@ -932,14 +1309,14 @@ const frameServer=http.createServer(async(req,res)=>{
   if(runtimeMatch)return await asset(res,await runtimeAssetPath(runtimeMatch[1],runtimeMatch[2]),runtimeMatch[2].endsWith('.js')?'text/javascript':'text/css',{'Cache-Control':'public, max-age=31536000, immutable','Access-Control-Allow-Origin':'*'});
   const match=/^\/preview\/([a-f0-9]{64})\/(index.html|app.js|entry.js|app.css)$/.exec(url.pathname);if(!match)throw new Fault(404,'Not found');
   const b=await frames.forAsset(match[1],hostArtefact,id=>sessions.get(id));return await publications.binding(b,async()=>{
-  await scopeForCheck(b.user,b.artefact);const revision=await store.revision(b.revision);if(!revision)throw new Fault(404,'Revision unavailable');
+  const revision=await store.revision(b.revision);if(!revision)throw new Fault(404,'Revision unavailable');
   const runtime=await chartRuntime(revision);
   res.setHeader('Access-Control-Allow-Origin','*');res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','no-referrer');
   if(match[2]==='app.css'){res.writeHead(200,{'Content-Type':'text/css'});return res.end(revision.css??'')}
   if(match[2]==='app.js'){res.writeHead(200,{'Content-Type':'text/javascript'});return res.end(revision.code.replaceAll('/runtime/platform.js',`/runtime/${runtime.id}/platform.js`));}
-  if(match[2]==='entry.js'){res.writeHead(200,{'Content-Type':'text/javascript'});return res.end(`import {mount} from '/runtime/${runtime.id}/platform.js';import App from './app.js';mount(App);`);}
+  if(match[2]==='entry.js'){res.writeHead(200,{'Content-Type':'text/javascript'});return res.end(`import {mount} from '/runtime/${runtime.id}/platform.js';import App from './app.js';(${installChartSourceLinks.toString()})();(${installCalculationLinks.toString()})();mount(App);`);}
   res.setHeader('Content-Security-Policy',`default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'none'; img-src 'none'; font-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; worker-src 'none'; frame-ancestors ${origin}`);
-  res.writeHead(200,{'Content-Type':'text/html'});res.end(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/runtime/${runtime.id}/runtime.css">${revision.css?'<link rel="stylesheet" href="./app.css">':''}</head><body><div id="root"></div><script type="module" src="./entry.js"></script></body></html>`);
+  res.writeHead(200,{'Content-Type':'text/html'});res.end(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/runtime/${runtime.id}/runtime.css">${revision.css?'<link rel="stylesheet" href="./app.css">':''}<style>${reviewControlCss}</style></head><body><div id="root"></div><script type="module" src="./entry.js"></script></body></html>`);
  });}catch(e){json(res,e.status??500,toolErrorPayload(e));}
 });
 await mkdir(process.env.STATE_DIR??'.phase0',{recursive:true});

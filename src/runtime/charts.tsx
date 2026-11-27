@@ -9,5 +9,14 @@ export function formatMetric(value:number,unit:string){
 export function ChartFrame({label,height=400,children}:{label:string;height?:number;children:React.ReactNode}){
  return <div role="img" aria-label={label} style={{width:'100%',minWidth:0,height,color:'inherit',fontSize:12}}>{children}</div>;
 }
-export {SparkChart} from '../charts/spark-chart';
+import {SparkChart as Chart,type SparkChartProps} from '../charts/spark-chart';
+import {chartDatasetNames,readChartDataset,reviewChartDataset,getFlowReview,subscribeFlowReview} from './chart-datasets';
+export function SparkChart(props:SparkChartProps){
+ return <Chart {...props} sourceDatasets={chartDatasetNames(props.data,props.sourceDatasets)} readSource={readChartDataset} reviewSource={reviewChartDataset}/>;
+}
 export type {SparkChartProps} from '../charts/spark-chart';
+
+export function ExplainCalculation({preparation,step,label}:{preparation:string;step:string;label:string}){
+ const open=React.useSyncExternalStore(subscribeFlowReview,getFlowReview);
+ return open?<button data-calculation-link="true" type="button" onClick={()=>open(preparation,step)}>{label}</button>:null;
+}

@@ -1,3 +1,7 @@
+import {ReviewControl} from './review-tracker';
+import {DataCoverage} from './data-acquisition';
+import {SourceFileLink} from './source-file-link';
+import {HtmlSourceReview} from './html-source-review';
 import {ChartReview,datasetNameIssue,normalizeDatasetName,scaleOptions,shownValue,unitBadge,unitOption,unitOptions,type Measurement} from './chart-review';
 import React,{useEffect,useId,useLayoutEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
@@ -6,7 +10,7 @@ import {PythonAnalysisReview} from './python-analysis';
 import {FileScanBadge,FileSecurityPanel,type ScanReceipt} from './file-security';
 
 type Upload={malwareScan?:ScanReceipt;source?:{kind:string;url?:string;connector?:string;uri?:string;importedAt?:string;malwareScan?:string};id:string;name:string;format:string;sections:{label:string;rows:number}[]};
-type Dataset={acceptanceStatus?:string;checksCount?:number;rowCount?:number;flagged?:boolean;kind?:string;name:string;fileId?:string;fileIds?:string[];mode:'live'|'snapshot';version:number;region?:[number,number,number,number]|null;textRegion?:[number,number,number,number]|null;partitioned?:boolean;reviewSource?:boolean;spec:unknown};
+type Dataset={provisional?:{origin:string;reason:string};provisionalEvidence?:unknown[];acceptanceStatus?:string;checksCount?:number;rowCount?:number;flagged?:boolean;kind?:string;name:string;fileId?:string;fileIds?:string[];mode:'live'|'snapshot';version:number;region?:[number,number,number,number]|null;textRegion?:[number,number,number,number]|null;partitioned?:boolean;reviewSource?:boolean;spec:unknown};
 type ExtractionPlan={brief:string;target:string;version:number;fields:{id:string;label:string}[];sources:{fileId:string;subject:string}[];coverage:{fieldId:string;fileId:string;status:string;reason:string|null;searches:unknown[];captures:unknown[]}[]};
 type Inventory={extractionPlan?:ExtractionPlan|null;files:Upload[];datasets:Dataset[];chartDrafts?:{fileId:string;page:number;names:string[]}[]};
 type Api=(path:string,body?:unknown)=>Promise<any>;
@@ -18,20 +22,39 @@ type TableRow=Record<string,string|number|boolean|null>;
 type RecipeColumn={key:string;title?:string;type?:string;measurement?:Measurement};
 const displayValue=(value:TableRow[string]|undefined)=>value==null?'—':typeof value==='number'?value.toLocaleString(undefined,{maximumSignificantDigits:15}):String(value);
 
-function ExtractionWarnings({warnings}:{warnings?:unknown[]}){
- return <>{warnings?.map((warning,index)=>{
-  if(typeof warning==='string')return <p key={index}>{warning}</p>;
-  if(!warning||typeof warning!=='object'||!('issue' in warning)||typeof warning.issue!=='string')return null;
-  const location=[
-   'row' in warning&&typeof warning.row==='number'?'Row '+warning.row:'',
-   'column' in warning&&typeof warning.column==='number'?'Column '+warning.column:''
-  ].filter(Boolean).join(', ');
-  return <p key={index}>{location&&<strong>{location} · </strong>}{warning.issue}</p>;
- })}</>;
+type Issue={issue:string;row?:number;column?:number;field?:string;resultOffset?:number};
+type WarningTarget={field:string;row:number};
+function ExtractionWarnings({warnings,total=warnings?.length??0,load,onJump}:{warnings?:unknown[];total?:number;
+ load?:(offset:number)=>Promise<{warnings:unknown[]}>;onJump?:(issue:Issue)=>void}){
+ const [open,setOpen]=useState(false),[offset,setOffset]=useState(0);
+ const [items,setItems]=useState<unknown[]>([]),[error,setError]=useState('');
+ const latest=useRef(load);latest.current=load;
+ useEffect(()=>{
+  if(!open)return;
+  let active=true;setError('');setItems([]);
+  if(latest.current)latest.current(offset).then(data=>{if(active)setItems(data.warnings)},e=>{if(active)setError(e.message)});
+  else setItems((warnings??[]).slice(offset,offset+8));
+  return ()=>{active=false};
+ },[open,offset,warnings]);
+ if(!total)return null;
+ return <div className="extraction-warnings"><button type="button" aria-expanded={open} onClick={()=>setOpen(!open)}>
+  {open?'▾':'▸'} {total} extraction {total===1?'warning':'warnings'}</button>
+  {open&&<>{error?<p role="alert">{error}</p>:<ul>{items.map((item,i)=>{
+   const w=typeof item==='string'?{issue:item}:item as Issue;
+   if(!w?.issue)return null;
+   const location=[w.row&&'Row '+w.row,w.column&&'Column '+w.column].filter(Boolean).join(', ');
+   const label=(location?location+' · ':'')+w.issue;
+   return <li key={i}>{onJump&&w.field&&w.resultOffset!=null?<button type="button" onClick={()=>onJump(w)}>{label}</button>:label}</li>;
+  })}</ul>}{total>8&&<nav aria-label="Warning pages"><button disabled={!offset} onClick={()=>setOffset(offset-8)}>Previous warnings</button>
+   <small>{offset+1}–{Math.min(offset+8,total)} of {total}</small>
+   <button disabled={offset+8>=total} onClick={()=>setOffset(offset+8)}>Next warnings</button></nav>}</>}
+ </div>;
 }
 
-function SavedDataTable({rows,series,columns,previewColumns,editHeader}:{rows:TableRow[];series?:SavedSeries[];
- columns?:RecipeColumn[];previewColumns?:RecipeColumn[];editHeader?:(column:RecipeColumn,index:number)=>React.ReactNode}){
+function SavedDataTable({rows,series,columns,previewColumns,editHeader,target}:{rows:TableRow[];series?:SavedSeries[];
+ columns?:RecipeColumn[];previewColumns?:RecipeColumn[];target?:WarningTarget;editHeader?:(column:RecipeColumn,index:number)=>React.ReactNode}){
+ const selected=useRef<HTMLTableCellElement>(null);
+ useLayoutEffect(()=>{if(target){selected.current?.focus({preventScroll:true});selected.current?.scrollIntoView({block:'nearest',inline:'nearest'})}},[rows,target]);
  const periods=new Map(series?.flatMap(row=>row.entries.map(entry=>[entry.period,entry.periodLabel??entry.period] as const)));
  return <div className="dataset-table-scroll" tabIndex={0} role="region" aria-label="Dataset table">
   {series?<table className="dataset-table"><thead><tr><th scope="col">Series</th><th scope="col">Unit / scale</th>
@@ -59,7 +82,8 @@ function SavedDataTable({rows,series,columns,previewColumns,editHeader}:{rows:Ta
    {rows.map((row,index)=><tr key={index}>{columns?.map(column=>{
     const value=row[column.key];
     const measurement=previewColumns?previewColumns.find(item=>item.key===column.key)?.measurement:column.measurement;
-    return <td key={column.key}>{displayValue(typeof value==='number'&&measurement?shownValue({value,measurement}):value)}</td>;
+    const highlight=target?.row===index&&target.field===column.key;
+    return <td key={column.key} ref={highlight?selected:undefined} tabIndex={highlight?-1:undefined} className={highlight?'warning-target':undefined}>{displayValue(typeof value==='number'&&measurement?shownValue({value,measurement}):value)}</td>;
    })}</tr>)}
   </tbody></table>}
  </div>;
@@ -130,7 +154,7 @@ function CombinedReview({artefact,dataset,files,api,disabled,onClose,onExtend}:{
       const exact=cells.find(cell=>cell.column===Number(column)-1);
       return {png:image.png,boxes:region?[region]:exact?[exact.box]:cells.map(cell=>cell.box)};
      })
-   :['csv','xls','xlsx'].includes(file.format)
+   :['csv','json','xls','xlsx'].includes(file.format)
     ?api('/api/artefact-file-read',{artefact,fileId,section,startRow:sourceStart,limit:sourcePageSize}).then(grid=>({grid}))
     :api('/api/artefact-file-read',{artefact,fileId,section,row}).then(result=>({text:result.text}));
   void task.then(result=>{if(active)setSource(result)},error=>{if(active)setError(error.message)});
@@ -180,7 +204,7 @@ function CombinedReview({artefact,dataset,files,api,disabled,onClose,onExtend}:{
  }
  return <section className="combined-review" aria-label="Review combined dataset">
   <header className="artefact-files-header"><div className="artefact-file-actions"><button type="button" onClick={onClose}>← Datasets</button>
-   <h2>{dataset.name}</h2><button type="button" disabled={disabled} onClick={onExtend}>Edit merge</button></div></header>
+   <h2>{dataset.name}</h2><ReviewControl itemKey={'dataset/'+dataset.name} version={dataset.version}/><button type="button" disabled={disabled} onClick={onExtend}>Edit merge</button></div></header>
   {error&&<p role="alert">{error}</p>}
   <div className="combined-review-columns">
    <section className="combined-source" aria-label="Value source">
@@ -465,7 +489,7 @@ function PdfFileViewer({artefact,file,section,onSection,api}:{artefact:string;fi
  </div>;
 }
 
-export function ArtefactFilePanel({artefact,api,disabled,pane,paneMode,onFiles,onBusy,reviewName,onReviewOpened,onInspectAnalysis,editAnalysis,onEditOpened}:{artefact:string;api:Api;disabled:boolean;pane:HTMLDivElement|null;paneMode:'dataset'|'files';reviewName?:string|null;onInspectAnalysis?:(name:string)=>void;editAnalysis?:string|null;onEditOpened?:()=>void;onReviewOpened?:()=>void;onFiles:()=>void;onBusy:(busy:boolean)=>void}){
+export function ArtefactFilePanel({artefact,api,disabled,pane,paneMode,sourceNames,onInspectPreparation,coverageState,inventoryVersion,onContent,onFiles,onBusy,reviewName,onReviewOpened,onInspectAnalysis,editAnalysis,onEditOpened}:{artefact:string;api:Api;disabled:boolean;pane:HTMLDivElement|null;paneMode:'dataset'|'files';sourceNames?:string[];onInspectPreparation?:()=>void;coverageState:any;inventoryVersion:string;onContent:(content:{artefact:string;files:boolean;datasets:boolean})=>void;reviewName?:string|null;onInspectAnalysis?:(name:string)=>void;editAnalysis?:string|null;onEditOpened?:()=>void;onReviewOpened?:()=>void;onFiles:()=>void;onBusy:(busy:boolean)=>void}){
  const picker=useRef<HTMLInputElement>(null);
  const toolbar=useRef<HTMLDivElement>(null);
  const uploadCurrent=useRef<(files:File[])=>Promise<void>>(async()=>{});
@@ -481,20 +505,34 @@ export function ArtefactFilePanel({artefact,api,disabled,pane,paneMode,onFiles,o
  const [pending,setPending]=useState(false);
  const [removeConfirm,setRemoveConfirm]=useState<string|null>(null);
  const [removeFileConfirm,setRemoveFileConfirm]=useState<string|null>(null);
+ const [html,setHtml]=useState<{file:Upload;dataset?:Dataset}|null>(null);
  const [viewFile,setViewFile]=useState<Upload|null>(null);
  const [combined,setCombined]=useState<Dataset|null>(null);
  const [analysisName,setAnalysisName]=useState<string|null>(null);
  const [analysisPath,setAnalysisPath]=useState<string[]>([]),[sourceJump,setSourceJump]=useState<string|null>(null);
  const [analysisNavigationRevision,setAnalysisNavigationRevision]=useState(0);
  const [analysisRecipes,setAnalysisRecipes]=useState<{name:string;version:number;inputs?:any[];columns?:RecipeColumn[]}[]>([]);
- const catalogueEntries:Dataset[]=[...visibleDatasets,...analysisRecipes.filter(recipe=>!inventory.datasets.some(dataset=>dataset.name===recipe.name)).map((recipe):Dataset=>({name:recipe.name,kind:'analysis',mode:'snapshot',version:recipe.version,spec:{columns:recipe.columns??[]}}))].filter(dataset=>{
+ const hasFiles=inventory.files.length>0;
+ const hasDatasets=!!(inventory.datasets.length||inventory.chartDrafts?.length||inventory.extractionPlan||analysisRecipes.length);
+ useEffect(()=>{onContent({artefact,files:hasFiles,datasets:hasDatasets})},[artefact,hasFiles,hasDatasets,onContent]);
+ // Follow the saved recipe inputs, preserving the distinction between the queried
+ // dataset and the extracts used to build it.
+ const chartInputs=new Set(sourceNames);
+ if(sourceNames)for(const name of chartInputs){
+  const dataset=inventory.datasets.find(d=>d.name===name);
+  const inputs=dataset?.kind==='combined'?(dataset.spec as CombinedSpec)?.inputs?.map(i=>i.dataset):
+   analysisRecipes.find(r=>r.name===name)?.inputs?.map(i=>i.query?.name);
+  for(const input of inputs??[])if(input)chartInputs.add(input);
+ }
+ const catalogueEntries:Dataset[]=[...(sourceNames?inventory.datasets:visibleDatasets),...analysisRecipes.filter(recipe=>!inventory.datasets.some(dataset=>dataset.name===recipe.name)).map((recipe):Dataset=>({name:recipe.name,kind:'analysis',mode:'snapshot',version:recipe.version,spec:{columns:recipe.columns??[]}}))].filter(dataset=>{
+  if(sourceNames&&!chartInputs.has(dataset.name))return false;
   if(sourceJump&&dataset.name!==sourceJump)return false;
-  const kind=['analysis','combined'].includes(dataset.kind??'')?dataset.kind:'file';
+  const kind=['analysis','combined','provisional'].includes(dataset.kind??'')?dataset.kind:'file';
   if(!sourceJump&&datasetFilter!=='all'&&datasetFilter!==kind)return false;
   const recipe=analysisRecipes.find(item=>item.name===dataset.name),columns=(dataset.spec as {columns?:RecipeColumn[]})?.columns??[];
   const words=[dataset.name,...columns.flatMap(column=>[column.key,column.title]),...inventory.files.filter(file=>file.id===dataset.fileId||dataset.fileIds?.includes(file.id)).map(file=>file.name),...recipe?.inputs?.map(input=>input.query?.name??input.record?.type)??[]].filter(Boolean).join(' ').toLowerCase();
   return !!sourceJump||words.includes(datasetSearch.trim().toLowerCase());
- }).sort((a,b)=>a.name.localeCompare(b.name));
+ }).sort((a,b)=>Number(sourceNames?.includes(b.name)??false)-Number(sourceNames?.includes(a.name)??false)||a.name.localeCompare(b.name));
  const [composeBase,setComposeBase]=useState<Dataset|null>(null);
  const [composing,setComposing]=useState(false);
  const [composeName,setComposeName]=useState(''),[composeSources,setComposeSources]=useState<string[]>([]),[composeKeys,setComposeKeys]=useState<string[]>([]);
@@ -511,7 +549,7 @@ export function ArtefactFilePanel({artefact,api,disabled,pane,paneMode,onFiles,o
  const [chartFile,setChartFile]=useState<Upload|null>(null);
  const [openChartDraft,setOpenChartDraft]=useState(false);
  const [editing,setEditing]=useState(false);
- const [saved,setSaved]=useState<{name:string;offset:number;page:any}|null>(null);
+ const [saved,setSaved]=useState<{name:string;offset:number;page:any;target?:WarningTarget}|null>(null);
  const [openDataset,setOpenDataset]=useState<string|null>(null);
  const [grid,setGrid]=useState<any>(null);
  const [section,setSection]=useState(1);
@@ -535,7 +573,7 @@ export function ArtefactFilePanel({artefact,api,disabled,pane,paneMode,onFiles,o
   mounted.current=true;
   void refresh().catch(error=>{if(mounted.current)setError(error.message)});
   return ()=>{mounted.current=false};
- },[artefact,disabled,pane,paneMode]);
+ },[artefact,disabled,pane,paneMode,inventoryVersion]);
 
  async function upload(files:File[]){
   if(disabled||inFlight.current||!files.length)return;
@@ -550,7 +588,7 @@ export function ArtefactFilePanel({artefact,api,disabled,pane,paneMode,onFiles,o
    for(const file of files){
     if(!mounted.current)break;
     try{
-     if(file.size>16*1024**2)throw new Error('File exceeds 16 MB');
+     if(file.size>32*1024**2)throw new Error('File exceeds 32 MiB');
      await api('/api/artefact-files',{artefact,name:file.name,bytes:await encoded(file)});
      count++;
     }catch(error){errors.push(file.name+' — '+(error as Error).message)}
@@ -604,7 +642,7 @@ export function ArtefactFilePanel({artefact,api,disabled,pane,paneMode,onFiles,o
   };
  },[disabled,pane]);
  useEffect(()=>{
-  if(!pane||paneMode==='files'){setCombined(null);setComposing(false);setChartFile(null);setChartDataset(null);setEditing(false);setRemoveConfirm(null)}
+  if(!pane||paneMode==='files'){setHtml(null);setCombined(null);setComposing(false);setChartFile(null);setChartDataset(null);setEditing(false);setRemoveConfirm(null)}
   if(!pane||paneMode==='dataset'){setViewFile(null);setRemoveFileConfirm(null)}
  },[pane,paneMode]);
  useEffect(()=>{
@@ -615,7 +653,7 @@ export function ArtefactFilePanel({artefact,api,disabled,pane,paneMode,onFiles,o
   const rows=file?.sections[section-1]?.rows;
   setDetecting(false);setPreview(null);
   setRecipe(rows?JSON.stringify({section,startRow:1,endRow:rows,columns:[{key:'value',column:1,type:'text'}]},null,2):'');
-  if(!rows||!file||!['csv','xls','xlsx'].includes(file.format))return;
+  if(!rows||!file||!['csv','json','xls','xlsx'].includes(file.format))return;
   setDetecting(true);setError('');
   void api('/api/file-datasets/suggest',{artefact,fileId:file.id,section})
    .then(result=>{if(mounted.current&&recipeRequest.current===request)setRecipe(JSON.stringify(result,null,2))},
@@ -668,19 +706,21 @@ export function ArtefactFilePanel({artefact,api,disabled,pane,paneMode,onFiles,o
   finally{setPending(false)}
  }
 
- async function inspectSaved(name:string,offset=0,grouped=inventory.datasets.some(dataset=>dataset.name===name&&dataset.kind==='chart')){
+ async function inspectSaved(name:string,offset=0,grouped=inventory.datasets.some(dataset=>dataset.name===name&&dataset.kind==='chart'),target?:WarningTarget){
   const request=++savedRequest.current;
   setOpenDataset(name);setError('');
   try{
    const page=await api('/api/query',{artefact,query:{dataset:'uploaded-file',name,offset,limit:10,...(grouped?{shape:'series'}:{})}});
-   if(mounted.current&&savedRequest.current===request)setSaved({name,offset,page:{...page,grouped}});
+   if(mounted.current&&savedRequest.current===request)setSaved({name,offset,page:{...page,grouped},target});
   }catch(error){if(mounted.current&&savedRequest.current===request)setError((error as Error).message)}
  }
 
  function editDataset(dataset:Dataset){
+  if(dataset.kind==='provisional'){void inspectSaved(dataset.name);return}
   if(dataset.kind==='analysis'&&onInspectAnalysis){onInspectAnalysis(dataset.name);return}
   if(dataset.kind==='analysis'){setAnalysisName(dataset.name);setAnalysisPath([]);setSourceJump(null);return}
   const file=inventory.files.find(item=>item.id===dataset.fileId);
+  if(file&&['html','htm'].includes(file.format)){setHtml({file,dataset});return}
   if(file?.format==='pdf'){
    savedRequest.current++;setSaved(null);setOpenDataset(null);
    setEditing(false);setRemoveConfirm(null);setOpenChartDraft(false);setChartDataset(dataset);setChartFile(file);
@@ -688,7 +728,7 @@ export function ArtefactFilePanel({artefact,api,disabled,pane,paneMode,onFiles,o
   }
   selectDataset(dataset);
  }
- function returnToAnalysis(){savedRequest.current++;recipeRequest.current++;gridRequest.current++;setAnalysisNavigationRevision(value=>value+1);setSourceJump(null);setCombined(null);setChartFile(null);setChartDataset(null);setEditing(false);setOpenDataset(null);setSaved(null);void refresh().catch(error=>setError(error.message))}
+ function returnToAnalysis(){setHtml(null);savedRequest.current++;recipeRequest.current++;gridRequest.current++;setAnalysisNavigationRevision(value=>value+1);setSourceJump(null);setCombined(null);setChartFile(null);setChartDataset(null);setEditing(false);setOpenDataset(null);setSaved(null);void refresh().catch(error=>setError(error.message))}
  function openAnalysisSource(target:string,index:number){
   const dataset=inventory.datasets.find(item=>item.name===target);if(!dataset){setError('Source dataset is no longer available.');return}
   setError('');setCombined(null);setChartFile(null);setChartDataset(null);setEditing(false);
@@ -701,6 +741,7 @@ export function ArtefactFilePanel({artefact,api,disabled,pane,paneMode,onFiles,o
   }
  }
  function createDataset(file:Upload){
+  if(['html','htm'].includes(file.format)){setHtml({file});return}
   setEditing(false);setRemoveConfirm(null);
   if(file.format==='pdf'){setOpenChartDraft(false);setChartDataset(null);setChartFile(file);return}
   newDataset(file.id);
@@ -837,12 +878,12 @@ export function ArtefactFilePanel({artefact,api,disabled,pane,paneMode,onFiles,o
  }
 
  return <div className="artefact-file-toolbar" ref={toolbar}>
-  <input ref={picker} type="file" aria-label="Choose Spark files" accept=".pdf,.md,.csv,.xls,.xlsx,.pptx,.docx" multiple hidden
+  <input ref={picker} type="file" aria-label="Choose Spark files" accept=".json,.html,.htm,.pdf,.md,.csv,.xls,.xlsx,.pptx,.docx" multiple hidden
    onChange={event=>{void upload(Array.from(event.currentTarget.files??[]));event.currentTarget.value=''}}/>
   {!pane&&pending&&<span role="status">Uploading files…</span>}
   {!pane&&notice&&<span role="status">{notice}</span>}
   {!pane&&error&&<p role="alert">{error}</p>}
-  {pane&&createPortal(<section className={'artefact-files dataset-pane'+(chartFile?' dataset-chart-open':'')} aria-label={paneMode==='files'?'Spark files':'Spark datasets'}>
+  {pane&&createPortal(<section className={'artefact-files dataset-pane'+(chartFile||html?' dataset-chart-open':'')} aria-label={paneMode==='files'?'Spark files':'Spark datasets'}>
    {paneMode==='dataset'&&analysisName!==null&&[analysisName,...analysisPath].map((frame,index)=><div className="analysis-navigation-frame" hidden={!!sourceJump||index!==analysisPath.length} key={artefact+':'+index+':'+frame}><PythonAnalysisReview editorOnly onInspect={()=>onInspectAnalysis?.(frame)} artefact={artefact} name={frame} backLabel={index?'← Back to '+[analysisName,...analysisPath][index-1]:undefined} refreshKey={analysisNavigationRevision} datasets={inventory.datasets} api={api} disabled={disabled} onOpenDataset={target=>openAnalysisSource(target,index)} onClose={()=>{if(index){setAnalysisPath(path=>path.slice(0,index-1));setAnalysisNavigationRevision(value=>value+1)}else{setAnalysisName(null);setAnalysisPath([]);returnToAnalysis()}}} onSaved={()=>void refresh()}/></div>)}
    {paneMode==='dataset'&&sourceJump&&<header className="analysis-source-navigation"><button type="button" onClick={returnToAnalysis}>← Back to {analysisPath.at(-1)??(analysisName||'New analysis')}</button><span>Source dataset · current version</span><strong>{sourceJump}</strong></header>}
    {paneMode==='files'?<>
@@ -879,19 +920,22 @@ export function ArtefactFilePanel({artefact,api,disabled,pane,paneMode,onFiles,o
      {notice&&<p role="status">{notice}</p>}
      {error&&<p role="alert">{error}</p>}
     </div>
-   </>:analysisName!==null&&!sourceJump?null:combined?<CombinedReview artefact={artefact} dataset={combined} files={inventory.files} api={api} disabled={disabled}
+   </>:analysisName!==null&&!sourceJump?null:html?<HtmlSourceReview key={html.file.id+'/'+(html.dataset?.name??'new')} artefact={artefact} file={html.file} dataset={html.dataset} api={api} disabled={disabled}
+    onClose={()=>sourceJump?returnToAnalysis():setHtml(null)} onSaved={()=>{setHtml(null);if(sourceJump)returnToAnalysis();else void refresh().catch(e=>setError(e.message))}}/>:combined?<CombinedReview artefact={artefact} dataset={combined} files={inventory.files} api={api} disabled={disabled}
     onClose={()=>{if(sourceJump)returnToAnalysis();else{setCombined(null);void refresh().catch(error=>setError(error.message))}}}
     onExtend={()=>{void api('/api/artefact-files?artefact='+encodeURIComponent(artefact)).then((result:Inventory)=>{
      const current=result.datasets.find(dataset=>dataset.name===combined.name);
      if(current){setInventory(result);startComposition(current)}
-    }).catch(error=>setError(error.message))}}/>:!chartFile?<>{!sourceJump&&<header className="artefact-files-header"><div className="artefact-file-actions"><h2>Datasets</h2>
+    }).catch(error=>setError(error.message))}}/>:!chartFile?<>{!sourceJump&&!sourceNames&&<header className="artefact-files-header"><div className="artefact-file-actions"><h2>Datasets</h2>
     <button type="button" disabled={disabled||pending||!inventory.datasets.length} onClick={()=>setAnalysisName('')}>New Python analysis</button>
     <button type="button" disabled={disabled||pending||visibleDatasets.filter(dataset=>dataset.kind!=='combined').length<2}
      onClick={()=>startComposition(null)}>Combine datasets</button>
     {!!flaggedCount&&<label><input type="checkbox" checked={showFlagged} onChange={event=>setShowFlagged(event.target.checked)}/> Show flagged ({flaggedCount})</label>}
    </div></header>}
    <div className="artefact-files-body">
-   {inventory.extractionPlan&&<details className="artefact-file-plan">
+   {!sourceNames&&!sourceJump&&onInspectPreparation&&<section className="dataset-calculation-link"><div><strong>Dashboard calculations</strong><p>See how this Spark turns saved rows into the values on screen.</p></div><button type="button" onClick={onInspectPreparation}>Inspect calculation</button></section>}
+   {!sourceNames&&!sourceJump&&<DataCoverage state={coverageState}/>}
+   {!sourceNames&&inventory.extractionPlan&&<details className="artefact-file-plan">
     <summary>Extraction plan · {inventory.extractionPlan.target}</summary>
     <p>{inventory.extractionPlan.brief}</p>
     <table><thead><tr><th>Field</th>{inventory.extractionPlan.sources.map(source=><th key={source.fileId}>{source.subject}</th>)}</tr></thead>
@@ -919,39 +963,43 @@ export function ArtefactFilePanel({artefact,api,disabled,pane,paneMode,onFiles,o
      <button type="button" disabled={!!datasetNameIssue(composeName)||composeSources.length<2||!effectiveKeys.length} onClick={()=>void saveComposition()}>Save combined dataset</button></div>
    </fieldset>}
    <section className="dataset-catalog" aria-label="Dataset catalogue">
-    {!sourceJump&&<><div className="dataset-catalog-overview"><div><span className="analysis-eyebrow">Available to this Spark</span><h3>{inventory.datasets.length} datasets</h3><p>{inventory.files.length} {inventory.files.length===1?'source file':'source files'} <span>·</span> {analysisRecipes.length} Python {analysisRecipes.length===1?'analysis':'analyses'}</p></div><button type="button" onClick={onFiles}>Manage source files</button></div>
-    <div className="dataset-catalog-tools"><label><Search size={15}/><input type="search" aria-label="Search datasets" placeholder="Search datasets, fields or sources" value={datasetSearch} onChange={event=>setDatasetSearch(event.target.value)}/></label><select aria-label="Dataset type" value={datasetFilter} onChange={event=>setDatasetFilter(event.target.value)}><option value="all">All datasets</option><option value="file">File extracts</option><option value="analysis">Python analyses</option><option value="combined">Combined datasets</option></select></div></>}
+    {!sourceNames&&!sourceJump&&<><div className="dataset-catalog-overview"><div><span className="analysis-eyebrow">Available to this Spark</span><h3>{inventory.datasets.length} datasets</h3><p>{inventory.files.length} {inventory.files.length===1?'source file':'source files'} <span>·</span> {analysisRecipes.length} Python {analysisRecipes.length===1?'analysis':'analyses'}</p></div><button type="button" onClick={onFiles}>Manage source files</button></div>
+    <div className="dataset-catalog-tools"><label><Search size={15}/><input type="search" aria-label="Search datasets" placeholder="Search datasets, fields or sources" value={datasetSearch} onChange={event=>setDatasetSearch(event.target.value)}/></label><select aria-label="Dataset type" value={datasetFilter} onChange={event=>setDatasetFilter(event.target.value)}><option value="all">All datasets</option><option value="file">File extracts</option><option value="analysis">Python analyses</option><option value="combined">Combined datasets</option><option value="provisional">Provisional search data</option></select></div></>}
     <ul className="dataset-catalog-grid" aria-label="Saved datasets">{catalogueEntries.map(dataset=>{
      const file=inventory.files.find(file=>file.id===dataset.fileId),analysis=analysisRecipes.find(recipe=>recipe.name===dataset.name),configuredOnly=!inventory.datasets.some(item=>item.name===dataset.name);
-     const columns=((dataset.spec as {columns?:RecipeColumn[]})?.columns??[]),kind=dataset.kind==='analysis'?'Python analysis':dataset.kind==='combined'?'Combined data':'File extract';
+     const columns=((dataset.spec as {columns?:RecipeColumn[]})?.columns??[]),kind=dataset.kind==='analysis'?'Python analysis':dataset.kind==='combined'?'Combined data':dataset.kind==='provisional'?'Provisional search data':'File extract';
      const sources=dataset.kind==='analysis'?analysis?.inputs?.map(input=>input.query?.name??input.record?.type??input.query?.dataset).filter(Boolean):dataset.kind==='combined'?dataset.fileIds?.map(id=>inventory.files.find(file=>file.id===id)?.name):[file?.name];
      const expanded=openDataset===dataset.name;
      return <li key={dataset.name} className={'dataset-card '+(expanded?'dataset-card-expanded':'')}>
-      <header><span className={'dataset-kind-icon kind-'+(dataset.kind??'file')}>{dataset.kind==='analysis'?<Workflow size={19}/>:dataset.kind==='combined'?<Layers3 size={19}/>:<Table2 size={19}/>}</span><div><small>{kind}</small><h3>{dataset.name}</h3></div><span className={'dataset-state '+(configuredOnly?'needs-run':dataset.flagged?'needs-review':'')}>{configuredOnly?'Not run':dataset.flagged?'Needs review':'Ready'}</span>
-       {!configuredOnly&&<details className="dataset-card-menu"><summary aria-label={'More actions for '+dataset.name}>···</summary><div>{flagControl(dataset)}<button type="button" disabled={disabled||pending} onClick={()=>setRemoveConfirm(dataset.name)}>{dataset.kind==='analysis'?'Remove output':'Remove dataset'}</button></div></details>}
+      <header><span className={'dataset-kind-icon kind-'+(dataset.kind??'file')}>{dataset.kind==='analysis'?<Workflow size={19}/>:dataset.kind==='combined'?<Layers3 size={19}/>:<Table2 size={19}/>}</span><div><small>{sourceNames&&!sourceNames.includes(dataset.name)?'Source extract · ':''}{kind}</small><h3>{sourceNames?<button className="dataset-name-link" onClick={()=>dataset.kind==='combined'?setCombined(dataset):editDataset(dataset)}>{dataset.name}</button>:dataset.name}</h3></div>{expanded&&<ReviewControl itemKey={'dataset/'+dataset.name} version={dataset.version}/>}<span className={'dataset-state '+(configuredOnly?'needs-run':dataset.flagged?'needs-review':'')}>{configuredOnly?'Not run':dataset.provisionalEvidence?.length?'Provisional':dataset.flagged?'Needs review':'Ready'}</span>
+       {!sourceNames&&!configuredOnly&&<details className="dataset-card-menu"><summary aria-label={'More actions for '+dataset.name}>···</summary><div>{flagControl(dataset)}<button type="button" disabled={disabled||pending} onClick={()=>setRemoveConfirm(dataset.name)}>{dataset.kind==='analysis'?'Remove output':'Remove dataset'}</button></div></details>}
       </header>
-      <p className="dataset-card-source" title={sources?.join(', ')}>{dataset.kind==='analysis'?<ArrowRight size={13}/>:<FileText size={13}/>}<span>{sources?.join(' + ')||'Managed inputs'}{dataset.kind==='analysis'&&' → '+dataset.name}</span></p>
+      <p className="dataset-card-source" title={sources?.join(', ')}>{dataset.kind==='analysis'?<ArrowRight size={13}/>:<FileText size={13}/>}<span>{dataset.kind==='combined'?dataset.fileIds?.map((id,i)=>{const source=inventory.files.find(f=>f.id===id);return source&&<React.Fragment key={id}>{i>0&&' + '}<SourceFileLink name={source.name} url={source.source?.url}/></React.Fragment>}):file?<SourceFileLink name={file.name} url={file.source?.url}/>:sources?.join(' + ')||(dataset.kind==='provisional'?'User-approved search excerpts':'Managed inputs')}{dataset.kind==='analysis'&&' → '+dataset.name}</span></p>
       <div className="dataset-card-fields">{columns.slice(0,5).map(column=><span key={column.key} title={column.type??''}>{column.title??column.key}</span>)}{columns.length>5&&<small>+{columns.length-5}</small>}</div>
-      <div className="dataset-card-meta"><span>{columns.length} fields</span>{dataset.rowCount!==undefined&&<span>{dataset.rowCount.toLocaleString()} rows</span>}<span>{configuredOnly?'Script v'+analysis?.version:dataset.mode==='snapshot'?'Snapshot':'Live'}</span>{dataset.kind==='analysis'&&analysis&&<span>Python v{analysis.version}</span>}{dataset.kind==='analysis'&&!configuredOnly&&<span>{dataset.acceptanceStatus==='passed'?`${dataset.checksCount??0} examples passed`:'Unchecked'}</span>}</div>
-      <footer><button type="button" className="dataset-card-primary" aria-label={(dataset.kind==='analysis'?'Inspect analysis ':dataset.kind==='combined'?'Review combined data ':dataset.reviewSource?'Review source for ':'Edit ')+dataset.name} disabled={disabled||pending} onClick={()=>dataset.kind==='combined'?setCombined(dataset):editDataset(dataset)}>{dataset.kind==='analysis'?'Inspect analysis':dataset.kind==='combined'?'Review combined data':dataset.reviewSource?'Review source':'Edit extraction'}<ArrowRight size={13}/></button>
+      <div className="dataset-card-meta">{sourceNames&&<span>Current v{dataset.version}</span>}<span>{columns.length} fields</span>{dataset.rowCount!==undefined&&<span>{dataset.rowCount.toLocaleString()} rows</span>}<span>{configuredOnly?'Script v'+analysis?.version:dataset.mode==='snapshot'?'Snapshot':'Live'}</span>{dataset.kind==='analysis'&&analysis&&<span>Python v{analysis.version}</span>}{dataset.kind==='analysis'&&!configuredOnly&&<span>{dataset.acceptanceStatus==='passed'?`${dataset.checksCount??0} examples passed`:'Unchecked'}</span>}</div>
+      <footer><button type="button" className="dataset-card-primary" aria-label={(dataset.kind==='analysis'?'Inspect analysis ':dataset.kind==='combined'?'Review combined data ':(dataset.reviewSource||file&&['htm','html'].includes(file.format))?'Review source for ':'Edit ')+dataset.name} disabled={disabled||pending} onClick={()=>dataset.kind==='combined'?setCombined(dataset):editDataset(dataset)}>{dataset.kind==='analysis'?'Inspect analysis':dataset.kind==='combined'?'Review combined data':dataset.kind==='provisional'?'Review evidence':(dataset.reviewSource||file&&['htm','html'].includes(file.format))?'Review source':'Edit extraction'}<ArrowRight size={13}/></button>
        {dataset.kind==='analysis'&&<button type="button" aria-label={'Edit script '+dataset.name} onClick={()=>{setAnalysisName(dataset.name);setAnalysisPath([]);setSourceJump(null)}}>Edit script</button>}
        {!configuredOnly&&<button type="button" aria-label={(expanded?'Hide data for ':'View data for ')+dataset.name} aria-expanded={expanded} onClick={()=>{if(expanded){savedRequest.current++;setOpenDataset(null);setSaved(null)}else void inspectSaved(dataset.name)}}>{expanded?'Hide data':'View data'}</button>}
       </footer>
       {expanded&&(saved?.name===dataset.name?<section className="saved-dataset-results" aria-label="Saved extraction results">
-       <small>Available to this Spark · {saved.page.totalRows} {saved.page.grouped?'series':'rows'}{saved.page.provenance.periodUnit&&' · '+saved.page.provenance.periodUnit+' periods'}</small><ExtractionWarnings warnings={saved.page.provenance.warnings}/>
-       {saved.page.rows.length?<SavedDataTable rows={saved.page.rows} series={saved.page.grouped?saved.page.rows:undefined} columns={columns}/>:<p>No rows</p>}
+       <small>Available to this Spark · {saved.page.totalRows} {saved.page.grouped?'series':'rows'}{saved.page.provenance.periodUnit&&' · '+saved.page.provenance.periodUnit+' periods'}</small><ExtractionWarnings key={dataset.name+':'+saved.page.provenance.recipeVersion} warnings={saved.page.provenance.warnings}
+        total={saved.page.provenance.warningCount??saved.page.provenance.warnings?.length}
+        load={saved.page.provenance.warningCount!=null&&!saved.page.grouped?offset=>api('/api/file-datasets/warnings',{artefact,name:dataset.name,offset,version:saved.page.provenance.recipeVersion}):undefined}
+        onJump={issue=>{if(issue.resultOffset!=null&&issue.field)void inspectSaved(dataset.name,issue.resultOffset,false,{row:0,field:issue.field})}}/>{dataset.kind==='provisional'&&<details open><summary>Approved search evidence</summary>{saved.page.rows.map((row:any)=><div key={row.id}>{Object.entries(row.source.evidence).map(([field,reading]:[string,any])=><blockquote key={field}><strong>{field}: {String(reading.sourceValue)}</strong>{reading.kind==='proposed-label'&&<small>Proposed label · not quoted verbatim</small>}<p>{reading.quote}</p><details><summary>Search context</summary><p>{reading.excerpt}</p></details><a href={reading.url} target="_blank" rel="noopener noreferrer">{reading.title}</a></blockquote>)}</div>)}</details>}
+       {saved.page.rows.length?<SavedDataTable rows={saved.page.rows} target={saved.target} series={saved.page.grouped?saved.page.rows:undefined} columns={columns}/>:<p>No rows</p>}
        {saved.page.provenance.footnotes?.length>0&&<details><summary>Footnotes</summary><ul>{saved.page.provenance.footnotes.map((note:{marker:string;text:string|null})=><li key={note.marker}>[{note.marker}] {note.text??'Definition outside selection'}</li>)}</ul></details>}
        {(saved.offset>0||saved.page.nextOffset!==null)&&<div className="artefact-file-actions"><button type="button" disabled={!saved.offset} onClick={()=>void inspectSaved(dataset.name,Math.max(0,saved.offset-10))}>Previous</button><span>{saved.offset+1}–{saved.offset+saved.page.rows.length} of {saved.page.totalRows}</span><button type="button" disabled={saved.page.nextOffset===null} onClick={()=>void inspectSaved(dataset.name,saved.page.nextOffset)}>Next</button></div>}
       </section>:!error&&<p role="status">Loading data…</p>)}
       {removeConfirm===dataset.name&&<div className="dataset-remove-confirm"><span>Remove {dataset.kind==='analysis'?'output for ':''}{dataset.name}?</span><button type="button" disabled={pending} onClick={()=>void remove(dataset)}>Confirm removal</button><button type="button" onClick={()=>setRemoveConfirm(null)}>Cancel</button></div>}
      </li>;
     })}</ul>
-    {!catalogueEntries.length&&<div className="dataset-catalog-empty"><Database size={25}/><h3>{datasetSearch?'No matching datasets':'Build a dataset from your sources'}</h3><p>{datasetSearch?'Try a source name or field name.':'Extract a table from a file or use Python to calculate from saved data.'}</p>{!inventory.files.length&&<button type="button" onClick={onFiles}>Open Files</button>}</div>}
+    {sourceNames&&!catalogueEntries.length&&<p role="status">No matching source datasets are available in the current catalogue.</p>}
+    {!sourceNames&&!catalogueEntries.length&&<div className="dataset-catalog-empty"><Database size={25}/><h3>{datasetSearch?'No matching datasets':'Build a dataset from your sources'}</h3><p>{datasetSearch?'Try a source name or field name.':'Extract a table from a file or use Python to calculate from saved data.'}</p>{!inventory.files.length&&<button type="button" onClick={onFiles}>Open Files</button>}</div>}
    </section>
-   {!!inventory.chartDrafts?.length&&<section className="dataset-draft-section"><h3>Extractions to review</h3>{inventory.chartDrafts.map(draft=>{const file=inventory.files.find(file=>file.id===draft.fileId);return file&&<div className="dataset-draft-card" key={draft.fileId}><div><strong>{draft.names.join(', ')||'PDF extraction'}</strong><small>{file.name} · Page {draft.page}</small></div><button type="button" disabled={disabled||pending} onClick={()=>{setChartDataset(null);setOpenChartDraft(true);setChartFile(file)}}>Review draft</button></div>})}</section>}
-   {!!inventory.files.length&&<details className="dataset-source-section" open={!inventory.datasets.length}><summary>Create from a source file · {inventory.files.length} files</summary>{inventory.files.map(file=><div className="dataset-source-row" key={file.id}><FileText size={16}/><div><strong>{file.name}</strong><small>{file.format.toUpperCase()} · {visibleDatasets.filter(dataset=>dataset.fileId===file.id).length} extracts</small></div><button type="button" disabled={disabled||pending} onClick={()=>createDataset(file)}>New dataset<span className="sr-only"> from {file.name}</span></button></div>)}</details>}
+   {!sourceNames&&!!inventory.chartDrafts?.length&&<section className="dataset-draft-section"><h3>Extractions to review</h3>{inventory.chartDrafts.map(draft=>{const file=inventory.files.find(file=>file.id===draft.fileId);return file&&<div className="dataset-draft-card" key={draft.fileId}><div><strong>{draft.names.join(', ')||'PDF extraction'}</strong><small>{file.name} · Page {draft.page}</small></div><button type="button" disabled={disabled||pending} onClick={()=>{setChartDataset(null);setOpenChartDraft(true);setChartFile(file)}}>Review draft</button></div>})}</section>}
+   {!sourceNames&&!!inventory.files.length&&<details className="dataset-source-section" open={!inventory.datasets.length}><summary>Create from a source file · {inventory.files.length} files</summary>{inventory.files.map(file=><div className="dataset-source-row" key={file.id}><FileText size={16}/><div><strong><SourceFileLink name={file.name} url={file.source?.url}/></strong><small>{file.format.toUpperCase()} · {visibleDatasets.filter(dataset=>dataset.fileId===file.id).length} extracts</small></div><button type="button" disabled={disabled||pending} onClick={()=>createDataset(file)}>New dataset<span className="sr-only"> from {file.name}</span></button></div>)}</details>}
   {editing&&<fieldset disabled={disabled||pending}>
-   <legend>{selectedRecipe?.name??'New dataset'}</legend>
+   <legend>{selectedRecipe?.name??'New dataset'} {selectedRecipe&&<ReviewControl itemKey={'dataset/'+selectedRecipe.name} version={selectedRecipe.version}/>}</legend>
    <label>File <select aria-label="File" value={fileId} onChange={event=>selectFile(event.target.value,true)}>
     <option value="">Choose a file</option>
     {inventory.files.map(file=><option key={file.id} value={file.id}>{file.name}</option>)}
@@ -981,7 +1029,7 @@ export function ArtefactFilePanel({artefact,api,disabled,pane,paneMode,onFiles,o
      recipeRequest.current++;setDetecting(false);setRecipe(event.target.value);setPreview(null);
     }} spellCheck={false}/>
    </details>
-   {inventory.files.some(file=>file.id===fileId&&['csv','xls','xlsx'].includes(file.format))&&
+   {inventory.files.some(file=>file.id===fileId&&['csv','json','xls','xlsx'].includes(file.format))&&
     <button type="button" disabled={detecting} onClick={()=>detectRecipe(inventory.files.find(file=>file.id===fileId),section)}>Detect columns</button>}
    <div className="artefact-file-actions">
     <button type="button" disabled={detecting||!!nameIssue||!fileId||!recipe} onClick={()=>void configure(true)}>Preview rows</button>
@@ -993,7 +1041,7 @@ export function ArtefactFilePanel({artefact,api,disabled,pane,paneMode,onFiles,o
   </fieldset>}
   {notice&&<p role="status">{notice}</p>}
   {error&&<p role="alert">{error}</p>}
-  </div></>:<ChartReview artefact={artefact} fileId={chartFile.id} fileName={chartFile.name} reextract={chartDataset&&chartDataset.kind!=='chart'?{name:chartDataset.name,page:(chartDataset.spec as {section:number}).section}:undefined} existing={chartDataset?.kind==='chart'?{name:chartDataset.name,version:chartDataset.version,page:(chartDataset.spec as {section:number}).section,region:chartDataset.region,textRegion:chartDataset.textRegion,partitioned:chartDataset.partitioned}:null} pageNumbers={chartFile.sections.map(part=>Number(part.label.replace('Page ',''))).filter(Number.isInteger)}
+  </div></>:<ChartReview reviewStatus={chartDataset&&<ReviewControl itemKey={'dataset/'+chartDataset.name} version={chartDataset.version}/>} artefact={artefact} fileId={chartFile.id} fileName={chartFile.name} fileUrl={chartFile.source?.url} reextract={chartDataset&&chartDataset.kind!=='chart'?{name:chartDataset.name,page:(chartDataset.spec as {section:number}).section}:undefined} existing={chartDataset?.kind==='chart'?{name:chartDataset.name,version:chartDataset.version,page:(chartDataset.spec as {section:number}).section,region:chartDataset.region,textRegion:chartDataset.textRegion,partitioned:chartDataset.partitioned}:null} pageNumbers={chartFile.sections.map(part=>Number(part.label.replace('Page ',''))).filter(Number.isInteger)}
    openDraft={openChartDraft} reservedNames={inventory.datasets.map(dataset=>dataset.name)} api={api} onClose={()=>{if(sourceJump)returnToAnalysis();else{setChartFile(null);setChartDataset(null)}}} onSaved={(datasets:Dataset[])=>{
     const names=new Set(datasets.map(dataset=>dataset.name));
     setInventory(current=>({...current,datasets:[...current.datasets.filter(item=>!names.has(item.name)),...datasets]}));

@@ -1,8 +1,30 @@
 import {test} from 'node:test';import assert from 'node:assert/strict';import {mkdtempSync,rmSync,writeFileSync,chmodSync} from 'node:fs';import {tmpdir} from 'node:os';import {join} from 'node:path';import {randomUUID} from 'node:crypto';
-import {ExaGateway,exaKey} from '../src/server/connectors/exa.mjs';import {EXA_SEARCH_TYPES} from '../src/shared/search-types.mjs';import {exaSettings} from '../src/server/source-settings.mjs';import {ExperimentGateway} from '../src/server/experiments.mjs';import {Store} from '../src/server/store.mjs';import {DataGateway} from '../src/server/data.mjs';import {manageExperiment} from '../src/server/experiment-management.mjs';import {Publications} from '../src/server/publications.mjs';
+import {ExaGateway,exaKey,webResearchPage} from '../src/server/connectors/exa.mjs';import {EXA_SEARCH_TYPES} from '../src/shared/search-types.mjs';import {exaSettings} from '../src/server/source-settings.mjs';import {ExperimentGateway} from '../src/server/experiments.mjs';import {Store} from '../src/server/store.mjs';import {DataGateway} from '../src/server/data.mjs';import {manageExperiment} from '../src/server/experiment-management.mjs';import {Publications} from '../src/server/publications.mjs';
 const response=()=>Response.json({requestId:'provider-id',resolvedSearchType:'auto',costDollars:{total:0.001},results:[{id:'page-1',url:'https://example.com/article',title:'Public evidence',highlights:['Untrusted web excerpt'],text:'Body'},{id:'bad-link',url:'javascript:alert(1)'}]});
 function fixture(t){const dir=mkdtempSync(join(tmpdir(),'exa-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));return new Store(dir)}
 const a={id:'spark',dataVersion:0,exa:{enabled:true,searchTypes:EXA_SEARCH_TYPES.map(t=>t.id)}};
+test('search preserves bounded research excerpts while marking them unusable as dataset observations',async t=>{
+ const sent=[],exa=new ExaGateway({keyProvider:async()=> 'secret',fetcher:async(_url,options)=>{
+  sent.push(JSON.parse(options.body));return Response.json({results:[{url:'https://example.com/results.pdf',title:'Results report',highlights:['Revenue 100; discovery evidence'],text:'Bounded research body'}]});
+ }});
+ const s=fixture(t),spark=await s.createExperiment('full',{title:'Research and original-source data',sourceArtefact:'none',exa:{enabled:true,searchTypes:['auto']},requestId:randomUUID()}),gateway=new ExperimentGateway(new DataGateway('base'),s,'outer',{exa});
+ for(const text of [undefined,true,false]){
+  const result=await gateway.query('full',spark.id,{dataset:'exa',query:'find report',...(text===undefined?{}:{text})});
+  assert.equal(sent.at(-1).contents.highlights,true);assert.equal(!!sent.at(-1).contents.text,text===true);
+  assert.deepEqual(result.rows[0].highlights,['Revenue 100; discovery evidence']);assert.equal(result.rows[0].text,'Bounded research body');
+  assert.equal(result.provenance.usage,'research-evidence');assert.equal(result.provenance.datasetObservations,false);assert.match(result.provenance.guidance,/without explicit user UI approval/);
+ }
+ const {sourceObservationDiagnostics}=await import('../src/server/compiler.mjs');
+ assert.deepEqual(sourceObservationDiagnostics("const hits=[{title:'Results',highlights:['Revenue 100']}];",{hasSourceEvidence:true}),[]);
+ assert.equal(sourceObservationDiagnostics("const metrics=[{company:'A',revenue:100},{company:'B',revenue:200}];",{hasSourceEvidence:true}).length,1);
+});
+test('native research captures preserve excerpts and their restriction against using them as observation data',async()=>{
+ const {PresentationResearch}=await import('../src/server/presentation-data.mjs');
+ const original={rows:[{id:'old',url:'https://example.com/old.pdf',title:'Old report',highlights:['Original excerpt'],text:'Original body'}],complete:false,nextCursor:null,provenance:{source:'exa',query:'old report'}};
+ const access={store:{authorize:async()=>{},recordRead:async()=>null},verify:async()=>{},read:async()=>original};
+ const research=new PresentationResearch(access,{user:'owner',artefact:'spark'});research.entries=[{kind:'web',query:{dataset:'exa'},response:{},capturedAt:'2025-01-01'}];research.lineage=async()=>({});
+ const result=await research.inspect({read:0});assert.deepEqual(result.rows[0].highlights,['Original excerpt']);assert.equal(result.rows[0].text,'Original body');assert.equal(result.provenance.datasetObservations,false);assert.deepEqual(webResearchPage(result).rows,result.rows);
+});
 test('all enabled Exa types reach the fixed host endpoint and results carry honest coverage/provenance',async()=>{
  const sent=[],exa=new ExaGateway({keyProvider:async()=> 'secret-sentinel',fetcher:async(url,options)=>{sent.push({url,...options});return response()}});
  for(const {id}of EXA_SEARCH_TYPES){const result=await exa.search('owner',a,{dataset:'exa',query:'public market research',type:id,limit:5});const req=sent.at(-1);assert.equal(req.url,'https://api.exa.ai/search');assert.equal(req.redirect,'error');assert.equal(req.headers['x-api-key'],'secret-sentinel');assert.equal(JSON.parse(req.body).type,id);assert.equal(JSON.parse(req.body).numResults,5);assert.equal(result.rows.length,1);assert.equal(result.rows[0].url,'https://example.com/article');assert.equal(result.complete,false);assert.equal(result.nextCursor,null);assert.equal(result.provenance.requestedSearchType,id);assert.match(result.provenance.coverage,/not an exhaustive/);assert.ok(!JSON.stringify(result).includes('secret-sentinel'))}

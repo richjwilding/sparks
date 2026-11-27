@@ -63,3 +63,24 @@ test('activity explains stages and projects only counts, retaining source privac
  p.accept({type:'tool_execution_end',toolCallId:'live'});p.accept({type:'message_start',message:{role:'assistant'}});p.accept({type:'message_end',message:{role:'assistant',content:[{type:'text',text:'Your live search page is ready.'}]}});await p.complete();const result=p.result();assert.equal(result.text,'Your live search page is ready.');assert.equal(result.activity.steps.length,2);for(const sentinel of ['private-search-sentinel','private-document-sentinel','private-token-sentinel'])assert.ok(!JSON.stringify(result).includes(sentinel));p.dispose();
 });
 test('concurrent same-tool activity never attributes one result count to the other call',()=>{const p=new VisibleProgress(async()=>{});for(const id of ['one','two'])p.accept({type:'tool_execution_start',toolName:'search_sources',toolCallId:id});p.toolResult('search',{rows:Array(3).fill({})});assert.ok(p.data.steps.every(s=>!s.detail.includes('3')));p.dispose()});
+
+test('one automatic continuation stays anchored to the original request',async()=>{
+ const {chatTimeline}=await import('../src/client/activity-sequence.mjs');
+ const request={id:'one',role:'user',turnId:'first',text:'Build a report'};
+ const parent={id:'first',kind:'authoring',status:'paused',resumedBy:'child',progress:{}};
+ const child={id:'child',kind:'authoring',status:'running',automaticContinuation:true,resumeOf:'first',progress:{}};
+ assert.deepEqual(chatTimeline([request],[parent,child]),[{kind:'message',message:request},{kind:'turn',turn:child}]);
+});
+
+test('activity duration spans automatic continuation live and after completion, while manual resumes start fresh',async()=>{
+ const {chatTimeline}=await import('../src/client/activity-sequence.mjs');
+ const request={id:'q',role:'user',turnId:'first'};
+ const parent={id:'first',started:1000,durationMs:70000,status:'paused',progress:{}};
+ const child={id:'next',automaticContinuation:true,resumeOf:'first',started:71500,status:'running',progress:{}};
+ assert.equal(chatTimeline([request],[parent,child])[1].turn.started,1000);
+ const done={...child,status:'succeeded',durationMs:18000};
+ const answer={id:'a',role:'assistant',turnId:'next',durationMs:18000};
+ assert.equal(chatTimeline([request,answer],[parent,done])[1].message.durationMs,88500);
+ assert.equal(chatTimeline([answer],[{...done,activityStarted:1000}])[0].message.durationMs,88500);
+ assert.equal(chatTimeline([answer],[parent,{...done,automaticContinuation:false}])[0].message.durationMs,18000);
+});

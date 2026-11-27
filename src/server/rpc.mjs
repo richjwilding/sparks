@@ -18,14 +18,18 @@ export class Rpc extends EventEmitter {
    const event=e=>{onEvent?.(e);if(e.type==='agent_settled'){settled=true;settlePause?.();done()}};
    const cancel=()=>{this.stop().catch(()=>this.close());fail(Error('Operation cancelled'))};
    this.on('event',event);this.on('failure',fail);signal?.addEventListener('abort',cancel,{once:true});
-   timer=setTimeout(async()=>{
+   const remaining=()=>typeof timeout==='function'?timeout():timeout;
+   const started=Date.now();
+   const expire=async()=>{
+    if(typeof timeout==='function'&&remaining()>0){timer=setTimeout(expire,remaining());return;}
     pausing=true;
-    const error=pauseError=Object.assign(Error('Pi turn exceeded '+Math.round(timeout/1000)+' second budget'),{code:'BUILD_TIMEOUT'});
+    const error=pauseError=Object.assign(Error('Pi turn exceeded '+Math.round((Date.now()-started)/1000)+' second budget'),{code:'BUILD_TIMEOUT'});
     // Let Pi persist its aborted response/session before closing the worker.
     // No further model work starts while we wait for this bounded shutdown.
     try{await this.command('clear_queue',{},2000);await this.command('abort',{},5000);if(!settled)await new Promise(resolve=>{const wait=setTimeout(resolve,2000);settlePause=()=>{clearTimeout(wait);resolve()}})}catch{}
     this.failure=error;this.close();fail(error);
-   },timeout);
+   };
+   timer=setTimeout(expire,Math.max(1,remaining()));
    if(signal?.aborted){cancel();return;}
    this.command('prompt',{message}).then(r=>{accepted=true;if(r?.disposition==='handled')settled=true;done()},fail);
   });

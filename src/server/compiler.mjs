@@ -1,3 +1,4 @@
+import {reviewablePdfTable} from './report-comparison.mjs';
 import ts from 'typescript';
 import {uploadedQueryError} from './uploaded-query.mjs';
 import {sourceDeclarations} from './primary-source.mjs';
@@ -21,7 +22,7 @@ export function runProcess(command, args, input, { timeout = 60000, signal, cwd,
     signal?.addEventListener('abort',cancel,{once:true});if(signal?.aborted)cancel();
   });
 }
-export function literalUploadedQueries(source){
+export function inspectUploadedReads(source){
  const file=ts.createSourceFile('App.tsx',source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
  const bindings=new Set();
  for(const statement of file.statements){
@@ -30,21 +31,43 @@ export function literalUploadedQueries(source){
   if(imports&&ts.isNamedImports(imports))for(const item of imports.elements)
    if(['query','useQuery'].includes((item.propertyName??item.name).text))bindings.add(item.name.text);
  }
- const queries=[];
- // Resolve visible const aliases without executing JavaScript. Parameters and
- // mutable declarations stop lookup so an outer constant cannot mask a dynamic value.
- function binds(node,name){return ts.isIdentifier(node)?node.text===name:(ts.isObjectBindingPattern(node)||ts.isArrayBindingPattern(node))&&node.elements.some(element=>ts.isBindingElement(element)&&binds(element.name,name))}
- function resolve(node,seen=new Set()){
-  while(node&&(ts.isParenthesizedExpression(node)||ts.isAsExpression(node)||ts.isSatisfiesExpression(node)))node=node.expression;
-  if(!node||!ts.isIdentifier(node)||seen.has(node))return node;
-  seen.add(node);const name=node.text;
-  for(let scope=node.parent;scope;scope=scope.parent){
-   if(ts.isFunctionLike(scope)&&scope.parameters.some(parameter=>binds(parameter.name,name)))return undefined;
-   if(ts.isBlock(scope)||ts.isSourceFile(scope))for(const statement of scope.statements){
-    if(!ts.isVariableStatement(statement))continue;
-    for(const declaration of statement.declarationList.declarations)if(binds(declaration.name,name))return ts.isIdentifier(declaration.name)&&statement.declarationList.flags&ts.NodeFlags.Const?resolve(declaration.initializer,seen):undefined;
+ const queries=[],unresolvedHelpers=new Set();
+ if(!bindings.size)return {queries,unresolvedHelpers:[]};
+ // Bind names in this source only. Nothing is executed or loaded from imports.
+ const program=ts.createProgram([file.fileName],{noLib:true,noResolve:true,jsx:ts.JsxEmit.Preserve},{
+  getSourceFile:name=>name===file.fileName?file:undefined,fileExists:name=>name===file.fileName,readFile:name=>name===file.fileName?source:undefined,
+  getDefaultLibFileName:()=>'',writeFile(){},getCurrentDirectory:()=>'',getDirectories:()=>[],getCanonicalFileName:name=>name,useCaseSensitiveFileNames:()=>true,getNewLine:()=>'\n'
+ });
+ const checker=program.getTypeChecker(),calls=new Map(),reads=[],written=new Set();
+ function symbol(node){return ts.isShorthandPropertyAssignment(node.parent)?checker.getShorthandAssignmentValueSymbol(node.parent):checker.getSymbolAtLocation(node)}
+ function markWrite(node){
+  while(ts.isPropertyAccessExpression(node)||ts.isElementAccessExpression(node))node=node.expression;
+  if(ts.isIdentifier(node))written.add(symbol(node));
+ }
+ function index(node){
+  if(ts.isCallExpression(node)&&ts.isIdentifier(node.expression)){
+   const callee=symbol(node.expression);
+   if(callee){
+    if(!calls.has(callee))calls.set(callee,[]);
+    calls.get(callee).push(node);
+    if(bindings.has(node.expression.text)&&callee.declarations?.some(ts.isImportSpecifier)&&node.arguments.length)reads.push(node);
    }
   }
+  if(ts.isBinaryExpression(node)&&node.operatorToken.kind>=ts.SyntaxKind.FirstAssignment&&node.operatorToken.kind<=ts.SyntaxKind.LastAssignment)markWrite(node.left);
+  if(ts.isDeleteExpression(node))markWrite(node.expression);
+  if((ts.isPrefixUnaryExpression(node)||ts.isPostfixUnaryExpression(node))&&[ts.SyntaxKind.PlusPlusToken,ts.SyntaxKind.MinusMinusToken].includes(node.operator))markWrite(node.operand);
+  ts.forEachChild(node,index);
+ }
+ index(file);
+ let argumentsByParameter=new Map();
+ function resolve(node,seen=new Set()){
+  while(node&&(ts.isParenthesizedExpression(node)||ts.isAsExpression(node)||ts.isSatisfiesExpression(node)))node=node.expression;
+  if(!node||!ts.isIdentifier(node))return node;
+  const binding=symbol(node),decl=binding?.valueDeclaration;
+  if(!decl||seen.has(decl)||written.has(binding))return undefined;
+  seen.add(decl);
+  if(argumentsByParameter.has(decl))return resolve(argumentsByParameter.get(decl),seen);
+  if(ts.isVariableDeclaration(decl)&&ts.isIdentifier(decl.name)&&decl.parent.flags&ts.NodeFlags.Const)return resolve(decl.initializer,seen);
   return undefined;
  }
  function literal(node,seen=new Set()){
@@ -63,16 +86,31 @@ export function literalUploadedQueries(source){
   }
   seen.delete(node);return properties;
  }
- function visit(node){
-  if(ts.isCallExpression(node)&&ts.isIdentifier(node.expression)&&bindings.has(node.expression.text)&&node.arguments.length){
-   const properties=propertiesOf(node.arguments[0]);
-   if(properties?.get('dataset')==='uploaded-file'&&typeof properties.get('name')==='string')queries.push(Object.fromEntries(properties));
-  }
-  ts.forEachChild(node,visit);
+ function record(read){
+  const fields=propertiesOf(read.arguments[0]);
+  if(fields?.get('dataset')!==undefined&&fields.get('dataset')!=='uploaded-file')return true;
+  if(fields?.get('dataset')!=='uploaded-file'||typeof fields.get('name')!=='string')return false;
+  queries.push(Object.fromEntries(fields));return true;
  }
- if(bindings.size)visit(file);
- return queries;
+ for(const read of reads){
+  // Pair parameters with one caller at a time so names and query options stay together.
+  let fn=read.parent,name;
+  for(;fn;fn=fn.parent){
+   if(ts.isFunctionDeclaration(fn)){name=fn.name;break}
+   if((ts.isArrowFunction(fn)||ts.isFunctionExpression(fn))&&ts.isVariableDeclaration(fn.parent)&&fn.parent.parent.flags&ts.NodeFlags.Const){name=fn.parent.name;break}
+  }
+  const binding=name&&ts.isIdentifier(name)?symbol(name):undefined;
+  const callers=binding&&!written.has(binding)?calls.get(binding):undefined;
+  if(!callers?.length){if(!record(read)&&binding)unresolvedHelpers.add(name.text);continue}
+  for(const call of callers){
+   argumentsByParameter=new Map(fn.parameters.map((parameter,i)=>[parameter,call.arguments[i]]));
+   if(!record(read))unresolvedHelpers.add(name.text);
+  }
+  argumentsByParameter.clear();
+ }
+ return {queries,unresolvedHelpers:[...unresolvedHelpers]};
 }
+export function literalUploadedQueries(source){return inspectUploadedReads(source).queries}
 export function uploadedQueryDiagnostics(source){return [...new Set(literalUploadedQueries(source).map(query=>{const error=uploadedQueryError(query,{partial:true});return error?'Uploaded dataset '+JSON.stringify(query.name)+': '+error:null}).filter(Boolean))]}
 export function literalUploadedDatasetNames(source){
  return [...new Set(literalUploadedQueries(source).map(query=>query.name))];
@@ -105,7 +143,7 @@ export function uploadedDatasetDiagnostics(names,priorNames,requiredFiles,{files
  const covered=new Set(names.flatMap(name=>sourceIds(byName.get(name))));
  const reviewedSources=dataset=>{
   const visit=(item,seen)=>{if(!item||seen.has(item.name))return [];seen.add(item.name);
-   if(item.kind==='chart'&&item.textRegion)return sourceIds(item);
+   if(reviewablePdfTable(item))return sourceIds(item);
    const names=item.kind==='combined'?item.spec.inputs.map(input=>input.dataset):item.kind==='analysis'?item.recipe?.inputs?.filter(input=>input.query?.dataset==='uploaded-file').map(input=>input.query.name)??[]:[];
    return names.flatMap(name=>visit(byName.get(name),seen));
   };return visit(dataset,new Set());
@@ -132,21 +170,36 @@ export function embeddedUploadedObservations(source){
  const file=ts.createSourceFile('App.tsx',source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
  const numeric=node=>!!node&&(ts.isNumericLiteral(node)||
   ts.isPrefixUnaryExpression(node)&&[ts.SyntaxKind.MinusToken,ts.SyntaxKind.PlusToken].includes(node.operator)&&ts.isNumericLiteral(node.operand));
+ // Distinguish common rendering/configuration constants from observation rows.
+ // This remains a structural check, not a proof of semantic provenance.
+ const configuration=new Set(['style','styles','layout','options','config','configuration','axis','axes','domain','bounds','margin','padding','font','legend','palette','theme',
+  'width','height','size','min','max','minimum','maximum','limit','offset','index','order','id','code','strokeWidth','fontSize','tickCount','threshold','target','columns',
+  'year','period','date','fiscalYear','quarter','month','opacity','alpha','radius','barSize','lineWidth','strokeOpacity','fillOpacity']);
+ const fieldsFor=node=>new Map(node.properties.filter(property=>ts.isPropertyAssignment(property)&&
+  (ts.isIdentifier(property.name)||ts.isStringLiteral(property.name))).map(property=>[property.name.text,property.initializer]));
+ const measurements=(node,depth=0)=>{
+  if(depth>3)return 0;if(numeric(node))return 1;
+  if(ts.isArrayLiteralExpression(node))return node.elements.reduce((n,item)=>n+measurements(item,depth+1),0);
+  if(ts.isObjectLiteralExpression(node))return [...fieldsFor(node)].reduce((n,[key,value])=>n+(configuration.has(key)?0:measurements(value,depth+1)),0);
+  return 0;
+ };
  let embedded=false;
  function visit(node){
   if(ts.isArrayLiteralExpression(node)){
    let observations=0;
    for(const entry of node.elements){
     if(!ts.isObjectLiteralExpression(entry))continue;
-    const fields=new Map(entry.properties.filter(property=>ts.isPropertyAssignment(property)&&
-      (ts.isIdentifier(property.name)||ts.isStringLiteral(property.name))).map(property=>[property.name.text,property.initializer]));
+    const fields=fieldsFor(entry);
     const metric=fields.get('metric')??fields.get('series');
     const period=fields.get('year')??fields.get('period')??fields.get('category');
     const dated=period&&(ts.isNumericLiteral(period)||ts.isStringLiteralLike(period))&&
      /^(?:19|20)\d{2}(?:-\d{2}(?:-\d{2})?)?$/.test(period.text);
     const named=metric&&ts.isStringLiteralLike(metric)&&
      (numeric(fields.get('prior'))||period&&(numeric(period)||ts.isStringLiteralLike(period)));
-    if(numeric(fields.get('value'))&&(dated||named))observations++;
+    const identity=[...fields].some(([key,value])=>!['key','type','color','format','unit','currency'].includes(key)&&ts.isStringLiteralLike(value)&&!!value.text.trim());
+    const direct=[...fields].some(([key,value])=>key!=='value'&&!configuration.has(key)&&numeric(value));
+    const grouped=[...fields].some(([key,value])=>!configuration.has(key)&&(ts.isObjectLiteralExpression(value)||ts.isArrayLiteralExpression(value))&&measurements(value)>=2);
+    if(numeric(fields.get('value'))&&(dated||named)||identity&&(direct||grouped))observations++;
     if(observations>=2){embedded=true;return}
    }
   }
@@ -154,6 +207,10 @@ export function embeddedUploadedObservations(source){
  }
  visit(file);
  return embedded;
+}
+export function sourceObservationDiagnostics(source,{hasSourceEvidence=false}={}){
+ return hasSourceEvidence&&embeddedUploadedObservations(source)
+  ?['Embedded observation rows found. Derive displayed metrics from saved dataset query results, including summary cards and fallback states. Web search is discovery, not permission to copy source figures into code. Failed or rejected source imports must remain explicit gaps.'] : [];
 }
 export async function compileCandidate(source, {signal, mode='light', modules={},executor=process.env.BUILD_EXECUTOR??containerEngine().engine}={}) {
   const queryDiagnostics=[source,...Object.values(modules)].flatMap(uploadedQueryDiagnostics);if(queryDiagnostics.length)return {ok:false,diagnostics:queryDiagnostics,timings:{},executor};

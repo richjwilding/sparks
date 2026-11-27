@@ -36,12 +36,19 @@ export function comparisonReading(groups,{series,period:selectedPeriod,denominat
 }
 
 export function isPdfComparison(prompt,files){
- return files.length>=2&&/\b(compar(?:e|es|ing|ison)|side[ -]by[ -]side|versus|vs\.?)\b/i.test(prompt)&&
-  /\b(reports?|pdfs?|files?|uploads?|uploaded|dash?boa?rd|visuali[sz]\w*|chart|plot)\b/i.test(prompt);
+ return files.length>=2&&/\b(compar(?:e|es|ing|ison)|side[ -]by[ -]side|versus|vs\.?)\b/i.test(prompt);
+}
+
+export function reviewablePdfTable(dataset){
+ if(dataset?.kind!=='chart'||dataset.flagged)return false;
+ if(dataset.textRegion)return true;
+ const recipe=dataset.recipe;
+ return dataset.reviewSource===true&&recipe?.method==='pdf-text'&&Number.isInteger(recipe.page)&&recipe.page>0&&
+  !!recipe.fileHash&&Array.isArray(recipe.sourceRows)&&recipe.sourceRows.length>0&&recipe.sourceRows.every(row=>Number.isInteger(row)&&row>0);
 }
 
 export async function reportComparison({files,datasets,query},plan){
- const extracts=datasets.filter(item=>item.kind==='chart'&&item.textRegion&&!item.flagged&&files.some(file=>file.id===item.fileId));
+ const extracts=datasets.filter(item=>reviewablePdfTable(item)&&files.some(file=>file.id===item.fileId));
  const cache=new Map();
  const load=async dataset=>{
   if(!cache.has(dataset.name)){

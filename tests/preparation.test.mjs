@@ -69,3 +69,150 @@ test('the common inspector discovers saved Python analyses even when no JavaScri
  assert.deepEqual(result.definitions,[]);assert.deepEqual(result.analyses,[{name:'saved_analysis',path:'analysis/saved_analysis.py',version:2}]);
  permitted=false;await assert.rejects(review.inspect('viewer','spark'),/Denied/);
 });
+
+test('explanation repairs schema failures during drafting and review before saving',async()=>{
+ const revision={id:'r1',project:{format:'spark-web-project-v1',modules:{'data/prepare.ts':module}}};
+ const saved=[],requests=[],store={authorize:async()=>{},head:async()=>revision.id,revision:async()=>revision,recordRead:async()=>null,recordWrite:async(...args)=>saved.push(args.at(-1))};
+ const output={summary:'Keep records with matching keys.',steps:[{id:'match',title:'Match records',text:'Find the matching amount.'},{id:'included',title:'Keep matches',text:'Keep rows with a matching amount.'}]};
+ const model=async req=>{
+  requests.push(req);
+  if(requests.length===1||requests.length===3)throw Object.assign(Error('Schema mismatch'),{code:'MODEL_OUTPUT_FORMAT',validationIssue:{path:'/steps/0/text',rule:'maxLength'}});
+  assert.equal(req.input.validationFeedback.rule,'maxLength');
+  return {output};
+ };
+ const reviewer=new PreparationReview({store,model});
+ assert.deepEqual(await reviewer.explain('a','spark','joined'),output);
+ assert.equal(requests.length,4);assert.deepEqual(saved,[output]);
+ assert.equal(requests[0].signal,requests[1].signal);assert.notEqual(requests[1].signal,requests[2].signal);
+ const broken=new PreparationReview({store,model:async()=>{throw Object.assign(Error('Invalid JSON'),{code:'MODEL_OUTPUT_FORMAT'})}});
+ await assert.rejects(broken.explain('a','spark','joined'),/formatting issue/);assert.equal(saved.length,1);
+});
+
+test('flow cards follow each output branch and keep final assembly separate',async()=>{
+ const {build}=await import('esbuild');
+ const compiled=await build({entryPoints:['src/client/preparation-flows.ts'],bundle:true,write:false,format:'esm'});
+ const {preparationFlows}=await import('data:text/javascript;base64,'+Buffer.from(compiled.outputFiles[0].contents).toString('base64'));
+ const steps=[['clean',['rows']],['table',['clean']],['trend',['clean']],['display',['clean','table','trend']]].map(([id,inputs])=>({id,inputs,title:id}));
+ const definition={inputs:['rows'],steps,output:'display'};
+ assert.deepEqual(preparationFlows(definition).map(f=>f.steps.map(s=>s.id)),[['clean','table'],['clean','trend'],['display']]);
+ assert.deepEqual(preparationFlows(definition,'clean').at(-1).inputs,['rows']);
+ const app="import React from 'react';import {ExplainCalculation} from '@platform/charts';export default function App(){return <ExplainCalculation preparation='prices' step='trend' label='Explain this trend'/>}";
+ assert.equal((await compile(app)).ok,true);
+});
+
+test('result cards use dashboard labels from chart inputs and main table rows, excluding table column loops',async()=>{
+ const {preparationLabels}=await import('../src/server/preparation-labels.mjs');
+ const code="export const prepare=definePreparation({id:'view',output:'assemble',steps:[{id:'assemble',run:({prices,trend,totals})=>({series:trend,rows:prices,groups:totals})}]})";
+ const app="import {prepare} from './data/view';const result=prepare({});const {series,rows,groups}=result; export const App=()=> <><SparkChart label='Daily trend' data={series}/><section aria-label='Totals'>{groups.map(g=><p>{g}</p>)}</section><section aria-label='Monthly results'><table><thead>{groups.map(g=><th>{g}</th>)}</thead><tbody>{rows.map(r=><tr>{groups.map(g=><td>{r[g]}</td>)}</tr>)}</tbody></table></section></>";
+ const def={id:'view',file:'data/view.ts',output:'assemble',steps:['trend','prices','totals','assemble'].map(id=>({id}))};
+ assert.deepEqual(preparationLabels(app,{'data/view.ts':code},[def]),{view:{trend:'Daily trend',totals:'Totals',prices:'Monthly results'}});
+});
+
+test('inspector reports real model stages and shares a draft only with its source owner and revision',async()=>{
+ const revision={id:'r1',project:{format:'spark-web-project-v1',modules:{'data/prepare.ts':module}}};
+ const store={authorize:async(user)=>{if(user==='denied')throw Error('Denied')},head:async()=>revision.id,revision:async()=>revision,recordRead:async()=>null,recordWrite:async()=>{}};
+ const output={summary:'Match records.',steps:['match','included'].map(id=>({id,title:id,text:'Check matching records.'}))};
+ const gates=[Promise.withResolvers(),Promise.withResolvers()],started=gates.map(()=>Promise.withResolvers());
+ let calls=0;
+ const reviewer=new PreparationReview({store,model:async()=>{const i=calls++;started[i].resolve();await gates[i].promise;return {output}}});
+ const result=reviewer.explain('owner','spark','joined');
+ await started[0].promise;
+ const progress=(user='owner')=>reviewer.progress(user,'spark','joined','r1');
+ assert.deepEqual(await progress(),{stage:'drafting',attempt:1});
+ gates[0].resolve();await started[1].promise;
+ assert.deepEqual(await progress(),{stage:'review',attempt:1,draft:output});
+ assert.deepEqual(await progress('other'),{stage:'waiting'});
+ await assert.rejects(progress('denied'),/Denied/);
+ gates[1].resolve();assert.deepEqual(await result,output);assert.deepEqual(await progress(),{stage:'waiting'});
+});
+
+test('step code follows local helper references, including callbacks, without duplicates or shadowed names',async()=>{
+ const {preparationDefinitions}=await import('../src/worker/preparation-contract.mjs');
+ const source=`import {definePreparation} from '@platform/sdk';
+ function unused(x){return x}
+ const twice = x => x*2;
+ function total(rows){const unused = 1;return rows.map(twice).length + unused}
+ export const prepare=definePreparation({id:'report',inputs:['rows'],output:'summary',steps:[
+ {id:'summary',title:'Summary',inputs:['rows'],run:({rows})=>total(rows)+total(rows)}
+ ]});`;
+ const excerpt=preparationDefinitions({'data/prepare.ts':source},{includeStepSources:true}).stepSources.report.summary;
+ assert.deepEqual(excerpt.helpers.map(h=>h.name),['total','twice']);
+ assert.match(source.slice(excerpt.helpers[0].start,excerpt.helpers[0].end),/rows.map\(twice\)/);
+});
+
+test('human sign-off follows individual content, checks reviewer rights and preserves prior decisions',async()=>{
+ const {ReviewTracker}=await import('../src/server/review-tracker.mjs');
+ let code=`import {definePreparation} from '@platform/sdk';
+ const scale=2;function adjust(x){return x*scale}
+ export const prepare=definePreparation({id:'report',inputs:['rows'],output:'b',steps:[
+ {id:'a',title:'Adjust',inputs:['rows'],run:({rows})=>rows.map(adjust)},
+ {id:'b',title:'Count',inputs:['rows'],run:({rows})=>rows.length}
+ ]});`;
+ let head='r1',log,allowed=true;
+ const datasets=[{name:'first',version:1,fileId:'file1'}];
+ const store={authorize:async(u,id,op)=>{if(!allowed&&op==='edit')throw Error('Denied')},head:async()=>head,
+  revision:async()=>({id:head,source:'export default function App(){return null}',project:{format:'spark-web-project-v1',modules:{'data/prepare.ts':code}}}),
+  recordRead:async()=>log,recordWrite:async(k,u,id,value)=>{log=value},recordTransaction:async(id,u,fn)=>fn(),principal:async u=>({label:u})};
+ const tracker=new ReviewTracker(store,{list:async()=>({datasets}),state:async()=>({datasets})},{project:async()=>({recipes:[]})});
+ const items=async()=>(await tracker.inspect('editor','spark')).items;
+ const submit=(item,status='approved',previous=null)=>tracker.save('editor','spark',{key:item.key,fingerprint:item.fingerprint,status,comment:'Checked against the source.',previous});
+ const before=await items();for(const i of before)await submit(i);
+ await assert.rejects(submit(before[0]),/Another review/);
+ head='r2';code=code.replace('scale=2','scale=3');datasets.push({name:'second',version:2,fileId:'file2'});
+ const next=await items(),get=key=>next.find(i=>i.key===key);
+ assert.equal(get('step/report/a').status,'pending');
+ assert.equal(get('step/report/a').history[0].reviewer,'editor');
+ assert.equal(get('step/report/b').status,'approved');
+ assert.equal(get('dataset/first').status,'approved');assert.equal(get('dataset/second').status,'pending');
+ await assert.rejects(submit(before.find(i=>i.key==='step/report/a')),/changed/);
+ datasets[0].version++;assert.equal((await items()).find(i=>i.key==='dataset/first').status,'pending');
+ allowed=false;await assert.rejects(submit(get('dataset/second')),/Denied/);
+});
+
+test('Python review sections retain approval when another cell is inserted before them',async()=>{
+ const {ReviewTracker}=await import('../src/server/review-tracker.mjs');
+ let lines=['first = 1','second = 2'],log,version=1;
+ const store={authorize:async()=>{},head:async()=>null,recordRead:async()=>log,principal:async()=>({label:'Reviewer'}),recordTransaction:async(i,u,fn)=>fn(),recordWrite:async(k,u,i,data)=>{log=data}};
+ const files={list:async()=>({datasets:[]}),objects:{get:async()=>Buffer.from(lines.join('\n'))}};
+ const analyses={project:async()=>({recipes:[{name:'computed',path:'analysis/computed.py',file:{},version}]}),
+  flow:async()=>({cells:lines.map((_,i)=>({id:'b'+(i+1),line:i+1,endLine:i+1}))})};
+ const tracker=new ReviewTracker(store,files,analyses);
+ const find=async()=> (await tracker.inspect('reviewer','spark')).items.find(i=>i.title==='second');
+ const cell=await find();
+ await tracker.save('reviewer','spark',{key:cell.key,previous:null,fingerprint:cell.fingerprint,status:'approved',comment:'Confirmed'});
+ lines.unshift('new_value = 123');version++;
+ assert.equal((await find()).status,'approved');
+ lines[2]='second = 3';assert.equal((await find()).status,'pending');
+});
+
+test('saved review survives reopening the local store and keeps the reviewer and comment',async t=>{
+ const {Store}=await import('../src/server/store.mjs'),{ReviewTracker}=await import('../src/server/review-tracker.mjs');
+ const {mkdtemp,rm}=await import('node:fs/promises'),{tmpdir}=await import('node:os'),{join}=await import('node:path');
+ const dir=await mkdtemp(join(tmpdir(),'sparks-review-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+ const data={datasets:[{name:'receipts',fileId:'original',version:2}]};
+ const files={list:async()=>data,state:async()=>data},analyses={project:async()=>({recipes:[]})};
+ const store=new Store(dir),tracker=new ReviewTracker(store,files,analyses);
+ const [item]=(await tracker.inspect('full','dashboard')).items;
+ await tracker.save('full','dashboard',{key:item.key,status:'changes',comment:'Check the last row',fingerprint:item.fingerprint,previous:null});
+ await store.close();
+ const reopened=new ReviewTracker(new Store(dir),files,analyses);
+ const [saved]=(await reopened.inspect('full','dashboard')).items;
+ assert.equal(saved.status,'changes');assert.equal(saved.history[0].user,'full');
+ assert.equal(saved.history[0].comment,'Check the last row');assert.equal(saved.history[0].version,2);
+});
+
+test('dashboard review follows visible outputs and the local definitions each uses',async()=>{
+ const {codeReviewItems}=await import('../src/server/review-tracker.mjs');
+ const source=`import React from 'react';
+ const dataset='sales'; const factor=100;function display(x){return x*factor}
+ export default function App(){return <main><section><h2>Revenue</h2><table data-source-datasets={JSON.stringify([dataset])}><tr><th>Sales</th><td>{display(2)}</td></tr></table></section>
+ <section><SparkChart label="Margin trend" data={[]} unit="%"/></section></main>}`;
+ const items=code=>codeReviewItems({source:code,id:'revision'}).filter(i=>i.kind==='source');
+ const [table,chart]=items(source);
+ assert.deepEqual(items(source).map(i=>i.title),['Table · Revenue','Chart · Margin trend']);
+ assert.match(table.description,/Sales.*Linked datasets: sales/);
+ assert.ok(table.references.some(r=>source.slice(r.start,r.end)==='factor=100'));
+ const changed=items(source.replace('factor=100','factor=10'));
+ assert.equal(table.key,changed[0].key);assert.notEqual(table.fingerprint,changed[0].fingerprint);
+ assert.equal(chart.fingerprint,changed[1].fingerprint);
+});

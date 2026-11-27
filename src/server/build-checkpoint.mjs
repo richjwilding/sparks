@@ -19,3 +19,8 @@ export function sourceBuildBudget({maxEdits=40,maxFailures=4}={}){
  };
 }
 export function publicTurn({checkpoint,...turn}){return {...turn,...(checkpoint?.sourceRepairPaused?{sourceRepairPaused:true}:{}),...(checkpoint?.modelRequestPaused?{modelRequestPaused:true}:{}),...(checkpoint?.presentationDraft?{preparedPresentation:true}:{}),...(checkpoint?.presentationSources?{capturedPresentationResearch:true}:{}),...(checkpoint?.presentationDecision?{layoutDecision:checkpoint.presentationDecision}:{})}}
+
+export function canAutoContinue(turn,code,{progress,decisionPending}){
+ return code==='BUILD_TIMEOUT'&&turn.kind==='authoring'&&!turn.resumeOf&&turn.resumable&&
+  !!turn.checkpoint&&progress&&!decisionPending;
+}

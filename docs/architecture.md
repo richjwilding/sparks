@@ -83,3 +83,7 @@ The application container alone holds the engine socket; workers remain sibling 
 Workers invoke model/tool access through controlled relays. Build success does not imply a real browser review or source ACL validation. Streaming progress, pause/resume and explicit failure information describe the actual work. Rollouts retain private config, backups and historical runtime hashes.
 
 See [application container deployment](app-container.md), [setup](setup.md), [extensions](extensions.md) and the [connector interface contract](connector-interface-contract.md).
+
+### Search-data approval boundary
+
+The trusted coordinator retains search evidence and measurement-acquisition proposals separately from active datasets. PI can propose exact quote-backed readings; only an authenticated editor UI decision can approve the immutable proposal digest/version. Approved provisional rows use the existing object store, dataset/Snapshot and publication paths, retaining lower evidence quality and a host-rendered warning. Pending plans/proposals are per initiating user and Spark. The no-tools source-data review checks generated measurement displays before commit, including inline prose. See [acquisition and approval flow](file-imports.md#acquisition-plans-and-provisional-search-data). These additions introduce no new source credentials, reader access or worker network connections; semantic review is model judgement, not a universal data-flow proof.

@@ -2,8 +2,14 @@
 import base64
 import csv
 import datetime
-from html import unescape
+from html import unescape, escape
+from html.parser import HTMLParser
+from itertools import chain
+from functools import lru_cache
 import io
+import heapq
+import hashlib
+import zlib
 import json
 import re
 import resource
@@ -17,6 +23,14 @@ from xml.etree import ElementTree as ET
 resource.setrlimit(resource.RLIMIT_CPU, (8, 8))
 if sys.platform == "linux":
     resource.setrlimit(resource.RLIMIT_AS, (384 * 1024**2,) * 2)
+
+def read_original():
+    limit = 32 * 1024**2
+    data = sys.stdin.buffer.read(limit + 1)
+    if len(data) > limit:
+        raise ValueError("File exceeds limit")
+    return data
+
 
 MAX_ROWS = 10000
 MAX_TEXT = 2 * 1024**2
@@ -67,8 +81,266 @@ def office(data, kind):
                                                             for row in table.findall(art + "tr")]
 
 
+class HtmlGrid:
+    """Keep cell positions, including space occupied by merged cells."""
+    def __init__(self):
+        self.grid = []
+        self.headers = 0
+        self.caption = []
+        self.in_caption = False
+        self.row = None
+        self.cell = None
+        self.pending = {}
+        self.used = 0
+        self.invalid = False
+
+    def start(self, tag, attrs):
+        if self.invalid:
+            return
+        if tag == "tr":
+            self.end("tr")
+            self.row = {}
+            self.header_only = True
+            for col, (remaining, value) in list(self.pending.items()):
+                self.row[col] = value
+                if remaining == 1:
+                    del self.pending[col]
+                else:
+                    self.pending[col] = (remaining - 1, value)
+            self.column = 0
+        elif tag in {"th", "td"} and self.row is not None:
+            self.end("td")
+            attrs = dict(attrs)
+            if tag == "td" or attrs.get("scope") in {"row", "rowgroup"}:
+                self.header_only = False
+            def span(key):
+                value = attrs.get(key) or "1"
+                return int(value) if re.fullmatch(r"[0-9]{1,3}", value) else 1
+            self.width, self.height = max(1, span("colspan")), max(1, span("rowspan"))
+            self.cell = []
+        elif tag == "caption":
+            self.in_caption = True
+        elif tag in {"p", "div", "br"} and self.cell is not None:
+            self.cell.append(" ")
+
+    def data(self, value):
+        if self.in_caption:
+            self.caption.append(value)
+        elif self.cell is not None:
+            self.cell.append(value)
+
+    def end(self, tag):
+        if self.invalid:
+            return
+        if tag == "caption":
+            self.in_caption = False
+        if tag in {"td", "th", "tr"} and self.cell is not None:
+            while self.column in self.row:
+                self.column += 1
+            value = " ".join("".join(self.cell).split())
+            self.cell = None
+            if (self.column + self.width > 256 or self.height > 256
+                    or len(value.encode()) * self.width > MAX_TEXT):
+                self.invalid = True
+                return
+            for col in range(self.column, self.column + self.width):
+                self.row[col] = value
+                if self.height > 1:
+                    self.pending[col] = (self.height - 1, value)
+            self.column += self.width
+        if tag == "tr" and self.row is not None:
+            if self.row:
+                if sum(len(value) for value in self.row.values()) > MAX_TEXT:
+                    self.invalid = True
+                    return
+                row = [self.row.get(i, "") for i in range(max(self.row) + 1)]
+                self.used += len(json.dumps(row, ensure_ascii=False).encode())
+                if self.used > MAX_TEXT or len(self.grid) >= MAX_ROWS:
+                    self.invalid = True
+                    return
+                if self.header_only and self.headers == len(self.grid):
+                    self.headers += 1
+                self.grid.append(row)
+            self.row = None
+
+
+def observations(table):
+    """Numeric cells under explicit column headers, with the nearest row label."""
+    if not table.headers:
+        return
+    yield ["Metric", "Column heading", "Reported", "Value", "Unit", "Scale", "Table row", "Table column"]
+    number = re.compile(r"([$€£¥]?)([(]?)([+-]?(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:[.][0-9]+)?)([)]?)(%|bps|[kKmMbB]|c)?")
+    for index, row in enumerate(table.grid[table.headers:], table.headers + 1):
+        label = ""
+        for col, cell in enumerate(row):
+            if not cell:
+                continue
+            heading = " / ".join(dict.fromkeys(r[col] for r in table.grid[:table.headers] if col < len(r) and r[col]))
+            if not heading:
+                label = cell
+                continue
+            # Keep the exact reading, including any trailing reference marker.
+            match = number.fullmatch(re.sub(r"(?<=[%a-zA-Z0-9])[（(][0-9]{1,2}[）)]$", "", cell))
+            if not match or not label:
+                continue
+            currency, opening, digits, closing, suffix = match.groups()
+            if bool(opening) != bool(closing):
+                continue
+            value = float(digits.replace(",", "")) * (-1 if opening else 1)
+            if not (-float("inf") < value < float("inf")):
+                continue
+            scale = currency and {"k":"thousands","m":"millions","b":"billions"}.get((suffix or "").lower())
+            yield [label, heading, cell, value, currency or ("" if scale else suffix or ""),
+                   scale or "ones", index, col + 1]
+
+
+class FilingText(HTMLParser):
+    """Read text only. Never load resources, interpret styles or render markup."""
+    boundaries = {"p", "div", "br", "tr", "li", "h1", "h2", "h3", "h4", "section"}
+    ignored = {"head", "script", "style", "template", "noscript", "ix:hidden", "ix:header"}
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.lines = []
+        self.parts = []
+        self.suppressed = []
+        self.total = 0
+        self.tables = []
+        self.table_stack = []
+        self.table_count = 0
+        self.table_bytes = 0
+
+    def flush(self):
+        line = " ".join("".join(self.parts).split())
+        self.parts.clear()
+        if line:
+            self.total += len(line)
+            if self.total > MAX_TEXT:
+                raise ValueError("Extracted text exceeds limit")
+            self.lines.append(line)
+
+    def handle_starttag(self, tag, attrs):
+        if tag in self.ignored:
+            self.suppressed.append(tag)
+        if not self.suppressed:
+            if tag == "table":
+                self.table_count += 1
+                table = HtmlGrid() if len(self.table_stack) < 16 else None
+                if table:
+                    table.ordinal = self.table_count
+                self.table_stack.append(table)
+            elif self.table_stack and self.table_stack[-1]:
+                self.table_stack[-1].start(tag, attrs)
+            if tag in self.boundaries:
+                self.flush()
+            elif tag in {"td", "th"}:
+                self.parts.append(" ")
+
+    def handle_endtag(self, tag):
+        if self.suppressed:
+            if tag == self.suppressed[-1]:
+                self.suppressed.pop()
+        else:
+            if self.table_stack:
+                table = self.table_stack[-1]
+                if tag == "table":
+                    self.table_stack.pop()
+                    if table:
+                        table.end("tr")
+                        if not table.invalid and any(len(row) > 1 for row in table.grid):
+                            self.table_bytes += table.used
+                            # Under the section/byte caps, prefer repeated records over layout tables.
+                            populated = sum(len({cell for cell in row if cell}) >= 2 for row in table.grid)
+                            priority = (populated >= 3, min(populated, 100), bool(table.caption), -table.ordinal)
+                            heapq.heappush(self.tables, (priority, table))
+                            while len(self.tables) > 499 or self.table_bytes > MAX_TEXT:
+                                _, evicted = heapq.heappop(self.tables)
+                                self.table_bytes -= evicted.used
+                elif table:
+                    table.end(tag)
+            if tag in self.boundaries:
+                self.flush()
+
+    def handle_data(self, data):
+        if not self.suppressed:
+            self.parts.append(data)
+            if self.table_stack and self.table_stack[-1]:
+                self.table_stack[-1].data(data)
+
+
+def json_tables(data):
+    value = json.loads(data)
+    if isinstance(value, dict) and isinstance(value.get("facts"), dict) and "cik" in value:
+        def facts():
+            fields = ["start", "end", "val", "accn", "fy", "fp", "form", "filed", "frame"]
+            yield ["CIK", "Issuer", "Taxonomy", "Concept", "Measure", "Unit", *fields]
+            for taxonomy, concepts in value["facts"].items():
+                for concept, definition in concepts.items():
+                    for unit, readings in definition["units"].items():
+                        for reading in readings:
+                            yield [value["cik"], value.get("entityName"), taxonomy, concept,
+                                   definition.get("label"), unit, *(reading.get(key) for key in fields)]
+        yield "Reported facts", facts()
+    elif isinstance(value, list) and value and all(isinstance(row, dict) for row in value):
+        keys = list(dict.fromkeys(key for row in value for key in row))
+        if len(keys) > 256 or any(isinstance(v, (list, dict)) for row in value for v in row.values()):
+            raise ValueError("Expected a flat array of records")
+        yield "Records", chain([keys], ([record.get(key) for key in keys] for record in value))
+    else:
+        raise ValueError("Expected company facts or an array of flat records")
+
+
 def extract(data, kind):
-    if kind == "csv":
+    if kind in {"html", "htm"}:
+        parser = FilingText()
+        parser.feed(data.decode("utf-8-sig"))
+        parser.close()
+        parser.flush()
+        # Keep paragraph breaks together and avoid one stored row per layout element.
+        def passages():
+            parts, length = [], 0
+            for line in parser.lines:
+                if parts and length + len(line) > 1400:
+                    yield ["\n".join(parts)]
+                    parts, length = [], 0
+                parts.append(line)
+                length += len(line) + 1
+            if parts:
+                yield ["\n".join(parts)]
+        text_rows = list(passages())
+        yield "Document text", text_rows
+        used = sum(len(json.dumps(row, ensure_ascii=False).encode()) for row in text_rows)
+        count = len(text_rows)
+        retained = []
+        for _, table in sorted(parser.tables, reverse=True):
+            if used + table.used > MAX_TEXT or count + len(table.grid) > MAX_ROWS:
+                continue
+            retained.append(table)
+            used += table.used
+            count += len(table.grid)
+        remaining_sections = 499 - len(retained)
+        for table in sorted(retained, key=lambda t: t.ordinal):
+            caption = " ".join("".join(table.caption).split())[:120]
+            label = f"Table {table.ordinal}" + (f" — {caption}" if caption else "")
+            yield label, table.grid
+            if not remaining_sections:
+                continue
+            readings = []
+            reading_size = 0
+            for reading in observations(table):
+                reading_size += len(json.dumps(reading, ensure_ascii=False).encode())
+                if used + reading_size > MAX_TEXT or count + len(readings) >= MAX_ROWS:
+                    readings = []
+                    break
+                readings.append(reading)
+            if len(readings) > 1:
+                yield label + " (numeric readings)", readings
+                count += len(readings)
+                used += reading_size
+                remaining_sections -= 1
+    elif kind == "json":
+        yield from json_tables(data)
+    elif kind == "csv":
         yield "CSV", csv.reader(io.StringIO(data.decode("utf-8-sig"), newline=""), strict=True)
     elif kind == "md":
         yield "Markdown", ([line] for line in data.decode("utf-8-sig").splitlines())
@@ -658,11 +930,217 @@ def paragraph_regions(text_boxes):
         yield box, " ".join(line[4] for line in heading), " ".join(line[4] for line in group)
 
 
+class ReviewDocument(FilingText):
+    """Render inert, paged source HTML and locate cells using the extraction grid."""
+    tags = set("article section main aside header footer h1 h2 h3 h4 h5 h6 p div span b strong i em u sup sub small br hr blockquote ul ol li dl dt dd pre table colgroup col caption thead tbody tfoot tr th td".split())
+    length = r"(?:0|(?:[0-9]{1,3}|1[0-9]{3})(?:[.]\d{1,4})?(?:pt|px|em|rem|%|in|cm|mm))"
+    color = r"(?:#[0-9a-f]{3,8}|transparent|black|white|navy|gray|blue|red|green|silver)"
+    border = rf"(?:none|0|{length} (?:solid|dotted|dashed|double)(?: {color})?)"
+    css = {
+        "text-align": r"left|right|center|justify", "font-weight": r"bold|normal|[1-9]00",
+        "font-style": r"italic|normal", "text-decoration": r"none|underline|line-through",
+        "color": color, "background-color": color, "font-size": length,
+        "font-family": r"""[a-z0-9 '"_,.-]{1,100}""",
+        "vertical-align": r"top|bottom|middle|baseline|super|sub",
+        "line-height": rf"{length}|normal|[0-3](?:[.]\d{{1,3}})?",
+        "white-space": r"normal|nowrap|pre|pre-wrap|pre-line",
+        "border-collapse": r"collapse|separate", "table-layout": r"fixed|auto",
+        "display": r"block|inline|inline-block|inline-table|table",
+        "width": length, "max-width": length, "height": length, "min-width": length,
+    }
+    for prop in ("padding", "margin"):
+        css[prop] = rf"{length}(?: {length}){{0,3}}"
+        for side in ("left", "right", "top", "bottom"):
+            css[prop + "-" + side] = length
+    for prop in ("border", "border-left", "border-right", "border-top", "border-bottom"):
+        css[prop] = border
+    css = {key: re.compile(pattern, re.I) for key, pattern in css.items()}
+
+    @classmethod
+    @lru_cache(maxsize=2048)
+    def declarations(cls, value, positioned=False):
+        result = []
+        for decl in value.split(";"):
+            key, _, val = decl.partition(":")
+            key, val = key.strip().lower(), val.strip()
+            if key in cls.css and cls.css[key].fullmatch(val):
+                result.append(key + ":" + val)
+            elif positioned:
+                if ((key == "--position" and val in {"absolute", "relative", "static"})
+                        or (key == "position" and val in {"absolute", "relative", "static", "var(--position)"})
+                        or (key in {"left", "right", "top", "bottom"} and re.fullmatch(cls.length, val.lstrip("-")) and not val.startswith("--"))):
+                    result.append(key + ":" + val)
+        return ";".join(result)
+
+    def stylesheet(self, value):
+        # Only simple element/class/id selectors and the same inert declarations as inline styles.
+        value = re.sub(r"/\*.*?\*/", "", value, flags=re.S)
+        selector = r"(?:[a-zA-Z][a-zA-Z0-9-]*)?(?:[.#][a-zA-Z_][\w-]*)*"
+        for selectors, body in re.findall(r"([^{}]+)\{([^{}]*)\}", value):
+            declarations = self.declarations(body[:4096])
+            for group in selectors.split(","):
+                parts = group.split()
+                if declarations and 0 < len(parts) <= 5 and all(re.fullmatch(selector, part) for part in parts):
+                    safe = re.sub(r"([.#])", r"\1pub-", " ".join(parts))
+                    rule = safe + "{" + declarations + "}"
+                    if self.style_size + len(rule) <= 64000:
+                        self.rules.append(rule)
+                        self.style_size += len(rule)
+
+    def __init__(self, fingerprint, ordinal, row):
+        super().__init__()
+        self.fingerprint, self.ordinal, self.wanted_row = fingerprint, ordinal, row
+        self.matches = []
+        self.rules, self.style_size = [], 0
+        self.pages, self.parts_html, self.open_tags = [], [], []
+        self.size = 0
+        self.passage, self.length, self.passage_page = 1, 0, None
+        self.pending_text = []
+        self.canvas_depth = None
+
+    def emit(self, fragment):
+        self.parts_html.append(fragment)
+        self.size += len(fragment)
+
+    def finish_page(self):
+        ending = "".join("</" + tag + ">" for tag, _ in reversed(self.open_tags))
+        self.pages.append(zlib.compress(("".join(self.parts_html) + ending).encode(), 1))
+        self.parts_html = [opening for _, opening in self.open_tags]
+        self.size = 0
+
+    def flush(self):
+        line = " ".join("".join(self.parts).split())
+        if line:
+            if self.length and self.length + len(line) > 1400:
+                self.passage += 1
+                self.length = 0
+            self.length += len(line) + 1
+            if self.passage == self.wanted_row and self.passage_page is None:
+                self.passage_page = self.pending_text[0][0] if self.pending_text else len(self.pages)
+            for page, index in self.pending_text:
+                if page == len(self.pages):
+                    self.parts_html[index] = f'<span data-p="{self.passage}">'
+        self.pending_text.clear()
+        super().flush()
+
+    def handle_starttag(self, tag, attrs):
+        super().handle_starttag(tag, attrs)
+        if self.suppressed or tag not in self.tags:
+            return
+        attr = dict(attrs)
+        inline = (attr.get("style") or "")[:4096]
+        starts_canvas = False
+        if self.canvas_depth is None and tag in {"div", "article", "section"} and "relative" in inline.lower():
+            declarations = dict(item.split(":", 1) for item in self.declarations(inline, True).split(";") if item)
+            starts_canvas = (declarations.get("position") == "relative"
+                             and all(re.fullmatch(r"[1-9]\d{1,3}(?:\.\d+)?(?:px|pt)", declarations.get(key, ""))
+                                     for key in ("width", "height")))
+        # Reopening a fixed-size page wrapper mid-page duplicates its full height.
+        between_pages = self.canvas_depth is None and not self.pending_text and not self.table_stack
+        if starts_canvas and between_pages and self.size > 1024:
+            self.finish_page()
+        elif (self.canvas_depth is None and self.size > (180000 if self.table_stack else 64000)
+              and tag in self.boundaries and not self.pending_text
+              and not any(t in {"td", "th"} for t, _ in self.open_tags)):
+            self.finish_page()
+        if starts_canvas:
+            self.canvas_depth = len(self.open_tags)
+        styles = self.declarations(inline, self.canvas_depth is not None)
+        attributes = (' style="' + escape(styles, quote=True) + '"') if styles else ""
+        for name in ("id", "class"):
+            tokens = [s for s in (attr.get(name) or "").split()[:12] if re.fullmatch(r"[a-zA-Z_][\w-]{0,64}", s)]
+            if tokens:
+                attributes += ' ' + name + '="' + " ".join("pub-" + t for t in tokens) + '"'
+        if tag in {"col", "colgroup"} and re.fullmatch(r"[1-9][0-9]?", attr.get("span") or ""):
+            attributes += ' span="' + attr["span"] + '"'
+        table = self.table_stack[-1] if self.table_stack else None
+        if tag == "table" and table:
+            table.anchor_page = len(self.pages)
+            attributes += f' data-table="{table.ordinal}"'
+        if tag in {"td","th"} and table and not table.invalid and table.cell is not None:
+            col = table.column
+            while col in table.row:
+                col += 1
+            row = len(table.grid) + 1
+            if row == self.wanted_row:
+                table.anchor_page = len(self.pages)
+            attributes += (f' data-t="{table.ordinal}" data-r="{row}" data-c="{col+1}"'
+                           f' colspan="{min(256,table.width)}" rowspan="{min(256,table.height)}"')
+        opening = "<" + tag + attributes + ">"
+        self.emit(opening)
+        if tag not in {"br","hr","col"} and len(self.open_tags) < 256:
+            self.open_tags.append((tag, opening))
+
+    def handle_endtag(self, tag):
+        if not self.suppressed:
+            if tag == "table" and self.table_stack and self.table_stack[-1] and self.fingerprint:
+                table = self.table_stack[-1]
+                table.end("tr")
+                if not table.invalid:
+                    encoded = json.dumps(table.grid, ensure_ascii=False, separators=(",", ":")).encode()
+                    if hashlib.sha256(encoded).hexdigest() == self.fingerprint:
+                        self.matches.append((table.ordinal, table.anchor_page))
+            if tag in self.tags:
+                for i in range(len(self.open_tags)-1, -1, -1):
+                    if self.open_tags[i][0] == tag:
+                        for name, _ in reversed(self.open_tags[i:]):
+                            self.emit("</" + name + ">")
+                        del self.open_tags[i:]
+                        if self.canvas_depth is not None and i <= self.canvas_depth:
+                            self.canvas_depth = None
+                        break
+        super().handle_endtag(tag)
+
+    def handle_data(self, data):
+        if self.suppressed in (["head", "style"], ["style"]) and self.style_size < 64000:
+            self.stylesheet(data[:128000])
+        super().handle_data(data)
+        if not self.suppressed:
+            if not self.fingerprint and data.strip():
+                self.pending_text.append((len(self.pages),len(self.parts_html)))
+                self.emit("<span>")
+                self.emit(escape(data))
+                self.emit("</span>")
+            else:
+                self.emit(escape(data))
+
+    def result(self, requested_page):
+        self.flush()
+        self.finish_page()
+        matched = next((m for m in self.matches if m[0] == self.ordinal), None)
+        if not matched and len(self.matches) == 1:
+            matched = self.matches[0]
+        anchor = matched[1] if matched else self.passage_page if not self.fingerprint else None
+        if requested_page == -2:
+            # Send bounded, inert fragments together. Scrolling then needs no new parse or network read.
+            pattern = (rb'data-t="%d" data-r="(\d+)"' % matched[0] if matched else rb'data-p="(\d+)"')
+            fragments = []
+            for compressed in self.pages:
+                rows = [int(row) for row in re.findall(pattern, zlib.decompress(compressed))]
+                fragments.append({"data": base64.b64encode(compressed).decode("ascii"),
+                                  "first": min(rows) if rows else None, "last": max(rows) if rows else None})
+            return {"stylesheet": "".join(self.rules), "anchor": anchor,
+                    "table": matched[0] if matched else None, "fragments": fragments}
+        page = requested_page if requested_page >= 0 else anchor or 0
+        if page >= len(self.pages):
+            raise ValueError("Invalid document position")
+        return {"stylesheet": "".join(self.rules), "markup": zlib.decompress(self.pages[page]).decode(), "page":page,
+                "pages":len(self.pages),"anchor":anchor,"table":matched[0] if matched else None}
+
+
+if sys.argv[1] == "html-document":
+    fingerprint, ordinal, row, page = sys.argv[2:]
+    document = ReviewDocument(fingerprint, int(ordinal), int(row))
+    document.feed(read_original().decode("utf-8-sig"))
+    document.close()
+    json.dump(document.result(int(page)), sys.stdout, ensure_ascii=False)
+    sys.exit()
+
 if sys.argv[1] == "pdf-layout":
     page = int(sys.argv[2])
     if not 1 <= page <= 500:
         raise ValueError("Invalid PDF page")
-    original = sys.stdin.buffer.read(16 * 1024**2 + 1)
+    original = read_original()
     args = ["pdftotext", "-enc", "UTF-8", "-f", str(page), "-l", str(page)]
 
     def read_page(mode):
@@ -753,7 +1231,7 @@ if sys.argv[1] == "pdf-text-region":
         raise ValueError("Invalid PDF text region")
     args = ["pdftotext", "-enc", "UTF-8", "-layout", "-r", "100", "-f", str(page),
             "-l", str(page), "-x", str(x), "-y", str(y), "-W", str(width), "-H", str(height), "-", "-"]
-    result = subprocess.run(args, input=sys.stdin.buffer.read(16 * 1024**2 + 1),
+    result = subprocess.run(args, input=read_original(),
                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True, timeout=7)
     lines = [line.strip() for line in result.stdout.decode().splitlines() if line.strip()]
     if len(lines) > 120 or sum(len(line) for line in lines) > 60000:
@@ -773,7 +1251,7 @@ if sys.argv[1] == "pdf-image":
         args += ["-x", str(x), "-y", str(y), "-W", str(width), "-H", str(height)]
     else:
         args += ["-x", "0", "-y", "0", "-W", "1600", "-H", "1600"]
-    original = sys.stdin.buffer.read(16 * 1024**2 + 1)
+    original = read_original()
     image = subprocess.run(args + ["-", "-"], input=original, stdout=subprocess.PIPE,
                            stderr=subprocess.DEVNULL, check=True, timeout=8).stdout
     if not image.startswith(b"\x89PNG") or len(image) > 2 * 1024**2:
@@ -783,7 +1261,7 @@ if sys.argv[1] == "pdf-image":
 
 sections = []
 count = size = 0
-for label, grid in extract(sys.stdin.buffer.read(16 * 1024**2 + 1), sys.argv[1]):
+for label, grid in extract(read_original(), sys.argv[1]):
     rows = []
     for row in grid:
         count += 1

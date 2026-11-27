@@ -1,0 +1,72 @@
+import React,{createContext,useContext,useEffect,useId,useLayoutEffect,useRef,useState} from 'react';
+type Status='pending'|'changes'|'approved';
+export type ReviewItem={key:string;kind:'dataset'|'step'|'source'|'python';title:string;description?:string;fingerprint:string;status:Status;version?:number;revision?:string;step?:string;preparation?:string;analysis?:string;cell?:string;start?:number;end?:number;references?:{start:number;end:number}[];file?:string;history:{id:string;at:string;reviewer:string;status:Status;comment:string;fingerprint:string;version?:number;revision?:string}[]};
+const labels={pending:'Needs review',changes:'Changes requested',approved:'Signed off'};
+type Api=(path:string,body?:unknown)=>Promise<any>;
+export function useReviewTracker(artefact:string,revision:string,version:number,enabled:boolean,api:Api,user?:string){
+ const [focusKey,setFocusKey]=useState('');
+ const scope=JSON.stringify([user,artefact,revision,version,enabled]);
+ const [data,setData]=useState<{scope:string;items:ReviewItem[]}|null>(null),[error,setError]=useState('');
+ const generation=useRef(0);
+ async function load(){
+  const token=++generation.current;
+  try{const result=await api('/api/review-tracker',{artefact,action:'inspect'});
+   if(token===generation.current){setData({scope,items:result.items});setError('')}}
+  catch(e){if(token===generation.current){setData(null);setError((e as Error).message)}}
+ }
+ useEffect(()=>{setData(null);setError('');setFocusKey('');if(!enabled)return;void load();const timer=setInterval(()=>{if(!document.hidden)void load()},30000);return()=>{clearInterval(timer);generation.current++}},[scope]);
+ async function save(item:ReviewItem,status:Status,comment:string){
+  const token=generation.current;
+  try{await api('/api/review-tracker',{artefact,action:'save',key:item.key,fingerprint:item.fingerprint,previous:item.history[0]?.id??null,status,comment})}
+  finally{if(token===generation.current)await load()}
+ }
+ return {focusKey,setFocusKey,items:data?.scope===scope?data.items:[],loaded:data?.scope===scope,error,save};
+}
+export const ReviewContext=createContext<ReturnType<typeof useReviewTracker>|null>(null);
+export function ReviewControl({itemKey,version,revision}:{itemKey:string;version?:number;revision?:string}){
+ const tracker=useContext(ReviewContext),item=tracker?.items.find(i=>i.key===itemKey);
+ const opened=useRef<ReviewItem|null>(null);
+ const [open,setOpen]=useState(false),[comment,setComment]=useState(''),[status,setStatus]=useState<Status>('approved'),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ useEffect(()=>{setOpen(false);setComment('');setError('')},[itemKey,item?.fingerprint]);
+ const trigger=useRef<HTMLButtonElement>(null),popup=useRef<HTMLDivElement>(null),popupId=useId();
+ useLayoutEffect(()=>{
+  const panel=popup.current,anchor=trigger.current;if(!open||!panel||!anchor)return;
+  const position=()=>{
+   const box=anchor.getBoundingClientRect(),gap=6,margin=8;
+   const below=window.innerHeight-box.bottom-gap-margin,above=box.top-gap-margin;
+   const up=panel.scrollHeight>below&&above>below;
+   panel.style.maxHeight=Math.max(80,up?above:below)+'px';
+   panel.style.left=Math.max(margin,Math.min(box.left,window.innerWidth-panel.offsetWidth-margin))+'px';
+   panel.style.top=Math.max(margin,up?box.top-gap-panel.offsetHeight:box.bottom+gap)+'px';
+  };
+  panel.showPopover();position();panel.querySelector('select')?.focus({preventScroll:true});
+  const observer=new ResizeObserver(position);observer.observe(panel);observer.observe(anchor);
+  window.addEventListener('resize',position);document.addEventListener('scroll',position,true);
+  return()=>{observer.disconnect();window.removeEventListener('resize',position);document.removeEventListener('scroll',position,true);if(panel.matches(':popover-open'))panel.hidePopover()};
+ },[open]);
+ useEffect(()=>{
+  if(!item||tracker?.focusKey!==itemKey||!trigger.current)return;
+  trigger.current.focus({preventScroll:true});trigger.current.scrollIntoView({block:'nearest'});tracker.setFocusKey('');
+ },[itemKey,item?.fingerprint,tracker?.focusKey]);
+ if(!tracker||!item||(version!==undefined&&version!==item.version)||(revision!==undefined&&revision!==item.revision))return null;
+ async function submit(){
+  if(!item||!tracker)return;setBusy(true);setError('');
+  try{await tracker.save(opened.current??item,status,comment);setOpen(false);setComment('');trigger.current?.focus({preventScroll:true})}catch(e){setError((e as Error).message)}finally{setBusy(false)}
+ }
+ return <div className="item-review"><button ref={trigger} type="button" aria-haspopup="dialog" aria-controls={open?popupId:undefined} className={'review-chip '+item.status} aria-label={'Review '+item.title+' · '+labels[item.status]} aria-expanded={open} onClick={()=>{opened.current=item;setOpen(!open);setStatus(item.status==='pending'?'approved':item.status)}}>{labels[item.status]}</button>
+ {open&&<div id={popupId} ref={popup} popover="auto" role="dialog" aria-label={'Review '+item.title} className="item-review-form" onToggle={e=>{if(e.newState==='closed')setOpen(false)}}><button className="item-review-close" type="button" aria-label="Close review" onClick={()=>{setOpen(false);trigger.current?.focus()}}>×</button><strong>{item.title}</strong><small>{item.version?'Saved version '+item.version:'Saved calculation'}{item.history.length>0&&item.history[0].fingerprint!==item.fingerprint?' · Changed since last review':''}</small><label>Status<select value={status} onChange={e=>setStatus(e.target.value as Status)}>{Object.entries(labels).map(([v,label])=><option key={v} value={v}>{label}</option>)}</select></label>
+ <label>Review comment<textarea maxLength={2000} value={comment} onChange={e=>setComment(e.target.value)} rows={2}/></label><button disabled={busy} type="button" onClick={()=>void submit()}>Save review</button>{error&&<p role="alert">{error}</p>}
+ {!!item.history.length&&<details><summary>Review history</summary>{item.history.map(entry=><p key={entry.id}><strong>{labels[entry.status]}</strong> · {entry.reviewer} · {new Date(entry.at).toLocaleString()}{entry.version?' · v'+entry.version:entry.revision?' · revision '+entry.revision.slice(0,8):''}{entry.fingerprint!==item.fingerprint?' · Earlier version':''}{entry.comment&&<><br/>{entry.comment}</>}</p>)}</details>}</div>}</div>
+}
+export function ReviewDialog({onClose,onOpen}:{onClose:()=>void;onOpen:(item:ReviewItem)=>void}){
+ const dialog=useRef<HTMLDialogElement>(null),tracker=useContext(ReviewContext);
+ useEffect(()=>{dialog.current?.showModal()},[]);
+ const items=tracker?.items??[],approved=items.filter(i=>i.status==='approved').length;
+ return <dialog ref={dialog} className="review-tracker-dialog" aria-labelledby="tracker-title" onCancel={onClose}><header><div><h2 id="tracker-title">Review tracker</h2>{tracker?.loaded&&<p>{approved} of {items.length} signed off · {items.length-approved} outstanding</p>}</div><button onClick={onClose} aria-label="Close review tracker">×</button></header>
+ {tracker?.error?<p role="alert">{tracker.error}</p>:!tracker?.loaded?<p>Loading review status…</p>:!items.length?<p>No saved extracts or code sections to review yet.</p>:Object.entries({dataset:'Data extracts',step:'Calculation steps',python:'Python analysis',source:'Dashboard sections'}).map(([kind,title])=>{
+ const group=items.filter(i=>i.kind===kind);return group.length>0&&<section key={kind}><h3>{title}</h3>{group.map(i=><button className="review-tracker-row" key={i.key} onClick={()=>{tracker?.setFocusKey(i.key);onOpen(i)}}><span>{i.title}{i.description&&<small>{i.description}</small>}{i.history[0]?.fingerprint===i.fingerprint&&<small>{i.history[0].reviewer} · {new Date(i.history[0].at).toLocaleDateString()}</small>}</span><small className={'review-chip '+i.status}>{labels[i.status]}</small></button>)}</section>})}</dialog>
+}
+export function PythonReviews({name,version,cells}:{name:string;version:number;cells?:string[]}){
+ const tracker=useContext(ReviewContext);
+ return <>{tracker?.items.filter(i=>i.analysis===name&&(!cells||cells.includes(i.cell!))).map(i=><div key={i.key}><small>{i.title}</small><ReviewControl itemKey={i.key} version={version}/></div>)}</>
+}

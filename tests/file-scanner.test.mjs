@@ -10,7 +10,7 @@ import {Store} from '../src/server/store.mjs';
 import {FileImports} from '../src/server/file-imports.mjs';
 import {toolErrorPayload} from '../src/server/terminal-tools.mjs';
 
-async function daemon(t,{date=new Date(),result='stream: OK',hang=false}={}){
+async function daemon(t,{date=new Date(),result='stream: OK',hang=false,delayMs=0,onScan,timeoutMs=200}={}){
  const requests=[],state={database:12345};
  const server=net.createServer(socket=>{
   let buffer=Buffer.alloc(0),command=null,chunks=[];
@@ -22,27 +22,75 @@ async function daemon(t,{date=new Date(),result='stream: OK',hang=false}={}){
    if(command!=='zINSTREAM')return socket.end('UNKNOWN COMMAND\0');
    while(buffer.length>=4){const size=buffer.readUInt32BE(0);if(buffer.length<4+size)return;
     chunks.push(buffer.subarray(4,4+size));buffer=buffer.subarray(4+size);
-    if(size===0){requests.push(Buffer.concat(chunks));if(!hang)socket.end(result+'\0');return}
+    if(size===0){requests.push(Buffer.concat(chunks));onScan?.(state);if(!hang){if(delayMs)setTimeout(()=>socket.end(result+'\0'),delayMs);else socket.end(result+'\0')}return}
    }
   });
  });
  await new Promise(ok=>server.listen(0,'127.0.0.1',ok));
  t.after(()=>new Promise(ok=>{server.closeAllConnections?.();server.close(ok)}));
- return {scanner:new ClamdScanner({endpoint:'tcp://127.0.0.1:'+server.address().port,timeoutMs:200}),requests,state};
+ return {scanner:new ClamdScanner({endpoint:'tcp://127.0.0.1:'+server.address().port,timeoutMs}),requests,state};
 }
 test('clamd protocol streams exact bytes and reuses only same loaded database verdicts',async t=>{
  const {scanner,requests,state}=await daemon(t),bytes=Buffer.alloc(150000,42);
  const receipt=await scanner.scan(bytes);assert.equal(receipt.status,'passed');
  assert.deepEqual(requests.find(Buffer.isBuffer),bytes);
+ const probes=requests.filter(x=>x==='zVERSION').length;
  assert.deepEqual(await scanner.scan(bytes),receipt);
  assert.equal(requests.filter(x=>x==='zINSTREAM').length,1);
- assert.equal(requests.filter(x=>x==='zVERSION').length,2);
+ assert.equal(requests.filter(x=>x==='zVERSION').length,probes+1,'cached reads still check scanner health');
  state.database++;
  assert.equal((await scanner.scan(bytes)).database,'12346');
  assert.equal(requests.filter(x=>x==='zINSTREAM').length,2);
- scanner.active=2;await assert.rejects(scanner.scan(bytes),{status:429});scanner.active=0;
+});
+test('simultaneous readers share one physical scan, including rejection and failure cleanup',async t=>{
+ for(const result of ['stream: OK','stream: Eicar-Test-Signature FOUND','stream: ERROR']){
+  const {scanner,requests}=await daemon(t,{result,delayMs:20,timeoutMs:1000}),bytes=Buffer.from('same immutable bytes');
+  const results=await Promise.allSettled(Array.from({length:12},()=>scanner.scan(bytes)));
+  assert.equal(requests.filter(value=>value==='zINSTREAM').length,1);
+  if(result==='stream: OK')assert.ok(results.every(value=>value.status==='fulfilled'&&value.value.status==='passed'));
+  else {assert.ok(results.every(value=>value.status==='rejected'));assert.equal(scanner.clean.size,0)}
+  assert.equal(scanner.active,0);assert.equal(scanner.inflight.size,0);assert.equal(scanner.queue.length,0);
+ }
+});
+function heldScanner(queueTimeoutMs=1000){
+ const scanner=new ClamdScanner({endpoint:'tcp://127.0.0.1:1',queueTimeoutMs});
+ scanner.status=async()=>({version:'ClamAV fixture/1/current',engine:'fixture',database:'1',databaseAt:new Date().toISOString()});
+ let unblock,holding=false,commands=0,running=0,peak=0;
+ const gate=new Promise(resolve=>{unblock=resolve});
+ scanner.command=async command=>{assert.equal(command,'INSTREAM');commands++;running++;peak=Math.max(peak,running);try{if(holding)await gate;return 'stream: OK'}finally{running--}};
+ return {scanner,hold:()=>{holding=true},release:()=>unblock(),stats:()=>({commands,peak})};
+}
+test('cached checks bypass full scan slots while different files use a bounded two-worker queue',async()=>{
+ const fixture=heldScanner(),{scanner}=fixture;
+ await scanner.scan(Buffer.from('already scanned'));fixture.hold();
+ const first=[scanner.scan(Buffer.from('active-one')),scanner.scan(Buffer.from('active-two'))];
+ await new Promise(resolve=>setImmediate(resolve));assert.equal(scanner.active,2);
+ const cached=await Promise.all(Array.from({length:12},()=>scanner.scan(Buffer.from('already scanned'))));
+ assert.equal(cached.length,12);assert.equal(fixture.stats().commands,3,'cache hits must not issue INSTREAM');
+ const waiting=Array.from({length:8},(_,index)=>scanner.scan(Buffer.from('queued-'+index)));
+ const finished=Promise.all([...first,...waiting]);
+ await new Promise(resolve=>setImmediate(resolve));assert.equal(scanner.queue.length,8);
+ await assert.rejects(scanner.scan(Buffer.from('overload')),{status:429});
+ fixture.release();await finished;
+ assert.equal(fixture.stats().peak,2);assert.equal(scanner.active,0);assert.equal(scanner.queue.length,0);assert.equal(scanner.inflight.size,0);
+});
+test('queue timeout removes the waiter and allows a later safe retry',async()=>{
+ const fixture=heldScanner(25),{scanner}=fixture;fixture.hold();
+ const active=[scanner.scan(Buffer.from('a')),scanner.scan(Buffer.from('b'))];
+ await new Promise(resolve=>setImmediate(resolve));
+ await assert.rejects(scanner.scan(Buffer.from('wait-timeout')),{status:429});
+ assert.equal(scanner.queue.length,0);assert.equal(scanner.inflight.size,2);
+ fixture.release();await Promise.all(active);assert.equal((await scanner.scan(Buffer.from('wait-timeout'))).status,'passed');
+});
+test('a signature reload during scanning requires a scan under the new loaded version',async t=>{
+ let changed=false;const {scanner,requests}=await daemon(t,{onScan:state=>{if(!changed){state.database++;changed=true}}});
+ const receipt=await scanner.scan(Buffer.from('scan during reload'));
+ assert.equal(receipt.database,'12346');assert.equal(requests.filter(value=>value==='zINSTREAM').length,2);assert.equal(scanner.clean.size,1);
 });
 test('malware, scan limits, errors, malformed responses, timeouts and stale databases fail closed',async t=>{
+ for(const [result,message] of [['stream: Heuristics.Limits.Exceeded.MaxFiles FOUND',/exceeds malware scan limits/],['stream: Heuristics.Encrypted.PDF FOUND',/encrypted content/]]){
+  const {scanner}=await daemon(t,{result});await assert.rejects(scanner.scan(Buffer.from('test')),error=>error.status===422&&message.test(error.message));assert.equal(scanner.clean.size,0);
+ }
  for(const result of ['stream: Eicar-Signature FOUND','stream: Heuristics.Limits.Exceeded FOUND','stream: ERROR','unexpected OK']){
   const {scanner}=await daemon(t,{result});await assert.rejects(scanner.scan(Buffer.from('test')),error=>[422,503].includes(error.status));
  }
@@ -111,7 +159,7 @@ test('PI import tool receives web and MCP malware failures without storing or at
   builder.onLoad({filter:/.*/,namespace:'schema-test'},()=>({contents:'export const Type=new Proxy({}, {get:()=>()=>({})});'}));
  }}]});
  const register=(await import('data:text/javascript;base64,'+Buffer.from(built.outputFiles[0].text).toString('base64'))).default,tools=new Map();
- register({registerTool:tool=>tools.set(tool.name,tool)});
+ register({registerTool:tool=>tools.set(tool.name,tool),on:()=>{},getActiveTools:()=>[],setActiveTools:()=>{}});
  const before={url:process.env.BUILDER_TOOL_URL,token:process.env.BUILDER_TOOL_TOKEN};
  process.env.BUILDER_TOOL_URL='http://127.0.0.1:'+server.address().port;process.env.BUILDER_TOOL_TOKEN='invented-test-token';
  t.after(()=>{for(const [key,value]of [['BUILDER_TOOL_URL',before.url],['BUILDER_TOOL_TOKEN',before.token]]){if(value===undefined)delete process.env[key];else process.env[key]=value}});

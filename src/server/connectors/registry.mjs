@@ -16,11 +16,11 @@ export function decodeFileResource(result,uri){
  if(blob&&(content.blob.length>Math.ceil(UPLOAD_MAX/3)*4||!/^[A-Za-z0-9+/]*={0,2}$/.test(content.blob)))throw new Fault(413,'Source returned an invalid or oversized binary file');
  const bytes=blob?Buffer.from(content.blob,'base64'):Buffer.from(content.text,'utf8');
  if(text&&bytes.toString('utf8')!==content.text)throw new Fault(502,'Source text is not valid Unicode');
- if(bytes.length>UPLOAD_MAX||blob&&bytes.toString('base64')!==content.blob)throw new Fault(413,'Source file exceeds 16 MB or has invalid encoding');
+ if(bytes.length>UPLOAD_MAX||blob&&bytes.toString('base64')!==content.blob)throw new Fault(413,'Source file exceeds 32 MiB or has invalid encoding');
  const meta=content._meta??{};
  if(typeof meta!=='object'||Array.isArray(meta))throw new Fault(502,'Source returned invalid file metadata');
  for(const [key,limit] of [['filename',200],['source',128],['doc_id',2000]])if(meta[key]!==undefined&&(typeof meta[key]!=='string'||!meta[key].trim()||meta[key].length>limit||/[\x00-\x1f\x7f]/.test(meta[key])))throw new Fault(502,'Source returned invalid '+key+' metadata');
- if(meta.size!==undefined){if(!Number.isSafeInteger(meta.size)||meta.size<0)throw new Fault(502,'Source returned an invalid file size');if(meta.size>UPLOAD_MAX)throw new Fault(413,'Source file exceeds 16 MB');if(meta.size!==bytes.length)throw new Fault(502,'Source file size does not match the downloaded bytes')}
+ if(meta.size!==undefined){if(!Number.isSafeInteger(meta.size)||meta.size<0)throw new Fault(502,'Source returned an invalid file size');if(meta.size>UPLOAD_MAX)throw new Fault(413,'Source file exceeds 32 MiB');if(meta.size!==bytes.length)throw new Fault(502,'Source file size does not match the downloaded bytes')}
  const sha256=createHash('sha256').update(bytes).digest('hex');
  if(meta.sha256!==undefined&&(typeof meta.sha256!=='string'||!/^[a-f0-9]{64}$/i.test(meta.sha256)||meta.sha256.toLowerCase()!==sha256))throw new Fault(502,'Source checksum does not match the downloaded bytes');
  return {bytes,mimeType:mimeType.split(';')[0].trim().toLowerCase(),name:meta.filename,resource:{...(meta.filename?{filename:meta.filename}:{}),size:bytes.length,sha256,checksumVerified:meta.sha256!==undefined,...(meta.source?{source:meta.source}:{}),...(meta.doc_id?{documentId:meta.doc_id}:{}),representation:text?'text':'blob'}};

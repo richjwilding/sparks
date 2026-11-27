@@ -1,3 +1,4 @@
+import {preparationLabels} from './preparation-labels.mjs';
 import {createHash} from 'node:crypto';
 import {Fault} from './data.mjs';
 import {webModules} from './web-project.mjs';
@@ -15,21 +16,50 @@ export function validatePreparationExplanation(value,definition){
 export class PreparationReview{
  constructor({store,model,resolveModel,analyses}){Object.assign(this,{store,model,resolveModel,analyses});this.pending=new Map()}
  async inspect(user,id){
-  await this.store.authorize(user,id,'source');const revision=await this.store.revision(await this.store.head(id)),modules=webModules(revision),{definitions,diagnostics}=preparationDefinitions(modules);
-  const python=this.analyses?await this.analyses.inspect(user,id):{recipes:[]};await this.store.authorize(user,id,'source');return {analyses:python.recipes.map(({name,path,version})=>({name,path,version})),revision:revision?.id??null,modules,definitions,diagnostics};
+  await this.store.authorize(user,id,'source');const revision=await this.store.revision(await this.store.head(id)),modules=webModules(revision),{definitions,diagnostics,stepSources}=preparationDefinitions(modules,{includeStepSources:true});
+  const python=this.analyses?await this.analyses.inspect(user,id):{recipes:[]};await this.store.authorize(user,id,'source');return {analyses:python.recipes.map(({name,path,version})=>({name,path,version})),revision:revision?.id??null,modules,definitions,stepSources,labels:preparationLabels(revision?.source,modules,definitions),diagnostics};
+ }
+ async progress(user,id,preparation,revision){
+  await this.store.authorize(user,id,'source');
+  if(await this.store.head(id)!==revision)throw new Fault(409,'The calculation changed. Reopen the inspector.');
+  for(const job of this.pending.values()){
+   if(job.user===user&&job.id===id&&job.preparation===preparation&&job.revision===revision)return job.progress;
+  }
+  return {stage:'waiting'};
  }
  async explain(user,id,preparation){
   const project=await this.inspect(user,id),definition=project.definitions.find(d=>d.id===preparation);if(!definition)throw new Fault(404,'Preparation is not available in this revision');
   const model=await this.resolveModel?.(user,id),context={version:5,definition,source:project.modules[definition.file],model:model?{id:model.id,settings:model.authoringSettings??{}}:null},hash=createHash('sha256').update(JSON.stringify(context)).digest('hex'),key='preparation-explanation:'+id+':'+hash;
   const current=async()=>{const next=await this.inspect(user,id);if(next.revision!==project.revision)throw new Fault(409,'The source changed. Reopen the data reviewer.')};
   const cached=await this.store.recordRead('operation',user,key);if(cached){await current();return cached}
-  const pending=user+':'+key;if(this.pending.has(pending))return this.pending.get(pending);
+  const pending=JSON.stringify([user,key,project.revision]);if(this.pending.has(pending))return this.pending.get(pending).work;
   if(this.pending.size>=4)throw new Fault(429,'Explanation capacity reached. Try again shortly.');
-  const work=(async()=>{const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),90000);timer.unref();
-   try{const request={...(model?{model,maxOutputTokens:8192}:{}),input:context,outputSchema:schema,signal:controller.signal};
-    const first=await this.model({...request,instructions});let issue='';try{validatePreparationExplanation(first.output,definition)}catch(error){issue=error.message}
-    const reviewed=await this.model({...request,instructions:'Independently review this explanation against every operation and helper in the complete source. Correct unsupported or missing rules. Never claim tests passed. '+(issue?'Repair this validation failure: '+issue:'')+'\n'+instructions,input:{...context,candidate:first.output}});
-    const explanation=validatePreparationExplanation(reviewed.output,definition);await current();await this.store.recordWrite('operation',user,key,explanation);return explanation;
-   }finally{clearTimeout(timer)}})();this.pending.set(pending,work);try{return await work}finally{this.pending.delete(pending)}
+  const job={user,id,preparation,revision:project.revision,progress:{stage:'drafting'}};
+  const work=(async()=>{
+    const request={...(model?{model,maxOutputTokens:8192}:{}),outputSchema:schema};
+    async function generate(modelCall,stage,prompt,input){
+     const signal=AbortSignal.timeout(90000);
+     let feedback;
+     for(let attempt=0;attempt<2;attempt++){
+      try{
+       job.progress={...job.progress,stage,attempt:attempt+1};
+       const response=await modelCall({...request,signal,instructions:prompt,input:feedback?{...input,validationFeedback:feedback}:input});
+       return validatePreparationExplanation(response.output,definition);
+      }catch(error){
+       if(signal.aborted||['TimeoutError','AbortError'].includes(error.name))throw new Fault(504,'The explanation timed out during '+stage+'. You can retry from the reviewer.');
+       if(error.code!=='MODEL_OUTPUT_FORMAT'&&!(error instanceof Fault&&error.status===422)){
+        if(error instanceof Fault)throw error;
+        throw new Fault(502,'The explanation stopped during '+stage+'. '+error.message);
+       }
+       if(attempt)throw new Fault(422,'The explanation still has a formatting issue during '+stage+'. You can inspect the step titles and code, or generate it again.');
+       feedback=error.validationIssue??error.message;
+      }
+     }
+    }
+    const first=await generate(this.model,'drafting',instructions,context);
+    job.progress={stage:'review',draft:first};
+    const explanation=await generate(this.model,'review','Independently review the candidate against the complete source. Correct unsupported or missing rules. Never claim tests passed. '+instructions,{...context,candidate:first});
+    await current();await this.store.recordWrite('operation',user,key,explanation);return explanation;
+   })();job.work=work;this.pending.set(pending,job);try{return await work}finally{this.pending.delete(pending)}
  }
 }

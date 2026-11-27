@@ -5,7 +5,7 @@ import {Fault} from './data.mjs';
 
 // A protocol client only: no ClamAV code or library is linked or redistributed.
 export class ClamdScanner {
- constructor({endpoint,maxAgeHours=72,timeoutMs=30000}={}) {
+ constructor({endpoint,maxAgeHours=72,timeoutMs=30000,queueTimeoutMs=10000}={}) {
   if(typeof endpoint!=='string')throw Error('Configure the file scanner endpoint');
   if(endpoint.startsWith('unix:///'))this.address={path:endpoint.slice(7)};
   else {
@@ -14,9 +14,11 @@ export class ClamdScanner {
     throw Error('Use a private tcp://host:port or unix:///path scanner endpoint');
    this.address={host:url.hostname.replace(/^\[|\]$/g,''),port:Number(url.port)};
   }
-  if(!Number.isFinite(maxAgeHours)||maxAgeHours<1||maxAgeHours>168||!Number.isInteger(timeoutMs)||timeoutMs<100||timeoutMs>60000)
+  if(!Number.isFinite(maxAgeHours)||maxAgeHours<1||maxAgeHours>168||!Number.isInteger(timeoutMs)||timeoutMs<100||timeoutMs>60000||
+   !Number.isInteger(queueTimeoutMs)||queueTimeoutMs<25||queueTimeoutMs>30000)
    throw Error('Invalid file scanner freshness or timeout');
-  this.maxAgeHours=maxAgeHours;this.timeoutMs=timeoutMs;this.active=0;this.clean=new Map();
+  this.maxAgeHours=maxAgeHours;this.timeoutMs=timeoutMs;this.queueTimeoutMs=queueTimeoutMs;
+  this.active=0;this.queue=[];this.inflight=new Map();this.clean=new Map();
  }
  command(command,data) {
   return new Promise((resolve,reject)=>{
@@ -58,20 +60,53 @@ export class ClamdScanner {
   return {enabled:true,provider:'clamd',engine:match[1],database:match[2],databaseAt:new Date(databaseTime).toISOString(),maxAgeHours:this.maxAgeHours,version};
  }
  async scan(bytes) {
-  if(!Buffer.isBuffer(bytes)||!bytes.length||bytes.length>16*1024*1024)throw new Fault(413,'Invalid file scan size');
-  if(this.active>=2)throw new Fault(429,'File malware scanner is busy. Try again shortly.');
-  this.active++;
+  if(!Buffer.isBuffer(bytes)||!bytes.length||bytes.length>32*1024*1024)throw new Fault(413,'Invalid file scan size');
+  // Every caller still checks loaded signature health, including cache hits.
+  // Those inexpensive probes do not consume physical scan capacity.
+  const status=await this.status(),sha256=createHash('sha256').update(bytes).digest('hex');
+  const key=sha256+':'+status.version,prior=this.cached(key);
+  if(prior)return prior;
+  const existing=this.inflight.get(key);if(existing)return existing;
+  const work=this.scanNew(bytes,sha256);this.inflight.set(key,work);
+  try{return await work}finally{if(this.inflight.get(key)===work)this.inflight.delete(key)}
+ }
+ cached(key){const receipt=this.clean.get(key);return receipt&&Date.now()-Date.parse(receipt.scannedAt)<3600000?receipt:null}
+ acquire(){
+  if(this.active<2){this.active++;return Promise.resolve()}
+  if(this.queue.length>=8)return Promise.reject(new Fault(429,'File malware scanner is busy. Try again shortly.'));
+  return new Promise((resolve,reject)=>{
+   const waiter={resolve:()=>{clearTimeout(waiter.timer);resolve()}};
+   waiter.timer=setTimeout(()=>{
+    const index=this.queue.indexOf(waiter);if(index>=0)this.queue.splice(index,1);
+    reject(new Fault(429,'File malware scanner is busy. Try again shortly.'));
+   },this.queueTimeoutMs);
+   this.queue.push(waiter);
+  });
+ }
+ release(){const next=this.queue.shift();if(next)next.resolve();else this.active--}
+ async scanNew(bytes,sha256){
+  await this.acquire();
   try{
-   const status=await this.status(),sha256=createHash('sha256').update(bytes).digest('hex');
-   const key=sha256+':'+status.version,prior=this.clean.get(key);
-   if(prior&&Date.now()-Date.parse(prior.scannedAt)<3600000)return prior;
-   const result=await this.command('INSTREAM',bytes);
-   if(result.endsWith(' FOUND'))throw new Fault(422,'File rejected by the malware scanner. No content was extracted.');
-   if(result!=='stream: OK')throw new Fault(503,'File malware scan did not complete. Processing is blocked; try again shortly.');
-   const receipt={status:'passed',provider:'clamd',sha256,engine:status.engine,database:status.database,databaseAt:status.databaseAt,scannedAt:new Date().toISOString()};
-   if(this.clean.size>=256)this.clean.delete(this.clean.keys().next().value);
-   this.clean.set(key,receipt);return receipt;
-  }finally{this.active--}
+   // Queue waiting or a concurrent database reload can change the engine used.
+   // Cache only a verdict observed under a stable loaded version; retry once
+   // if signatures changed while the byte stream was being scanned.
+   for(let attempt=0;attempt<2;attempt++){
+    const status=await this.status(),key=sha256+':'+status.version,prior=this.cached(key);
+    if(prior)return prior;
+    const result=await this.command('INSTREAM',bytes);
+    if(result.endsWith(' FOUND')){
+     if(result.startsWith('stream: Heuristics.Limits.Exceeded'))throw new Fault(422,'File exceeds malware scan limits and could not be fully scanned. No content was extracted.');
+     if(result.startsWith('stream: Heuristics.Encrypted.'))throw new Fault(422,'File contains encrypted content the malware scanner could not inspect. No content was extracted.');
+     throw new Fault(422,'File rejected by the malware scanner. No content was extracted.');
+    }
+    if(result!=='stream: OK')throw new Fault(503,'File malware scan did not complete. Processing is blocked; try again shortly.');
+    if((await this.status()).version!==status.version)continue;
+    const receipt={status:'passed',provider:'clamd',sha256,engine:status.engine,database:status.database,databaseAt:status.databaseAt,scannedAt:new Date().toISOString()};
+    if(this.clean.size>=256)this.clean.delete(this.clean.keys().next().value);
+    this.clean.set(key,receipt);return receipt;
+   }
+   throw new Fault(503,'File scanner signatures changed during scanning. Processing is blocked; try again shortly.');
+  }finally{this.release()}
  }
 }
 

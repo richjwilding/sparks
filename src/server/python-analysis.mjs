@@ -40,6 +40,9 @@ export class PythonAnalysis{
    throw new Fault(400,'Choose one to eight uniquely named managed input queries or record references.');
   if(!Array.isArray(input.columns)||!input.columns.length||input.columns.length>30||new Set(input.columns.map(c=>c?.key)).size!==input.columns.length||input.columns.some(c=>!fields(c,['key','type','title','measurement'])||!namePattern.test(c.key??'')||['id','source'].includes(c.key)||!['text','number','boolean','date'].includes(c.type)||c.title!==undefined&&(typeof c.title!=='string'||c.title.length>120)||c.measurement&&(!fields(c.measurement,['unit','currency','scale','sourceUnit'])||c.type!=='number'||!['number','percent','index-points','currency','currency-per-share'].includes(c.measurement.unit)||c.measurement.scale!==1||!(c.measurement.currency===null||/^[A-Z]{3}$/.test(c.measurement.currency))||typeof c.measurement.sourceUnit!=='string'||c.measurement.sourceUnit.length>60)))
    throw new Fault(400,'Declare distinct typed output columns; analysis numeric values must already use their declared units (scale 1).');
+  const spark=await this.store.artefact(id);
+  if(input.inputs.some(({query})=>query&&query.dataset!=='uploaded-file'&&query.dataset!=='exa'&&query.dataset!=='mcp'&&spark.sourceArtefact==='none'))throw new Fault(400,'This Spark has no connected data source for that input. Choose a saved dataset or record.');
+  if(input.inputs.some(binding=>binding.query?.dataset==='exa'))throw new Fault(400,'Search excerpts cannot be analysis data inputs. Extract the original into a saved dataset first.');
   for(const binding of input.inputs)if(binding.query?.dataset==='uploaded-file'&&(Object.keys(binding.query).some(key=>!['dataset','name','shape'].includes(key))||binding.query.shape!==undefined&&binding.query.shape!=='series'))throw new Fault(400,'Analysis file inputs read a complete saved dataset: use only dataset, name and optional shape, without offsets or filters.');
   if(input.intent!==undefined&&(!textIntent(input.intent)))throw new Fault(400,'The analysis intent must be clear text up to 16000 characters.');
   bounded(input);
@@ -208,6 +211,7 @@ export class PythonAnalysis{
  async inputs(user,id,recipe,inventory,signal,{acceptedOnly=false}={}){
   const data={},receipts=[],versions=[];let count=0,size=0;
   for(const input of recipe.inputs){
+   if(input.query?.dataset==='exa')throw new Fault(400,'Search excerpts cannot be analysis data inputs. Extract the original into a saved dataset first.');
    if(signal?.aborted)throw new Fault(409,'Analysis cancelled.');
    if(input.query?.dataset==='uploaded-file'){
     if(Object.keys(input.query).some(key=>!['dataset','name','shape'].includes(key))||input.query.shape!==undefined&&input.query.shape!=='series')throw new Fault(400,'Analysis file inputs read a complete saved dataset, without manual offsets or filters.');

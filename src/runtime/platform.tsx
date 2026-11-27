@@ -1,3 +1,4 @@
+import {configureFlowReview,configureChartReader,configureChartReview,rememberChartDataset} from './chart-datasets';
 import {validParentOrigin} from './parent-origin.mjs';
 import {analysisClient} from './analytics';
 import {observePreparations} from './preparation.mjs';
@@ -16,6 +17,7 @@ const expectedParent=parentOrigin;
 const transport=new MessageChannel();
 observePreparations(trace=>{const bounded=JSON.stringify(trace).length<=190000?trace:{...trace,inputs:trace.inputs.map(({sample,columns,...item}:any)=>({...item,previewOmitted:true})),steps:trace.steps.map(({sample,columns,...item}:any)=>({...item,previewOmitted:true}))};transport.port1.postMessage({channel:'builder-preparation-v1',trace:bounded})});
 transport.port1.onmessage=event=>{
+ if(event.data?.channel==='builder-chart-review-capability'){configureFlowReview(event.data.allowed?((id,step)=>transport.port1.postMessage({channel:'builder-flow-review',id,step})):undefined);configureChartReview(event.data.allowed?(name=>transport.port1.postMessage({channel:'builder-chart-review',name})):undefined);return;}
  if(event.data?.channel==='builder-records-changed-v1'){for(const listener of recordListeners)listener(event.data.types??[]);return;}
  if(event.data?.channel!=='builder-response-v1')return;
  const item=pending.get(event.data.id);if(!item)return;pending.delete(event.data.id);clearTimeout(item.timer);
@@ -25,7 +27,12 @@ const association=/\/preview\/([a-f0-9]{64})\//.exec(location.pathname)?.[1];
 if(!association)throw Error('Missing frame association');
 parent.postMessage({channel:'builder-ready-v1',binding:association},expectedParent,[transport.port2]);
 function call(operation:string,payload:unknown):Promise<any>{return new Promise((resolve,reject)=>{if(pending.size>=8){reject(Error('Too many pending requests'));return;}const id=++next;const timer=setTimeout(()=>{pending.delete(id);reject(Error('Gateway timed out'));},20000);pending.set(id,{resolve,reject,timer});transport.port1.postMessage({channel:'builder-sdk-v1',id,operation,payload});});}
-export function query(q:Record<string,unknown>={}){return call('query',q);}
+export async function query(q:Record<string,unknown>={}){
+ const page=await call('query',q);
+ if(q.dataset==='uploaded-file'&&typeof q.name==='string'&&Array.isArray(page?.rows))rememberChartDataset(q.name,page.rows);
+ return page;
+}
+configureChartReader((name,offset)=>query({dataset:'uploaded-file',name,offset,limit:25}));
 export type SavedScenario={name:string;value:Record<string,number>;version:number;scope:'personal'};
 const scenarioListeners=new Set<()=>void>();
 export async function saveScenario(name:string,value:Record<string,number>,expectedVersion=0):Promise<SavedScenario>{const result=await call('save',{name,value,expectedVersion,requestId:crypto.randomUUID(),scope:'personal'});for(const listener of scenarioListeners)listener();return result;}

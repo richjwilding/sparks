@@ -1,3 +1,4 @@
+import {SourceFileLink} from './source-file-link';
 import React,{useEffect,useId,useLayoutEffect,useRef,useState} from 'react';
 import {ChevronLeft,ChevronRight,CircleHelp,FileText,GripVertical,Hand,Minus,Plus,Search,Trash2,X} from 'lucide-react';
 
@@ -104,7 +105,7 @@ function Footnotes({notes}:{notes:Footnote[]}){
  </section>;
 }
 
-export function ChartReview({artefact,fileId,fileName,pageNumbers,existing,reextract,reservedNames,openDraft,api,onClose,onSaved}:{artefact:string;fileId:string;fileName:string;existing:SavedChart|null;reextract?:{name:string;page:number};reservedNames:string[];openDraft?:boolean;pageNumbers:number[];api:Api;onClose:()=>void;onSaved:(datasets:any[])=>void}){
+export function ChartReview({reviewStatus,artefact,fileId,fileName,fileUrl,pageNumbers,existing,reextract,reservedNames,openDraft,api,onClose,onSaved}:{reviewStatus?:React.ReactNode;artefact:string;fileId:string;fileName:string;fileUrl?:string;existing:SavedChart|null;reextract?:{name:string;page:number};reservedNames:string[];openDraft?:boolean;pageNumbers:number[];api:Api;onClose:()=>void;onSaved:(datasets:any[])=>void}){
  const image=useRef<HTMLImageElement>(null);
  const documentPane=useRef<HTMLDivElement>(null),splitPane=useRef<HTMLDivElement>(null);
  const searchMark=useRef<HTMLSpanElement>(null);
@@ -679,8 +680,8 @@ export function ChartReview({artefact,fileId,fileName,pageNumbers,existing,reext
  return <section className="chart-review" aria-label="Inspect PDF chart">
   <header className="artefact-files-header"><div className="chart-review-title">
    <button type="button" disabled={busy} onClick={onClose}>← Datasets</button>
-   <div><h2>{existing?'Edit dataset':reextract?'Re-extract '+reextract.name:'New dataset'}</h2><div className="chart-review-filename">{fileName}</div></div>
-  </div>{reextract&&<p>Choose the table on the report page and save it under a new dataset name.</p>}</header>
+   <div><h2>{existing?'Edit dataset':reextract?'Re-extract '+reextract.name:'New dataset'}</h2><div className="chart-review-filename"><SourceFileLink name={fileName} url={fileUrl}/></div></div>
+  </div>{reviewStatus}{reextract&&<p>Choose the table on the report page and save it under a new dataset name.</p>}</header>
   <div ref={splitPane} className="chart-review-columns" style={{'--chart-document-split':split+'%'} as React.CSSProperties}>
    <section className="chart-review-source" aria-label="Report viewer">
     <div className="chart-viewer-toolbar">
@@ -697,12 +698,8 @@ export function ChartReview({artefact,fileId,fileName,pageNumbers,existing,reext
        <span aria-hidden="true">/</span><span aria-label={pageNumbers.length+' pages'}>{pageNumbers.length}</span>
        <button type="button" aria-label="Next page" title="Next page" disabled={section>=pageNumbers.length} onClick={()=>navigate(pageNumbers[section])}><ChevronRight size={16}/></button>
       </form>
-      <div className="chart-viewer-controls" role="group" aria-label="Zoom and pan">
-       <button type="button" aria-label="Zoom out" disabled={zoom<=50} onClick={()=>changeZoom(zoom-25)}><Minus size={15}/></button>
-       <button type="button" title="Fit to pane width" aria-label="Fit to pane width" onClick={fitDocument}>{zoom}%</button>
-       <button type="button" aria-label="Zoom in" disabled={zoom>=300} onClick={()=>changeZoom(zoom+25)}><Plus size={15}/></button>
-       <button type="button" aria-label="Pan document" title={pan?'Switch to region selection':'Pan document'} aria-pressed={pan} onClick={()=>setPan(current=>!current)}><Hand size={15}/></button>
-      </div>
+      <DocumentViewControls zoom={zoom} pan={pan} changeZoom={changeZoom} fitDocument={fitDocument}
+       togglePan={()=>setPan(current=>!current)} panOffTitle="Switch to region selection"/>
       <button type="button" disabled={!png} aria-label={source?'Hide page text':'Inspect page text'} title={source?'Hide page text':'Inspect page text'}
        onClick={()=>source?setSource(null):void loadText()}><FileText size={15}/></button>
      </div>
@@ -976,3 +973,12 @@ export function ChartReview({artefact,fileId,fileName,pageNumbers,existing,reext
   </footer>
  </section>;
 }
+
+export function DocumentViewControls({zoom,pan,changeZoom,fitDocument,togglePan,panOffTitle}:{
+ zoom:number;pan:boolean;changeZoom:(value:number)=>void;fitDocument:()=>void;togglePan:()=>void;panOffTitle:string
+}){return <div className="chart-viewer-controls" role="group" aria-label="Zoom and pan">
+       <button type="button" aria-label="Zoom out" disabled={zoom<=50} onClick={()=>changeZoom(zoom-25)}><Minus size={15}/></button>
+       <button type="button" title="Fit to pane width" aria-label="Fit to pane width" onClick={fitDocument}>{zoom}%</button>
+       <button type="button" aria-label="Zoom in" disabled={zoom>=300} onClick={()=>changeZoom(zoom+25)}><Plus size={15}/></button>
+       <button type="button" aria-label="Pan document" title={pan?panOffTitle:'Pan document'} aria-pressed={pan} onClick={togglePan}><Hand size={15}/></button>
+      </div>}

@@ -5,7 +5,7 @@ import { randomUUID, createHash } from 'node:crypto';
 import {validateDefinitions,checkCompatibility,schemaHash,canonical} from '../worker/record-schemas.mjs';
 import {defaultCollaboration,readManagedRecord,saveManagedRecord} from './collaboration.mjs';
 import {resumeCheckpoint} from './build-checkpoint.mjs';
-import {creationInput,selectedExperiment} from './experiments.mjs';
+import {creationInput,selectedExperiment,MAX_SPARKS_PER_OWNER} from './experiments.mjs';
 import { Fault,users,artefacts } from './data.mjs';
 // Single-process, file-backed spike only. PostgreSQL replaces this for the pilot.
 export class Store {
@@ -27,7 +27,7 @@ export class Store {
     const value=creationInput(input),p=await this.principal(user);if(!p.editor)throw new Fault(403,'Spark creation permission required');await this.authorize(user,value.sourceArtefact);
     const key=JSON.stringify([user,'experiment',value.requestId]),old=this.state.operations[key];
     if(old){if((old.kind??'web')!==(value.kind??'web')||old.title!==value.title||old.sourceArtefact!==value.sourceArtefact||JSON.stringify(old.documents)!==JSON.stringify(value.documents)||JSON.stringify(old.exa)!==JSON.stringify(value.exa)||JSON.stringify(old.mcpSources??[])!==JSON.stringify(value.mcpSources??[])||JSON.stringify(old.mcpTenants??{})!==JSON.stringify(value.mcpTenants??{}))throw new Fault(409,'Request identity already used');return this.artefact(old.id)}
-    this.state.experiments??={};if(Object.values(this.state.experiments).filter(a=>a.owner===user).length>=100)throw new Fault(429,'Spark limit reached');
+    this.state.experiments??={};if(Object.values(this.state.experiments).filter(a=>a.owner===user).length>=MAX_SPARKS_PER_OWNER)throw new Fault(429,'Spark limit reached ('+MAX_SPARKS_PER_OWNER+' per owner, including Trash)');
     const a={id:'exp-'+randomUUID(),title:value.title,sourceArtefact:value.sourceArtefact,owner:user,...(value.kind?{kind:value.kind}:{}),...(value.documents?{documents:value.documents}:{}),...(value.exa?{exa:value.exa}:{}),...(value.mcpSources?{mcpSources:value.mcpSources,mcpTenants:value.mcpTenants??{}}:{}),created:new Date().toISOString()};
     this.state.experiments[a.id]=a;this.state.heads[a.id]=null;this.state.operations[key]=a;this.flush();return structuredClone(a);
   }
@@ -136,7 +136,7 @@ export class Store {
   }
   messages(user, artefact) { return this.state.chat[`${user}:${artefact}`] ?? []; }
   message(user, artefact, value) { (this.state.chat[`${user}:${artefact}`] ??= []).push({id:randomUUID(), ...value}); this.flush(); }
-  turn(user, artefact, prompt, requestId, {expectedBase,kind='authoring',modelSelection,resumeOf,inputHash}={}) {
+  turn(user, artefact, prompt, requestId, {expectedBase,kind='authoring',modelSelection,resumeOf,inputHash,automaticContinuation=false}={}) {
     checkIdentityEpoch(this.state.operations[':identity-provider-policy-v1']?.epoch??0);
     if (typeof requestId !== 'string' || requestId.length < 8 || requestId.length > 100) throw new Fault(400,'Request identity required');
     const key = `${user}:turn:${requestId}`;
@@ -148,8 +148,8 @@ export class Store {
     const active=Object.values(this.state.turns).filter(t=>t.user===user && ['running','queued'].includes(t.status));
     if(active.length>=2 || active.some(t=>t.artefact===artefact)) throw new Fault(429,'An agent turn is already active for this Spark or your turn limit is reached');
     const parent=resumeOf?this.state.turns[resumeOf]:null,checkpoint=resumeOf?resumeCheckpoint(parent,{user,artefact,base:this.head(artefact),dataVersion:(this.state.experiments?.[artefact]??artefacts[artefact])?.dataVersion??0}):null;
-    const turn={...(checkpoint?{checkpoint,resumeOf}:{}),id:randomUUID(),user,artefact,prompt,requestId,kind,...(inputHash?{inputHash}:{}),...(modelSelection?{model:modelSelection.model,modelPreferenceVersion:modelSelection.version}:{}),base:this.head(artefact),status:'running',events:[],started:Date.now()};
-    if(parent)parent.resumedBy=turn.id;this.state.turns[turn.id]=turn; this.state.operations[key]=turn.id; if(kind!=='manual')this.message(user,artefact,{role:'user',text:prompt,turnId:turn.id,revision:turn.base});else this.flush(); return {turn,duplicate:false};
+    const turn={...(checkpoint?{checkpoint,resumeOf}:{}),...(automaticContinuation?{automaticContinuation:true,activityStarted:parent?.activityStarted??parent?.started}:{}),id:randomUUID(),user,artefact,prompt,requestId,kind,...(inputHash?{inputHash}:{}),...(modelSelection?{model:modelSelection.model,modelPreferenceVersion:modelSelection.version}:{}),base:this.head(artefact),status:'running',events:[],started:Date.now()};
+    if(parent)parent.resumedBy=turn.id;this.state.turns[turn.id]=turn; this.state.operations[key]=turn.id; if(kind!=='manual'&&!automaticContinuation)this.message(user,artefact,{role:'user',text:prompt,turnId:turn.id,revision:turn.base});else this.flush(); return {turn,duplicate:false};
   }
   save(user, artefact, input) {
     const { requestId, name, value, expectedVersion = 0, scope = 'personal' }=input;

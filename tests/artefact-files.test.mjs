@@ -1,11 +1,12 @@
-import {embeddedUploadedObservations,literalUploadedDatasetNames,uploadedDatasetDiagnostics} from '../src/server/compiler.mjs';
+import {inflateSync} from 'node:zlib';
+import {embeddedUploadedObservations,sourceObservationDiagnostics,literalUploadedDatasetNames,uploadedDatasetDiagnostics} from '../src/server/compiler.mjs';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import test from 'node:test';
-import {ArtefactFiles,croppedPdfTable,localFileObjects,matchPdfTextRegion,pdfTableContext,selectedPdfTable,suggestTabularRecipe} from '../src/server/artefact-files.mjs';
+import {ArtefactFiles,chartRows,datedPdfSelection,croppedPdfTable,localFileObjects,matchPdfTextRegion,pdfTableContext,selectedPdfTable,suggestTabularRecipe} from '../src/server/artefact-files.mjs';
 import {DataGateway} from '../src/server/data.mjs';
 import {ExperimentGateway} from '../src/server/experiments.mjs';
 import {runtimeBroker} from '../src/server/runtime-broker.mjs';
@@ -473,6 +474,10 @@ test('web builds must bind saved extracts from the uploaded source rows read by 
  const regionCheck=extract=>uploadedDatasetDiagnostics(['performance'],[],required,{files,datasets:[generic,extract]},pdfReview);
  assert.match(regionCheck(extract).join(),/No PDF region extraction/);
  assert.deepEqual(regionCheck({...extract,kind:'chart',textRegion:[5,5,100,80]}),[]);
+ const rows={...extract,kind:'chart',reviewSource:true,recipe:{method:'pdf-text',page:3,fileHash:'original',sourceRows:[55]}};
+ assert.deepEqual(regionCheck(rows),[]);
+ for(const invalid of [{...rows,flagged:true},{...rows,reviewSource:false},{...rows,recipe:{...rows.recipe,sourceRows:[]}}])
+  assert.match(regionCheck(invalid).join(),/No PDF region extraction/);
 });
 
 test('uploaded-data validation distinguishes embedded observations from view configuration',()=>{
@@ -488,6 +493,30 @@ test('uploaded-data validation distinguishes embedded observations from view con
   {metric:'Revenue target',value:100,color:'green'}
  ]; const targetLine = 0.15;
  const rows = result.rows.map(row=>({metric:row.series,period:row.category,value:row.value}));`),false);
+});
+
+test('external observation guards cover nested and wide records without banning calculation or view constants',()=>{
+ const nested=`const rows=useMemo(()=>[
+  {name:'Entity A',period:'2024',metrics:{measureA:123,measureB:45,ratio:36.6}},
+  {name:'Entity B',period:'2024',metrics:{measureA:234,measureB:67,ratio:28.6}}
+ ],[]);`;
+ const wide=`const rows=[{subject:'A',amount:120,change:-2},{subject:'B',amount:150,change:3}];`;
+ for(const code of [nested,wide]){
+  assert.equal(embeddedUploadedObservations(code),true);
+  assert.equal(sourceObservationDiagnostics(code,{hasSourceEvidence:true}).length,1,'web research must engage the guard even before any file read');
+  assert.deepEqual(sourceObservationDiagnostics(code),[],'standalone invented examples are not source observations without source context');
+ }
+ const configuration=`const percentage=100;const scale=1000000;const columns=[{key:'a',width:120},{key:'b',width:200}];
+ const options=[{label:'Small',value:1},{label:'Large',value:2}];
+ const panels=[{name:'A',style:{width:300,height:200}},{name:'B',style:{width:400,height:200}}];
+ const gaps=[{company:'A',year:2025,value:null},{company:'B',year:2025,value:null}];
+ const rows=result.rows.map(row=>({...row,margin:row.profit/row.revenue*percentage}));`;
+ assert.equal(embeddedUploadedObservations(configuration),false);
+ assert.deepEqual(sourceObservationDiagnostics(configuration,{hasSourceEvidence:true}),[]);
+ const imports=new Set(['file-a']),inventory={files:[{id:'file-a',name:'report.csv'}],datasets:[]};
+ assert.match(uploadedDatasetDiagnostics([],[],imports,inventory)[0],/No dataset has been saved/);
+ const dataset={name:'observations',fileId:'file-a'};
+ assert.deepEqual(uploadedDatasetDiagnostics(['observations'],[],imports,{...inventory,datasets:[dataset]}),[]);
 });
 
 test('combined datasets retain distinct files and review conflicting readings per field',async t=>{
@@ -622,4 +651,148 @@ test('extraction coverage persists across readers and requires evidence before d
  assert.equal(resolved.coverage[0].status,'unavailable');
  await assert.rejects(files.extractionPlan('full','dashboard',{action:'start',expectedVersion:0}),{status:409});
  assert.equal((await files.list('full','dashboard')).extractionPlan.version,resolved.version);
+});
+
+test('dated PDF columns retain dates and source units and exclude numeric note references',()=>{
+ const rows=[['€ millions','30.06.2024','30.06.2025','Notes'],['Sales','120','105','2'],['Cost','(32)','—','2.1'],['Earnings per share (€)','2.20','1.50','4']]
+  .map((values,r)=>({row:r+1,cells:values.map((text,column)=>({column,text,box:[column*100,r*20,40,12]}))}));
+ const picks=rows.map(r=>({row:r.row,columns:r.cells.map(c=>c.column)}));
+ const {points}=datedPdfSelection(rows,picks);
+ assert.equal(chartRows(points,true).length,6);
+ assert.deepEqual(points.map(p=>p.value),[120000000,105000000,-32000000,null,2.2,1.5]);
+ assert.deepEqual(points.slice(0,2).map(p=>p.category),['30.06.2024','30.06.2025']);
+ assert.equal(points[0].sourceValue,120);assert.equal(points[0].measurement.currency,'EUR');
+ assert.equal(datedPdfSelection(rows,picks.slice(1)),null);
+});
+
+test('offline document readers retain filing text and reported fact identity',()=>{
+ const read=(format,input)=>{const proc=spawnSync('python3',['-I','scripts/read-upload.py',format],{input,encoding:'utf8'});assert.equal(proc.status,0,proc.stderr);return JSON.parse(proc.stdout)[0].rows};
+ const html=read('html','<head><title>Ignore</title></head><script>discard()</script><ix:hidden>duplicate</ix:hidden><p>Market <b>risk</b> disclosure</p>');
+ assert.deepEqual(html,[['Market risk disclosure']]);
+ const grid=read('json',JSON.stringify({cik:57,entityName:'Sample',facts:{taxonomy:{Sales:{label:'Sales',units:{EUR:[{end:'2025-12-31',val:0,accn:'filing-id'}]}}}}}));
+ assert.equal(grid[1][grid[0].indexOf('val')],0);assert.equal(grid[1][grid[0].indexOf('accn')],'filing-id');
+ assert.deepEqual(read('json','[{"label":"a"},{"value":0}]'),[['label','value'],['a',null],[null,0]]);
+});
+
+test('HTML preserves passages, merged headers and all observations from parallel groups',()=>{
+ const html='<table><caption>Site readings</caption><tr><th></th><th colspan="2">North</th><th></th><th>South</th></tr>'+
+  '<tr><th></th><th>Current</th><th>Change</th><th></th><th>Current</th></tr>'+
+  '<tr><th scope="row" rowspan="2">Water</th><td>10</td><td>(2)%</td><td>Power</td><td>0</td></tr>'+
+  '<tr><td>9</td><td>1%</td><td>Heat</td><td>4</td></tr></table>';
+ const parsed=spawnSync('python3',['-I','scripts/read-upload.py','html'],{input:html,encoding:'utf8'});
+ assert.equal(parsed.status,0,parsed.stderr);
+ const [text,table,readings]=JSON.parse(parsed.stdout);
+ assert.equal(text.label,'Document text');
+ assert.equal(table.label,'Table 1 — Site readings');
+ assert.deepEqual(table.rows[3],['Water','9','1%','Heat','4']);
+ assert.equal(readings.rows.length,7);
+ assert.deepEqual(readings.rows[2],['Water','North / Change','(2)%',-2,'%','ones',3,3]);
+ assert.deepEqual(readings.rows[3],['Power','South / Current','0',0,'','ones',3,5]);
+ const spec=suggestTabularRecipe(readings.rows,3);
+ assert.equal(spec.startRow,2);
+ assert.equal(spec.endRow,7);
+ assert.equal(spec.columns.find(col=>col.key==='value').type,'number');
+});
+
+test('dated HTML table recipes align spanning headers to value columns and distinguish changes',async()=>{
+ const {datedHtmlRecipe}=await import('../src/server/artefact-files.mjs');
+ const recipe=datedHtmlRecipe([['Day','2024','2024','vs 2024','2025','2025'],['Flow','$','20','-5%','$','19'],['Count','8','8','50%','12','12']],2);
+ assert.deepEqual(recipe.columns.map(c=>[c.key,c.column]),[['metric',1],['period_2024',3],['period_2025',6]]);
+ assert.equal(recipe.startRow,2);
+ assert.equal(datedHtmlRecipe([['Metric','2025','vs 2024'],['Count','12','+2%']],2),null);
+});
+
+test('late original tables survive section limits dominated by layout markup',()=>{
+ const label='<table><tr><td>Index</td><td></td></tr></table>';
+ const table='<table><caption>Activity</caption><tr><th>Site</th><th>Count</th></tr><tr><td>West</td><td>12</td></tr><tr><td>East</td><td>14</td></tr></table>';
+ const proc=spawnSync('python3',['-I','scripts/read-upload.py','html'],{input:label.repeat(510)+table,encoding:'utf8'});
+ assert.equal(proc.status,0,proc.stderr);
+ const sections=JSON.parse(proc.stdout);
+ assert.ok(sections.length<=500);
+ assert.deepEqual(sections.find(s=>s.label.endsWith('— Activity')).rows.at(-1),['East','14']);
+});
+
+test('HTML review edits retain original cells and use the source scale on replay',async()=>{
+ const {extractRows}=await import('../src/server/artefact-files.mjs');
+ const sections=[{label:'Table 1',rows:[['Item','Revenue'],['North','3'],['South','5']]}];
+ const spec={section:1,headerRow:1,startRow:2,endRow:3,columns:[{key:'area',column:1,type:'text'},{key:'value',column:2,type:'number',measurement:{unit:'currency',currency:'GBP',scale:1000000,sourceUnit:'GBP millions'}}],corrections:[{row:2,key:'value',value:'4.5'}]};
+ const result=extractRows(sections,spec,{id:'original',format:'html'});
+ assert.deepEqual(result.rows.map(r=>r.value),[4500000,5000000]);
+ assert.deepEqual(result.rows[0].source.corrections.value,{original:'3',reviewed:'4.5'});
+ assert.throws(()=>extractRows(sections,{...spec,corrections:[{row:2,key:'value',value:'wrong'}]},{id:'original'}),/Invalid corrected/);
+ assert.equal(sections[0].rows[1][1],'3');
+});
+
+test('review an HTML original, save a correction, reopen it and query the snapshot',async t=>{
+ const dir=await mkdtemp(join(tmpdir(),'sparks-review-'));
+ const store=new Store(dir),files=new ArtefactFiles(store,localFileObjects(join(dir,'objects')));
+ t.after(async()=>{await store.close();await rm(dir,{recursive:true,force:true})});
+ const html='<head><style>.report td {padding:4pt} .noise {background-image:url(logo.png)}</style></head><h2>Regional volumes</h2><p>Amounts in thousands</p><table class="report" style="width:480pt;border-collapse:collapse"><caption>Volumes</caption><tr><th></th><th>2025</th><th>2026</th></tr><tr><th scope="row">West</th><td>21</td><td>24</td></tr><tr><th scope="row">East</th><td>13</td><td>16</td></tr></table><p>Figures exclude returns.</p><img src="logo.png">';
+ const file=await files.upload('full','dashboard',{name:'volumes.html',bytes:Buffer.from(html).toString('base64')});
+ const spec=await files.suggestRecipe('full','dashboard',{fileId:file.id,section:2});
+ const review=()=>files.htmlReview('full','dashboard',{fileId:file.id,spec});
+ const document=await files.htmlDocument('full','dashboard',{fileId:file.id,section:2,row:2});
+ assert.equal(document.stylesheet,'.pub-report td{padding:4pt}');
+ assert.match(document.markup,/style="width:480pt;border-collapse:collapse" class="pub-report"/);
+ const continuous=await files.htmlDocument('full','dashboard',{fileId:file.id,section:2,row:2,continuous:true});
+ assert.equal(continuous.table,document.table);
+ const fragment=continuous.fragments[continuous.anchor];
+ assert.ok(fragment.first<=2&&fragment.last>=2);
+ assert.equal(inflateSync(Buffer.from(fragment.data,'base64')).toString(),document.markup);
+ assert.equal(document.table,1);
+ assert.equal(document.page,document.anchor);
+ assert.match(document.markup,/<h2>Regional volumes<\/h2>/);
+ assert.match(document.markup,/Amounts in thousands/);
+ assert.match(document.markup,/data-t="1" data-r="2" data-c="3"[^>]*>24<\/td>/);
+ assert.match(document.markup,/Figures exclude returns/);
+ assert.doesNotMatch(document.markup,/logo.png/);
+ await assert.rejects(files.htmlDocument('restricted','dashboard',{fileId:file.id,section:2}),{status:403});
+ const passage=await files.htmlDocument('full','dashboard',{fileId:file.id,section:1});
+ assert.match(passage.markup,/data-p="1">Regional volumes/);
+ const page=await review();
+ assert.deepEqual(page.rows[0].positions.period_2026,[2,3]);
+ spec.corrections=[{row:2,key:'period_2026',value:'25'}];
+ await files.configure('full','dashboard',{fileId:file.id,name:'volumes',expectedVersion:0,mode:'snapshot',spec});
+ assert.equal((await files.query('full','dashboard',{dataset:'uploaded-file',name:'volumes'})).rows[0].period_2026,25);
+ const reopened=await review();
+ assert.equal(reopened.rows[0].values.period_2026,25);
+ assert.equal(reopened.source.find(r=>r.row===2).cells[2],'24');
+ assert.deepEqual(reopened.rows[0].originals.period_2026,{original:'24',reviewed:'25'});
+ await assert.rejects(files.htmlReview('restricted','dashboard',{fileId:file.id,spec}),{status:403});
+});
+
+test('continuous HTML review keeps a positioned page and its trailing note together',async t=>{
+ const dir=await mkdtemp(join(tmpdir(),'sparks-page-layout-'));
+ const store=new Store(dir),files=new ArtefactFiles(store,localFileObjects(join(dir,'objects')));
+ t.after(async()=>{await store.close();await rm(dir,{recursive:true,force:true})});
+ const lines='<div style="position:absolute;left:12pt;top:24pt">Sample</div>'.repeat(1600);
+ const html='<div style="position:relative;width:600pt;height:810pt;--position:absolute">'+lines+
+  '<div style="position:var(--position);top:400pt">End note</div></div>'+
+  '<div style="position:relative;width:600pt;height:810pt">Next page</div>';
+ const file=await files.upload('full','dashboard',{name:'positioned.html',bytes:Buffer.from(html).toString('base64')});
+ const result=await files.htmlDocument('full','dashboard',{fileId:file.id,section:1,continuous:true});
+ const parts=result.fragments.map(f=>inflateSync(Buffer.from(f.data,'base64')).toString());
+ assert.equal(parts.length,2);
+ assert.match(parts[0],/position:var\(--position\);top:400pt/);
+ assert.match(parts[0],/End note/);assert.match(parts[1],/Next page/);
+});
+
+test('saved warning pages locate result cells past the sample and skip missing numeric dashes',async t=>{
+ const dir=await mkdtemp(join(tmpdir(),'sparks-warning-pages-'));
+ const store=new Store(dir),files=new ArtefactFiles(store,localFileObjects(join(dir,'objects')));
+ t.after(async()=>{await store.close();await rm(dir,{recursive:true,force:true})});
+ const lines=['Name,Amount','Excluded,n/a','A,—','B,-','C,–','D,-12',...Array.from({length:36},(_,i)=>'Item'+i+',bad')];
+ const file=await files.upload('full','dashboard',{name:'amounts.csv',bytes:Buffer.from(lines.join('\n')).toString('base64')});
+ const spec={section:1,startRow:2,endRow:lines.length,excludeLabels:['Excluded'],columns:[{key:'name',column:1,type:'text'},{key:'amount',column:2,type:'number'}]};
+ await files.configure('full','dashboard',{fileId:file.id,name:'amounts',mode:'snapshot',expectedVersion:0,spec});
+ const query={dataset:'uploaded-file',name:'amounts',limit:8};
+ const result=await files.query('full','dashboard',query);
+ assert.deepEqual(result.rows.slice(0,4).map(r=>r.amount),[null,null,null,-12]);
+ assert.equal(result.provenance.warningCount,36);
+ const page=await files.query('full','dashboard',query,undefined,undefined,false,{offset:24,version:result.provenance.recipeVersion});
+ assert.equal(page.warnings.length,8);
+ const selected=page.warnings[0];
+ assert.equal(selected.field,'amount');assert.equal(selected.row,31);
+ const jump=await files.query('full','dashboard',{...query,offset:selected.resultOffset});
+ assert.equal(jump.rows[0].name,'Item24');assert.equal(jump.rows[0].source.row,selected.row);
 });

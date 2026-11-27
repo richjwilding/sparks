@@ -40,6 +40,12 @@ async function setup(t,{worker,explainer,checker}={}){
  return {store,objects,files,uploads,analyses,publications,id,file,spec,config,run,wait,query,policy,calls:()=>calls};
 }
 
+test('search evidence cannot become managed analysis input, including replay of a legacy recipe',async t=>{
+ const x=await setup(t),inputs=[{name:'data',query:{dataset:'exa',query:'report revenue',text:true}}];
+ await assert.rejects(x.analyses.configure('full',x.id,x.config({inputs})),error=>error.status===400&&/Search excerpts cannot be analysis data/.test(error.message));
+ await assert.rejects(x.analyses.inputs('full',x.id,{inputs},{}),error=>error.status===400&&/saved dataset/.test(error.message));
+ assert.equal(x.calls(),0);assert.ok(!(await x.files.list('full',x.id)).datasets.some(dataset=>dataset.name==='calculated'));
+});
 test('analysis scripts have versioned manifests and completed results are normal Database datasets',async t=>{
  const x=await setup(t);const job=await x.run();assert.equal(job.status,'completed',job.error);assert.equal(job.rowCount,2);
  const output=await x.query();assert.deepEqual(output.rows.map(r=>r.value),[20,40]);assert.equal(output.provenance.analysis.path,'analysis/calculated.py');

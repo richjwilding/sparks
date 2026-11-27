@@ -11,3 +11,19 @@ test('all presentation operations share the authoring queue, including new and f
  const names=['presentation-begin','presentation-append','presentation-append','presentation-notes','presentation-finish','presentation-template-create','presentation-future-operation','source'];
  const results=await Promise.allSettled(names.map(name=>call(name,{})));await call.drain();assert.equal(maximum,1);assert.deepEqual(sequence,names);assert.equal(results[3].status,'rejected');assert.equal(results.at(-1).status,'fulfilled');
 });
+test('file imports, extraction and source edits are ordered even when PI dispatches a batch concurrently',async()=>{
+ const {serialTools}=await import('../src/server/serial-tools.mjs');let running=0,peak=0,attached=0,saved=false;const sequence=[];
+ const invoke=serialTools(async operation=>{
+  running++;peak=Math.max(peak,running);
+  try{
+   await new Promise(resolve=>setTimeout(resolve,2));sequence.push(operation);
+   if(operation==='import-artefact-file')return ++attached;
+   if(operation==='configure-file-dataset'){assert.equal(attached,3);saved=true;return {saved}}
+   if(operation==='update'){assert.equal(saved,true);return {ok:true}}
+   return {attached};
+  }finally{running--}
+ });
+ await Promise.all([invoke('import-artefact-file'),invoke('import-artefact-file'),invoke('import-artefact-file'),
+  invoke('read-artefact-files'),invoke('configure-file-dataset'),invoke('update')]);
+ await invoke.drain();assert.equal(peak,1);assert.equal(attached,3);assert.equal(sequence.at(-1),'update');
+});

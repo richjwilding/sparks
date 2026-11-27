@@ -31,3 +31,23 @@ test('passing edits reset repair failures and only the larger safety ceiling cou
  assert.equal(budget.remainingRepairs,0);
  assert.equal(publicTurn({checkpoint:{sourceRepairPaused:true,repairDiagnostics:['private']}}).sourceRepairPaused,true);
 });
+
+test('automatic continuation consumes a single resume and keeps one user message',async()=>{
+ const {canAutoContinue}=await import('../src/server/build-checkpoint.mjs');
+ const dir=await mkdtemp(join(tmpdir(),'spark-continue-'));
+ try{
+  const store=new Store(dir);
+  const {turn}=store.turn('full','calculator','Create my report','initial-request');
+  turn.checkpoint={version:1,dataVersion:0,originalPrompt:turn.prompt};turn.resumable=true;
+  await store.finishTurn(turn,'paused','Time limit');
+  assert.ok(canAutoContinue(turn,'BUILD_TIMEOUT',{progress:true}));
+  for(const [code,facts] of [['BUILD_TIMEOUT',{progress:false}],['BUILD_TIMEOUT',{progress:true,decisionPending:true}],['BUILD_SOURCE_PAUSED',{progress:true}]]){
+   assert.equal(canAutoContinue(turn,code,facts),false);
+  }
+  const child=store.turn('full','calculator','Continue from saved work','automatic-'+turn.id,{resumeOf:turn.id,expectedBase:null,automaticContinuation:true}).turn;
+  assert.ok(child.automaticContinuation);assert.equal(child.checkpoint.originalPrompt,turn.prompt);
+  assert.equal((await store.messages('full','calculator')).filter(m=>m.role==='user').length,1);
+  assert.equal(canAutoContinue({...child,resumable:true},'BUILD_TIMEOUT',{progress:true}),false);
+  await store.close();
+ }finally{await rm(dir,{recursive:true,force:true})}
+});

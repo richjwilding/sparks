@@ -1,7 +1,37 @@
 import ts from 'typescript';
 import {validPreparationName} from '../runtime/preparation.mjs';
-export function preparationDefinitions(modules){
- const definitions=[],diagnostics=[];
+// Resolve references in this module only. The reviewer never loads files from an import path.
+function stepSourceReader(tree){
+ const options={noLib:true,noResolve:true,types:[],target:ts.ScriptTarget.Latest};
+ const host={...ts.createCompilerHost(options),getSourceFile:name=>name===tree.fileName?tree:undefined,
+  fileExists:name=>name===tree.fileName,readFile:name=>name===tree.fileName?tree.text:undefined};
+ const checker=ts.createProgram([tree.fileName],options,host).getTypeChecker();
+ const range=node=>({start:node.getStart(tree),end:node.end});
+ return step=>{
+  const helpers=[],dependencies=[],seen=new Set();
+  function visit(node){
+   if(ts.isTypeNode(node))return;
+   if(ts.isIdentifier(node)){
+    const symbol=checker.getSymbolAtLocation(node);
+    const decl=symbol?.valueDeclaration;
+    let block;
+    if(decl&&ts.isFunctionDeclaration(decl)&&decl.body&&decl.parent===tree)block=decl;
+    if(decl&&ts.isVariableDeclaration(decl)&&decl.parent.parent.parent===tree&&decl.initializer)block=decl;
+    if(block&&!seen.has(block)){
+     seen.add(block);
+     const fn=ts.isFunctionDeclaration(block)||ts.isArrowFunction(block.initializer)||ts.isFunctionExpression(block.initializer);
+     (fn?helpers:dependencies).push({name:symbol.name,...range(block)});ts.forEachChild(block,visit);
+    }
+   }
+   ts.forEachChild(node,visit);
+  }
+  ts.forEachChild(step,visit);
+  return {...range(step),helpers,dependencies};
+ };
+}
+
+export function preparationDefinitions(modules,{includeStepSources=false}={}){
+ const definitions=[],diagnostics=[],stepSources=Object.create(null);
  for(const [path,source]of Object.entries(modules)){
   const tree=ts.createSourceFile(path,source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TS),calls=new Set();
   for(const statement of tree.statements)if(ts.isImportDeclaration(statement)&&statement.moduleSpecifier.text==='@platform/sdk'){
@@ -14,15 +44,16 @@ export function preparationDefinitions(modules){
   const text=node=>node&&ts.isStringLiteralLike(node)?node.text:undefined;
   const texts=node=>node&&ts.isArrayLiteralExpression(node)&&node.elements.every(e=>text(e)!==undefined)?node.elements.map(text):undefined;
   const found=[];
+  const readStep=includeStepSources?stepSourceReader(tree):null;
   function visit(node){if(ts.isCallExpression(node)&&ts.isIdentifier(node.expression)&&calls.has(node.expression.text)){
    const config=node.arguments[0],id=text(property(config,'id')),inputs=texts(property(config,'inputs')),output=text(property(config,'output')),list=property(config,'steps');
    const steps=list&&ts.isArrayLiteralExpression(list)?list.elements.map(step=>({id:text(property(step,'id')),title:text(property(step,'title')),inputs:texts(property(step,'inputs')),line:tree.getLineAndCharacterOfPosition(step.getStart()).line+1,endLine:tree.getLineAndCharacterOfPosition(step.end).line+1})):[];
    if(!validPreparationName(id)||!inputs?.length||inputs.length>12||new Set(inputs).size!==inputs.length||!inputs.every(validPreparationName)||!output||!steps.length||steps.length>16||steps.some(s=>!validPreparationName(s.id)||!s.title||s.title.length>100||!s.inputs?.length))diagnostics.push(path+': declare literal preparation IDs, distinct named inputs (up to 12), steps (up to 16), short titles and output so the reviewer can identify them');
-   else {const known=new Set(inputs);for(const step of steps){if(known.has(step.id)||step.inputs.some(i=>!known.has(i)))diagnostics.push(path+': preparation steps need distinct IDs and only original or earlier inputs');known.add(step.id)}if(!steps.some(s=>s.id===output))diagnostics.push(path+': output must name a preparation step');found.push({file:path,id,inputs,output,steps})}
+   else {const known=new Set(inputs);for(const step of steps){if(known.has(step.id)||step.inputs.some(i=>!known.has(i)))diagnostics.push(path+': preparation steps need distinct IDs and only original or earlier inputs');known.add(step.id)}if(!steps.some(s=>s.id===output))diagnostics.push(path+': output must name a preparation step');found.push({file:path,id,inputs,output,steps});if(readStep)stepSources[id]=Object.fromEntries(steps.map((s,i)=>[s.id,readStep(list.elements[i])]))}
   }ts.forEachChild(node,visit)}visit(tree);
   if(!found.length)diagnostics.push(path+': expose the data transformation with definePreparation');
   definitions.push(...found);
  }
  if(new Set(definitions.map(d=>d.id)).size!==definitions.length)diagnostics.push('Preparation IDs must be unique across modules');
- return {definitions,diagnostics};
+ return {definitions,diagnostics,...(includeStepSources?{stepSources}:{})};
 }

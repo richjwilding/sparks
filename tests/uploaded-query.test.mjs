@@ -24,3 +24,25 @@ test('source checking follows const query objects and page-size aliases but resp
  assert.deepEqual(uploadedQueryDiagnostics(prefix+"export default function App(pageSize:number){useQuery({...base,limit:pageSize});return null}"),[]);
  assert.deepEqual(uploadedQueryDiagnostics(prefix+"export default function App(){const pageSize=100;useQuery({...base,limit:pageSize});return null}"),[]);
 });
+
+test('coverage accepts six separate reads through named paging helpers and preserves per-call query options',async()=>{
+ const {inspectUploadedReads}=await import('../src/server/compiler.mjs');
+ const {coverageBindingDiagnostics}=await import('../src/server/acquisition-workflow.mjs');
+ const names=['one','two','three','four','five','six'];
+ for(const objects of [false,true]){
+  const helper=objects?"const page=(input,limit)=>query({...input,limit})":"function page(name,limit){return query({dataset:'uploaded-file',name,limit})}";
+  const code="import {query} from '@platform/sdk';"+helper+';'+names.map((name,i)=>'page('+JSON.stringify(objects?{dataset:'uploaded-file',name}:name)+','+(25+i)+')').join(';');
+  const {queries,unresolvedHelpers}=inspectUploadedReads(code);
+  assert.deepEqual(queries.map(q=>[q.name,q.limit]),names.map((n,i)=>[n,25+i]));
+  assert.deepEqual(coverageBindingDiagnostics(queries.map(q=>q.name),new Set(names),[],[],unresolvedHelpers),[]);
+  assert.deepEqual(unresolvedHelpers,[]);
+ }
+});
+test('unresolved helper diagnostics identify the helper and offer a verified paging form',async()=>{
+ const {inspectUploadedReads}=await import('../src/server/compiler.mjs');
+ const {coverageBindingDiagnostics}=await import('../src/server/acquisition-workflow.mjs');
+ const {queries,unresolvedHelpers}=inspectUploadedReads("import {query} from '@platform/sdk';function page(name){return query({dataset:'uploaded-file',name})}page(selected);function other(page){page('shadowed')}function ignored(query){query({dataset:'uploaded-file',name:'shadowed'})}");
+ assert.deepEqual(queries,[]);assert.deepEqual(unresolvedHelpers,['page']);
+ const diagnostics=coverageBindingDiagnostics([],new Set(['saved']),[],[],unresolvedHelpers);
+ assert.match(diagnostics.join(' '),/inside page/);assert.match(diagnostics.join(' '),/readAllPages.*name:"saved"/);
+});

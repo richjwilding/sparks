@@ -40,7 +40,7 @@ if(action==='status'){
   await writeFile(directory+'/clamd.conf',[
    'Foreground yes','User clamav','DatabaseDirectory /var/lib/clamav','LocalSocket /tmp/clamd.sock',
    'TCPSocket 3310','TCPAddr 0.0.0.0','PidFile /tmp/clamd.pid','TemporaryDirectory /tmp',
-   'StreamMaxLength 16M','MaxFileSize 16M','MaxScanSize 64M','MaxRecursion 16','MaxFiles 3000',
+   'StreamMaxLength 32M','MaxFileSize 32M','MaxScanSize 64M','MaxRecursion 16','MaxFiles 3000',
    'MaxThreads 2','MaxQueue 4','ReadTimeout 30','CommandReadTimeout 30','MaxScanTime 20000',
    'AlertExceedsMax yes','AlertEncrypted yes','ScanPDF yes','ScanOLE2 yes','ScanArchive yes',
    'LogTime yes','LogFile /tmp/clamd.log','LogFileMaxSize 2M','LogRotate yes','SelfCheck 60',''
