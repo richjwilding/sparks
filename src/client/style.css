@@ -588,16 +588,19 @@
 .item-review{flex-wrap:wrap;gap:3px 6px}
 .review-byline{color:#58645e;font:11px/1.4 system-ui,sans-serif}
 .whole-file-review{min-width:0;min-height:0;overflow:auto;overscroll-behavior:contain;padding:12px;border-top:1px solid var(--cc-line)}
-.whole-file-layout{--review-gutter:clamp(105px,24%,200px);position:relative;isolation:isolate;font:11px/18px ui-monospace,monospace}
-.whole-file-layout pre{margin:0;margin-inline-end:var(--review-gutter);padding:0 8px;color:#414c45;white-space:pre;overflow-x:auto;font:inherit}
+.whole-file-layout{position:relative;isolation:isolate;font:11px/18px ui-monospace,monospace}
+.whole-file-layout pre{margin:0;padding:0 8px;color:#414c45;white-space:pre;overflow-x:auto;font:inherit}
 .source-review-rule{position:absolute;z-index:-1;inset-inline:0;box-sizing:border-box;border-block-start:1px solid #a8b6ae;border-inline-start:1px solid #c5d0c9;pointer-events:none}
 .source-review-rule[data-status="approved"]{background:#f1f7f2}
-.source-review-marker{position:absolute;inset-inline-end:0;width:var(--review-gutter);display:flex;align-items:center;justify-content:flex-end;gap:5px;text-align:end;line-height:18px}
-.source-review-marker>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#66746c;font:10px/18px system-ui,sans-serif}
-.source-review-marker .item-review{justify-content:flex-end;max-width:100%}
+.source-review-marker{position:absolute;inset-inline-end:0;background:transparent;text-align:end;line-height:18px;pointer-events:none}
 .source-review-marker .review-byline{position:absolute;top:100%;inset-inline-end:0;white-space:nowrap;font-size:10px;color:#66746c}
-.source-review-marker .review-chip{background:transparent;border:1px solid #d5dfd9;color:#52635a}
+.source-review-marker .item-review-form{pointer-events:auto}
+.source-review-marker .review-chip{pointer-events:auto;background:rgba(249,251,250,.5);border-color:#adbcb366;color:#485b50;font-family:system-ui,sans-serif}
 .source-review-marker .review-chip:hover,.source-review-marker .review-chip:focus-visible{background:#edf3ef;border-color:#a4b7aa}
+.dataset-read-link{cursor:pointer;text-decoration:underline dotted #71877b;text-underline-offset:3px}
+.dataset-read-link.approved{text-decoration-color:#538663}
+.dataset-read-link.changes{text-decoration-color:#a2642c}
+.dataset-read-link:hover,.dataset-read-link:focus-visible{text-decoration-style:solid;color:#215737;background:#dcece34d}
 .source-review-toolbar>small{flex-basis:100%;color:#58645e}
 
 .source-review-marker .helper-review-count{display:none}
