@@ -60,7 +60,7 @@ try{
  await available.getByRole('button',{name:'Add openrouter:example/beta'}).click();
  await pane.getByText('Save settings').click();
  await pane.getByText('Settings saved.').waitFor();
- await pane.getByRole('button',{name:'Task assignments'}).click();
+ await pane.getByRole('tab',{name:'Task assignments'}).click();
  const section=name=>pane.locator('.model-task').filter({has:page.locator('summary').filter({hasText:name})});
  for(const name of ['Build and editing chat','Discussion chat']){
   const block=section(name);
@@ -84,7 +84,7 @@ try{
  assert.equal(await explain.locator('select').inputValue(),'openrouter:different/other');
  await pane.getByText('Save settings').click();
  await pane.getByText('Settings saved.').waitFor();
- await pane.getByRole('button',{name:'Providers and models'}).click();
+ await pane.getByRole('tab',{name:'Providers and models'}).click();
  await pane.getByText('Model and vendor policy',{exact:true}).click();
  await pane.getByRole('button',{name:'Block different',exact:true}).click();
  await pane.getByLabel('Filter models').fill('different');

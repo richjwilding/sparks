@@ -11,7 +11,7 @@ try{
  const c=await browser.newContext(),page=await c.newPage();await c.request.post(origin+'/api/login',{data:{user:'full'},headers:{origin}});
  const state=await (await c.request.get(origin+'/api/state')).json();assert.equal(state.identityMode,'fixture');
  const initial=await (await c.request.get(origin+'/api/artefact-files?artefact='+id)).json();
- await page.goto(origin+'/?artefact='+id);await page.getByRole('button',{name:'Files',exact:true}).click();
+ await page.goto(origin+'/?artefact='+id);await page.getByRole('button',{name:'Check sources',exact:true}).click();await page.getByRole('button',{name:'Files',exact:true}).click();
  await page.getByText('Malware scanning active',{exact:true}).waitFor();
  const transfer=await page.evaluateHandle(base64=>{const d=new DataTransfer();d.items.add(new File([Uint8Array.from(atob(base64),c=>c.charCodeAt(0))],'drop-antivirus-test.csv',{type:'text/csv'}));return d},eicar);
  await page.locator('.chat').dispatchEvent('drop',{dataTransfer:transfer});

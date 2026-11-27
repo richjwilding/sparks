@@ -9,7 +9,7 @@ function Sample({value}:{value:any}){
  return <span>{String(value??'—')}</span>;
 }
 function Observed({value}:{value:any}){if(value?.previewOmitted)return <p>{value.count?.toLocaleString()} {value.kind==='rows'?'rows':'values'}. Sample omitted because the capture is large.</p>;return value?<><p className="preparation-observed">{value.count?.toLocaleString()} {value.kind==='rows'?'rows':'values'} · first {value.kind==='rows'?'five rows':'values'} sampled</p><Sample value={value.sample}/></>:<p>No sample is available for this step. Samples appear after the dashboard finishes calculating in Preview.</p>}
-export function PreparationReview({artefact,revision,traces,api,onClose,onOpenDataset=()=>{},onEditAnalysis=()=>{},initialAnalysis,initialFlow}:{artefact:string;revision:string;traces:any[];api:(path:string,body?:unknown)=>Promise<any>;onClose:()=>void;onOpenDataset?:(name:string)=>void;onEditAnalysis?:(name:string)=>void;initialAnalysis?:string|null;initialFlow?:{id:string;step:string}|null}){
+export function PreparationReview({artefact,revision,traces,api,onClose,onAskStep,onOpenDataset=()=>{},onEditAnalysis=()=>{},initialAnalysis,initialFlow}:{artefact:string;revision:string;traces:any[];api:(path:string,body?:unknown)=>Promise<any>;onClose:()=>void;onAskStep?:(title:string,reference:string)=>void;onOpenDataset?:(name:string)=>void;onEditAnalysis?:(name:string)=>void;initialAnalysis?:string|null;initialFlow?:{id:string;step:string}|null}){
  const [project,setProject]=useState<any>(null),[selected,setSelected]=useState(''),[view,setView]=useState('flow'),[explanations,setExplanations]=useState<Record<string,any>>({}),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const [pendingFor,setPendingFor]=useState(''),[progress,setProgress]=useState<{stage:string;attempt?:number;draft?:any}|null>(null);
  useEffect(()=>{
@@ -37,7 +37,7 @@ export function PreparationReview({artefact,revision,traces,api,onClose,onOpenDa
  const labelFor=(id:string)=>project?.labels?.[definition.id]?.[id]??definition.steps.find((s:any)=>s.id===id)?.title??id;
  async function explain(){if(!definition||busy)return;const identity=selected;setProgress(null);setPendingFor(identity);setBusy(true);setError('');try{const result=await api('/api/preparation-review',{artefact,action:'explain',id:definition.id});if(mounted.current)setExplanations(previous=>({...previous,[identity]:result}))}catch(e){if(mounted.current)setError((e as Error).message)}finally{if(mounted.current){setPendingFor('');setProgress(null);setBusy(false)}}}
  useEffect(()=>{if(!definition||explanation||busy||attempts.current.has(selected))return;attempts.current.add(selected);void explain()},[selected,definition?.id,explanation,busy]);
- return <div className="preparation-backdrop"><section className="preparation-review" role="dialog" aria-modal="true" aria-label="Data preparation reviewer">
+ return <div className="logic-workspace"><section className="preparation-review" role="region" aria-label="Data preparation reviewer">
   <header><div><h2>How this Spark works</h2><p>Follow the calculation, then expand the code or data to check the details.</p></div><button onClick={onClose} aria-label="Close data preparation reviewer">×</button></header>
   {error&&<p role="alert" className="error">{error}</p>}
   {!project?<p>Loading calculations…</p>:!selected?<p>This Spark has no saved analysis or named preparation steps to inspect yet.</p>:<>
@@ -61,6 +61,7 @@ export function PreparationReview({artefact,revision,traces,api,onClose,onOpenDa
        {label:'Inspect output'+(result?.count!==undefined?' · '+result.count.toLocaleString()+(result.kind==='rows'?' rows':' values'):''),content:<Observed value={result}/>},
        {label:'View step code',content:<><small>{step.title}</small><pre>{excerpt?source.slice(excerpt.start,excerpt.end):source.split('\n').slice(step.line-1,step.endLine).join('\n')}</pre>{excerpt&&[...excerpt.helpers,...(excerpt.dependencies??[])].map((helper:{name:string;start:number;end:number})=><section key={helper.start}><h4>{helper.name} {excerpt.helpers.includes(helper)&&<ReviewControl itemKey={'helper/'+definition.file+'/'+helper.name} revision={project.revision}/>}</h4><pre>{source.slice(helper.start,helper.end)}</pre></section>)}</>}
       ]}/>
+      {onAskStep&&<button className="ask-step" onClick={()=>onAskStep(described?.title??step.title,definition.id+'/'+step.id+' (revision '+revision+')')}>Ask about this step</button>}
 
      </CalculationStep>})}</div>
     </>}

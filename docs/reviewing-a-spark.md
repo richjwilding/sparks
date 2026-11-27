@@ -2,6 +2,8 @@
 
 Suppose a dashboard says delivery volume grew **10%**. The annual report shows **2.2 million** deliveries this year and **2.0 million** last year. A reviewer needs to answer three questions. Did Sparks read those numbers correctly? Did the calculation compare the right periods? Will the team know if someone changes the calculation later?
 
+In the web workspace, **Preview** shows the dashboard, **Check sources** opens Datasets and Files, and **How it works** opens the calculation reviewer. The toolbar shows how many tracked items people have signed off. Expand the chat dock to see the conversation or switch chats. **Ask about this step** attaches the selected step and revision to your next message. You can remove it before sending.
+
 ## Trace the number to the report
 
 1. In **Preview**, choose **View data sources** beneath a linked chart or table. This opens the datasets used by that output. You can also start in **Datasets**. A file showing **0 extracts** has no saved dataset yet.

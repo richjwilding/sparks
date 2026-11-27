@@ -149,7 +149,7 @@ export function EditingDiscussion(props:React.ComponentProps<typeof Discussion>)
   <summary>Ask about the data</summary>{open&&<Discussion {...props}/>}
  </details>
 }
-export function Discussion({artefact,chat,published=false,api,onReviewDataset}:{artefact:string;chat:string;published?:boolean;api:Api;onReviewDataset?:(name:string)=>void}){
+export function Discussion({artefact,chat,published=false,api,onReviewDataset,stepReference,clearReference}:{artefact:string;chat:string;published?:boolean;api:Api;stepReference?:string;clearReference?:()=>void;onReviewDataset?:(name:string)=>void}){
  const [messages,setMessages]=useState<any[]>([]),[job,setJob]=useState<any>(null),[text,setText]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false);
  const path=published?'/api/published/chat':'/api/discussion',params='?artefact='+encodeURIComponent(artefact)+'&chatId='+encodeURIComponent(chat);
  const [canSave,setCanSave]=useState(false),[saving,setSaving]=useState(false),[saved,setSaved]=useState<string[]>([]);
@@ -166,8 +166,10 @@ export function Discussion({artefact,chat,published=false,api,onReviewDataset}:{
    if(!['running','queued'].includes(next.status)){const d=await api(path+params);if(!live)return;setCanSave(!!d.canSaveAnalysis);setMessages(d.chat);setBefore(d.before);setJob(d.request)}
   }catch(e){if(live)setError(String(e))}},900);return()=>{live=false;clearInterval(timer)}},[active,job?.id,path,params]);
  async function send(e:React.FormEvent){e.preventDefault();if(busy||active||!text.trim())return;setBusy(true);setError('');
-  try{const input=submission.current?.text===text?submission.current:{text,requestId:crypto.randomUUID()};submission.current=input;
-   const next=await api(path,{artefact,chatId:chat,...input,...(modelRef?{modelRef}:{})});submission.current=null;setJob(next);setText('');const d=await api(path+params);setCanSave(!!d.canSaveAnalysis);setMessages(d.chat);setBefore(d.before);setJob(d.request)}
+  try{const question=stepReference?text+'\n\nSelected calculation step: '+stepReference:text;
+   if(question.length>4000)throw Error('Question and selected step exceed 4,000 characters. Shorten the question or remove the step.');
+   const input=submission.current?.text===question?submission.current:{text:question,requestId:crypto.randomUUID()};submission.current=input;
+   const next=await api(path,{artefact,chatId:chat,...input,...(modelRef?{modelRef}:{})});submission.current=null;clearReference?.();setJob(next);setText('');const d=await api(path+params);setCanSave(!!d.canSaveAnalysis);setMessages(d.chat);setBefore(d.before);setJob(d.request)}
   catch(e){setError(String(e))}finally{setBusy(false)}
  }
  async function save(messageId:string){

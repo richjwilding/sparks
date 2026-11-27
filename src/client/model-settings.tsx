@@ -1,4 +1,5 @@
 import {permits,publisher,requiresReasoning} from '../shared/model-policy.mjs';
+import * as Tabs from '@radix-ui/react-tabs';
 import React,{useEffect,useState} from 'react';
 
 const tasks={build:'Build and editing chat',chat:'Discussion chat',analysis:'General analysis',explanation:'Explanations and calculation checks',extraction:'Document extraction'};
@@ -99,9 +100,9 @@ export function ModelSettingsPanel(){
   if(!enabled)setAssign(old=>Object.fromEntries(Object.entries(old).map(([task,ids])=>[task,ids.filter(id=>id!==ref(m))])));
   setError('');setMessage('');setModels(old=>enabled?[...old.filter(item=>ref(item)!==ref(m)),m]:old.filter(item=>ref(item)!==ref(m)));
  }
- return <section className="model-settings"><nav aria-label="Model settings sections" className="admin-tabs">{[['providers','Providers and models'],['tasks','Task assignments']].map(([id,label])=><button key={id} aria-pressed={tab===id} onClick={()=>{setTab(id);setMessage('')}}>{label}</button>)}</nav>
+ return <section className="model-settings"><Tabs.Root value={tab} onValueChange={id=>{setTab(id);setMessage('')}}><Tabs.List aria-label="Model settings sections" className="studio-segments">{[['providers','Providers and models'],['tasks','Task assignments']].map(([id,label])=><Tabs.Trigger value={id} key={id}>{label}</Tabs.Trigger>)}</Tabs.List>
  {error&&<p role="alert">{error}</p>}{staleTasks.length>0&&<p role="status">Assignments without confirmed reasoning support will be removed on save from {staleTasks.map(t=>tasks[t as keyof typeof tasks]).join(', ')}. Refresh the provider catalog to update capabilities or select replacements.</p>}{!saved?<p>Loading model settings…</p>:<><fieldset disabled={busy} className="model-panel">
- {tab==='providers'?<>
+ <Tabs.Content value="providers">
  <label>Provider<select value={provider} onChange={e=>{setProvider(e.target.value as Provider);setFilter('');setManual('');setVendor('');setError('')}}>{Object.entries(providers).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
  {saved.keyProviders.includes(provider)&&(saved.hostSources[provider]||useHost[provider])&&<label>Credential source<select value={useHost[provider]?'host':'saved'} onChange={e=>{setUseHost({...useHost,[provider]:e.target.value==='host'});if(e.target.value==='host')setKeys({...keys,[provider]:''});setError('');setMessage('')}}><option value="saved">Key saved in Sparks</option><option disabled={!saved.hostSources[provider]} value="host">Server credential</option></select></label>}
  <label>{providers[provider]} API key<input disabled={!!useHost[provider]} type="password" autoComplete="new-password" placeholder={credential?'Enter a replacement key':'Enter API key'} value={keys[provider]??''} onChange={e=>setKeys({...keys,[provider]:e.target.value})}/></label>
@@ -120,7 +121,7 @@ export function ModelSettingsPanel(){
  <div className="model-transfer"><TransferColumn items={available} expand={!!filter||!!vendor} onMove={m=>select(m,true)}/><TransferColumn items={models} selected onMove={m=>select(m,false)}/></div>
  <details><summary>Add by model ID</summary><label>Model ID<input value={manual} onChange={e=>setManual(e.target.value)}/></label><button disabled={!manual.trim()} onClick={()=>{const id=manual.trim();select(catalog[provider]?.find(m=>m.id===id)??{provider,id},true);setManual('')}}>Add model</button></details>
 
- </>:models.length===0?<p>Select models in Providers and models first.</p>:Object.entries(tasks).map(([task,label])=>{
+ </Tabs.Content><Tabs.Content value="tasks">{models.length===0?<p>Select models in Providers and models first.</p>:Object.entries(tasks).map(([task,label])=>{
  const multi=task==='build'||task==='chat',needsReasoning=requiresReasoning(task)||(task==='analysis'&&Object.values(links).some(Boolean));
  const eligible=models.filter(m=>(!needsReasoning||m.reasoning===true)&&(task!=='build'||m.tools!==false));
  const choices=(assign[task]??[]).filter(id=>eligible.some(m=>ref(m)===id));
@@ -131,5 +132,5 @@ export function ModelSettingsPanel(){
  {needsReasoning&&<small>{task==='analysis'?'Linked review or extraction tasks require a reasoning model.':'Only models with confirmed reasoning support are eligible.'}</small>}
  {multi&&<><div className="model-chips"><button disabled={choices.length===eligible.length} onClick={()=>setAssign({...assign,[task]:[...choices,...eligible.map(ref).filter(id=>!choices.includes(id))]})}>Pick all</button><button disabled={!choices.length} onClick={()=>setAssign({...assign,[task]:[]})}>Unpick all</button></div><div className="model-library">{eligible.map(m=><label key={ref(m)}><input type="checkbox" checked={choices.includes(ref(m))} onChange={e=>setAssign({...assign,[task]:e.target.checked?[...choices,ref(m)]:choices.filter(k=>k!==ref(m))})}/>{m.id}<small>{providers[m.provider]}</small></label>)}</div></>}
  <label>{multi?'Default model':'Model'}<select disabled={linked} value={current?ref(current):''} onChange={e=>setAssign({...assign,[task]:e.target.value?[e.target.value,...(multi?choices.filter(k=>k!==e.target.value):[])]:[]})}><option value="" disabled={multi}>Unassigned</option>{eligible.filter(m=>!multi||choices.includes(ref(m))).map(m=><option key={ref(m)} value={ref(m)}>{m.id} · {providers[m.provider]}</option>)}</select></label></details>})}
- </fieldset><footer><button disabled={busy} onClick={()=>void save()}>{busy?'Working…':'Save settings'}</button>{message&&<span role="status">{message}</span>}</footer></>}</section>
+ </Tabs.Content></fieldset><footer><button disabled={busy} onClick={()=>void save()}>{busy?'Working…':'Save settings'}</button>{message&&<span role="status">{message}</span>}</footer></>}</Tabs.Root></section>
 }
