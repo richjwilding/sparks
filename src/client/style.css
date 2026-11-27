@@ -629,7 +629,7 @@
 .spark-discussion textarea{width:100%;resize:vertical}
 .published-panels:has(>.published-canvas:only-child){grid-template-columns:1fr;grid-template-rows:minmax(0,1fr)}
 
-.edit-chat-analysis{padding:6px 14px;max-height:60vh;overflow:auto}.chat-calculation pre,.chat-calculation-table{max-width:100%;overflow:auto}.chat-calculation{padding:6px 0}.chat-calculation details{margin:6px 0}.chat-calculation td,.chat-calculation th{padding:2px 6px;text-align:left}
+.edit-chat-analysis{padding:6px 14px;max-height:60vh;overflow:auto}
 
 .chat-trash-actions,.chat-trash-item{display:flex;align-items:center;gap:6px}.chat-trash-item{padding:8px 0;border-top:1px solid var(--cc-line)}.chat-trash-item>div{flex:1;min-width:0;overflow-wrap:anywhere}.chat-trash-item small{display:block;color:#637067}.spark-chat-picker{flex-wrap:wrap;justify-content:flex-start}.chat-trash-actions{margin-left:auto}
 
@@ -654,3 +654,15 @@
 .discussion-composer textarea{display:block;border:0;background:transparent;min-height:48px;margin:0;padding:2px;resize:vertical;font:inherit}
 .discussion-composer .send{background:var(--cc-green);color:var(--cc-ink);padding:0}.discussion-composer .stop{width:auto;padding-inline:8px}
 .reply-evidence{min-width:0;margin:6px 0;color:#56665c}.reply-evidence summary{cursor:pointer}.reply-source-list{display:flex;flex-wrap:wrap;gap:5px;margin:6px 0}.reply-source-list button,.reply-evidence nav button{font:inherit;font-size:12px;border:1px solid var(--cc-line);border-radius:5px;background:#fff;color:inherit;padding:3px 7px;overflow-wrap:anywhere}.reply-source-list button[aria-pressed=true]{background:#eaf4ed}.reply-evidence nav{display:flex;gap:6px}.reply-evidence td{max-width:280px;min-width:48px;overflow-wrap:anywhere;vertical-align:top}
+
+.inspect-chat-calculation{border:1px solid var(--cc-line);background:white;color:#365c46;border-radius:5px;padding:4px 8px;font:inherit}
+.calculation-dialog{width:min(840px,calc(100vw - 24px));height:min(650px,85dvh);padding:0;border:1px solid var(--cc-line);border-radius:12px;background:white;color:#25382c}
+.calculation-dialog[open]{display:flex;flex-direction:column}.calculation-dialog::backdrop{background:#182b2255}
+.calculation-dialog header,.calculation-dialog footer,.calculation-tabs{display:flex;align-items:center;gap:12px;padding:12px 20px}
+.calculation-dialog header{justify-content:space-between}.calculation-dialog h2{font-size:18px;margin:0}
+.calculation-dialog button{background:white;color:inherit;border:1px solid var(--cc-line);border-radius:5px;padding:5px 9px}
+.calculation-dialog header button{border:0;display:flex}.calculation-context{padding:0 20px 12px;overflow:auto;max-height:25%}.calculation-context p{margin:0 0 4px}.calculation-context small{color:#57675c;overflow-wrap:anywhere}
+.calculation-tabs{padding-block:0;border-bottom:1px solid var(--cc-line)}.calculation-tabs button{border:0;border-bottom:2px solid transparent;border-radius:0;padding:7px 2px}.calculation-tabs button[aria-selected=true]{border-bottom-color:#357349;font-weight:650}
+.calculation-output{flex:1;min-height:0;overflow:auto;padding:0 20px}.calculation-output table{width:100%;border-collapse:separate;border-spacing:0;text-align:left;font-variant-numeric:tabular-nums}.calculation-output td,.calculation-output th{padding:7px 10px;border-bottom:1px solid var(--cc-line)}.calculation-output th{position:sticky;top:0;background:#f3f7f4}
+.calculation-code{background:#f6f8f6}.calculation-code pre{line-height:1.6;tab-size:4}
+.calculation-dialog footer{border-top:1px solid var(--cc-line);flex-wrap:wrap;color:#526359;font-size:12px}.calculation-dialog footer:empty{display:none}.calculation-save{margin-left:auto}.calculation-dialog [role=alert]{color:#932c2c;padding-inline:20px}
