@@ -1,18 +1,19 @@
 import ts from 'typescript';
 import {validPreparationName} from '../runtime/preparation.mjs';
 // Resolve references in this module only. The reviewer never loads files from an import path.
-function stepSourceReader(tree){
+function stepSourceReader(tree,includeHelperReferences){
  const options={noLib:true,noResolve:true,types:[],target:ts.ScriptTarget.Latest};
  const host={...ts.createCompilerHost(options),getSourceFile:name=>name===tree.fileName?tree:undefined,
   fileExists:name=>name===tree.fileName,readFile:name=>name===tree.fileName?tree.text:undefined};
  const checker=ts.createProgram([tree.fileName],options,host).getTypeChecker();
  const range=node=>({start:node.getStart(tree),end:node.end});
- return step=>{
-  const helpers=[],dependencies=[],seen=new Set();
+ const byBlock=new Map();
+ function read(step,withReferences){
+  const helpers=[],dependencies=[],seen=new Set([step]);
   function visit(node){
    if(ts.isTypeNode(node))return;
    if(ts.isIdentifier(node)){
-    const symbol=checker.getSymbolAtLocation(node);
+    const symbol=ts.isShorthandPropertyAssignment(node.parent)?checker.getShorthandAssignmentValueSymbol(node.parent):checker.getSymbolAtLocation(node);
     const decl=symbol?.valueDeclaration;
     let block;
     if(decl&&ts.isFunctionDeclaration(decl)&&decl.body&&decl.parent===tree)block=decl;
@@ -20,17 +21,26 @@ function stepSourceReader(tree){
     if(block&&!seen.has(block)){
      seen.add(block);
      const fn=ts.isFunctionDeclaration(block)||ts.isArrowFunction(block.initializer)||ts.isFunctionExpression(block.initializer);
-     (fn?helpers:dependencies).push({name:symbol.name,...range(block)});ts.forEachChild(block,visit);
+     const entry={name:symbol.name,...range(block)};
+     if(fn&&withReferences){
+      if(!byBlock.has(block)){
+       const nested=read(block,false);
+       byBlock.set(block,[...nested.helpers,...nested.dependencies]);
+      }
+      entry.references=byBlock.get(block);
+     }
+     (fn?helpers:dependencies).push(entry);ts.forEachChild(block,visit);
     }
    }
    ts.forEachChild(node,visit);
   }
   ts.forEachChild(step,visit);
   return {...range(step),helpers,dependencies};
- };
+ }
+ return step=>read(step,includeHelperReferences);
 }
 
-export function preparationDefinitions(modules,{includeStepSources=false}={}){
+export function preparationDefinitions(modules,{includeStepSources=false,includeHelperReferences=false}={}){
  const definitions=[],diagnostics=[],stepSources=Object.create(null);
  for(const [path,source]of Object.entries(modules)){
   const tree=ts.createSourceFile(path,source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TS),calls=new Set();
@@ -44,7 +54,7 @@ export function preparationDefinitions(modules,{includeStepSources=false}={}){
   const text=node=>node&&ts.isStringLiteralLike(node)?node.text:undefined;
   const texts=node=>node&&ts.isArrayLiteralExpression(node)&&node.elements.every(e=>text(e)!==undefined)?node.elements.map(text):undefined;
   const found=[];
-  const readStep=includeStepSources?stepSourceReader(tree):null;
+  const readStep=includeStepSources?stepSourceReader(tree,includeHelperReferences):null;
   function visit(node){if(ts.isCallExpression(node)&&ts.isIdentifier(node.expression)&&calls.has(node.expression.text)){
    const config=node.arguments[0],id=text(property(config,'id')),inputs=texts(property(config,'inputs')),output=text(property(config,'output')),list=property(config,'steps');
    const steps=list&&ts.isArrayLiteralExpression(list)?list.elements.map(step=>({id:text(property(step,'id')),title:text(property(step,'title')),inputs:texts(property(step,'inputs')),line:tree.getLineAndCharacterOfPosition(step.getStart()).line+1,endLine:tree.getLineAndCharacterOfPosition(step.end).line+1})):[];

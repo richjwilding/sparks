@@ -59,7 +59,7 @@ export function PreparationReview({artefact,revision,traces,api,onClose,onOpenDa
       <CalculationDetails sections={[
        {label:'Inspect inputs · '+step.inputs.length,content:<>{step.inputs.map((id:string)=><section key={id}><h4>{id}</h4><Observed value={trace?.inputs?.find((i:any)=>i.id===id)??trace?.steps?.find((s:any)=>s.id===id)}/></section>)}</>},
        {label:'Inspect output'+(result?.count!==undefined?' · '+result.count.toLocaleString()+(result.kind==='rows'?' rows':' values'):''),content:<Observed value={result}/>},
-       {label:'View step code',content:<><small>{step.title}</small><pre>{excerpt?source.slice(excerpt.start,excerpt.end):source.split('\n').slice(step.line-1,step.endLine).join('\n')}</pre>{excerpt&&[...excerpt.helpers,...(excerpt.dependencies??[])].map((helper:{name:string;start:number;end:number})=><section key={helper.start}><h4>{helper.name}</h4><pre>{source.slice(helper.start,helper.end)}</pre></section>)}</>}
+       {label:'View step code',content:<><small>{step.title}</small><pre>{excerpt?source.slice(excerpt.start,excerpt.end):source.split('\n').slice(step.line-1,step.endLine).join('\n')}</pre>{excerpt&&[...excerpt.helpers,...(excerpt.dependencies??[])].map((helper:{name:string;start:number;end:number})=><section key={helper.start}><h4>{helper.name} {excerpt.helpers.includes(helper)&&<ReviewControl itemKey={'helper/'+definition.file+'/'+helper.name} revision={project.revision}/>}</h4><pre>{source.slice(helper.start,helper.end)}</pre></section>)}</>}
       ]}/>
 
      </CalculationStep>})}</div>

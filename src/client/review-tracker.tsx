@@ -1,7 +1,13 @@
 import React,{createContext,useContext,useEffect,useId,useLayoutEffect,useRef,useState} from 'react';
 type Status='pending'|'changes'|'approved';
-export type ReviewItem={key:string;kind:'dataset'|'step'|'source'|'python';title:string;description?:string;fingerprint:string;status:Status;version?:number;revision?:string;step?:string;preparation?:string;analysis?:string;cell?:string;start?:number;end?:number;references?:{start:number;end:number}[];file?:string;history:{id:string;at:string;reviewer:string;status:Status;comment:string;fingerprint:string;version?:number;revision?:string}[]};
+export type ReviewItem={key:string;kind:'dataset'|'step'|'source'|'helper'|'python';title:string;description?:string;fingerprint:string;status:Status;version?:number;revision?:string;step?:string;preparation?:string;analysis?:string;cell?:string;start?:number;end?:number;references?:{start:number;end:number}[];file?:string;history:{id:string;at:string;reviewer:string;status:Status;comment:string;fingerprint:string;version?:number;revision?:string}[]};
 const labels={pending:'Needs review',changes:'Changes requested',approved:'Signed off'};
+const decisionTime=new Intl.DateTimeFormat(undefined,{year:'numeric',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'short'});
+function DecisionByline({item}:{item:ReviewItem}){
+ const entry=item.history[0];
+ if(!entry||entry.fingerprint!==item.fingerprint)return null;
+ return <small className="review-byline">{entry.reviewer} · <time dateTime={entry.at}>{decisionTime.format(new Date(entry.at))}</time></small>;
+}
 type Api=(path:string,body?:unknown)=>Promise<any>;
 export function useReviewTracker(artefact:string,revision:string,version:number,enabled:boolean,api:Api,user?:string){
  const [focusKey,setFocusKey]=useState('');
@@ -53,7 +59,7 @@ export function ReviewControl({itemKey,version,revision}:{itemKey:string;version
   if(!item||!tracker)return;setBusy(true);setError('');
   try{await tracker.save(opened.current??item,status,comment);setOpen(false);setComment('');trigger.current?.focus({preventScroll:true})}catch(e){setError((e as Error).message)}finally{setBusy(false)}
  }
- return <div className="item-review"><button ref={trigger} type="button" aria-haspopup="dialog" aria-controls={open?popupId:undefined} className={'review-chip '+item.status} aria-label={'Review '+item.title+' · '+labels[item.status]} aria-expanded={open} onClick={()=>{opened.current=item;setOpen(!open);setStatus(item.status==='pending'?'approved':item.status)}}>{labels[item.status]}</button>
+ return <div className="item-review"><button ref={trigger} type="button" aria-haspopup="dialog" aria-controls={open?popupId:undefined} className={'review-chip '+item.status} aria-label={'Review '+item.title+' · '+labels[item.status]} aria-expanded={open} onClick={()=>{opened.current=item;setOpen(!open);setStatus(item.status==='pending'?'approved':item.status)}}>{labels[item.status]}</button><DecisionByline item={item}/>
  {open&&<div id={popupId} ref={popup} popover="auto" role="dialog" aria-label={'Review '+item.title} className="item-review-form" onToggle={e=>{if(e.newState==='closed')setOpen(false)}}><button className="item-review-close" type="button" aria-label="Close review" onClick={()=>{setOpen(false);trigger.current?.focus()}}>×</button><strong>{item.title}</strong><small>{item.version?'Saved version '+item.version:'Saved calculation'}{item.history.length>0&&item.history[0].fingerprint!==item.fingerprint?' · Changed since last review':''}</small><label>Status<select value={status} onChange={e=>setStatus(e.target.value as Status)}>{Object.entries(labels).map(([v,label])=><option key={v} value={v}>{label}</option>)}</select></label>
  <label>Review comment<textarea maxLength={2000} value={comment} onChange={e=>setComment(e.target.value)} rows={2}/></label><button disabled={busy} type="button" onClick={()=>void submit()}>Save review</button>{error&&<p role="alert">{error}</p>}
  {!!item.history.length&&<details><summary>Review history</summary>{item.history.map(entry=><p key={entry.id}><strong>{labels[entry.status]}</strong> · {entry.reviewer} · {new Date(entry.at).toLocaleString()}{entry.version?' · v'+entry.version:entry.revision?' · revision '+entry.revision.slice(0,8):''}{entry.fingerprint!==item.fingerprint?' · Earlier version':''}{entry.comment&&<><br/>{entry.comment}</>}</p>)}</details>}</div>}</div>
@@ -63,8 +69,40 @@ export function ReviewDialog({onClose,onOpen}:{onClose:()=>void;onOpen:(item:Rev
  useEffect(()=>{dialog.current?.showModal()},[]);
  const items=tracker?.items??[],approved=items.filter(i=>i.status==='approved').length;
  return <dialog ref={dialog} className="review-tracker-dialog" aria-labelledby="tracker-title" onCancel={onClose}><header><div><h2 id="tracker-title">Review tracker</h2>{tracker?.loaded&&<p>{approved} of {items.length} signed off · {items.length-approved} outstanding</p>}</div><button onClick={onClose} aria-label="Close review tracker">×</button></header>
- {tracker?.error?<p role="alert">{tracker.error}</p>:!tracker?.loaded?<p>Loading review status…</p>:!items.length?<p>No saved extracts or code sections to review yet.</p>:Object.entries({dataset:'Data extracts',step:'Calculation steps',python:'Python analysis',source:'Dashboard sections'}).map(([kind,title])=>{
- const group=items.filter(i=>i.kind===kind);return group.length>0&&<section key={kind}><h3>{title}</h3>{group.map(i=><button className="review-tracker-row" key={i.key} onClick={()=>{tracker?.setFocusKey(i.key);onOpen(i)}}><span>{i.title}{i.description&&<small>{i.description}</small>}{i.history[0]?.fingerprint===i.fingerprint&&<small>{i.history[0].reviewer} · {new Date(i.history[0].at).toLocaleDateString()}</small>}</span><small className={'review-chip '+i.status}>{labels[i.status]}</small></button>)}</section>})}</dialog>
+ {tracker?.error?<p role="alert">{tracker.error}</p>:!tracker?.loaded?<p>Loading review status…</p>:!items.length?<p>No saved extracts or code sections to review yet.</p>:Object.entries({dataset:'Data extracts',step:'Calculation steps',helper:'Calculation functions',python:'Python analysis',source:'Dashboard sections'}).map(([kind,title])=>{
+ const group=items.filter(i=>i.kind===kind);return group.length>0&&<section key={kind}><h3>{title}</h3>{group.map(i=><button className="review-tracker-row" key={i.key} onClick={()=>{tracker?.setFocusKey(i.key);onOpen(i)}}><span>{i.title}{i.description&&<small>{i.description}</small>}<DecisionByline item={i}/></span><small className={'review-chip '+i.status}>{labels[i.status]}</small></button>)}</section>})}</dialog>
+}
+export function WholeFileReview({source,file,revision,sections}:{source:string;file:string;revision:string;sections:ReviewItem[]}){
+ const ranges=sections.flatMap(item=>{
+  if(item.revision!==revision||item.start===undefined||item.end===undefined||item.start<0||item.end<=item.start||item.end>source.length)return [];
+  return [{item,start:item.start,end:item.end}];
+ }).sort((a,b)=>a.start-b.start||b.end-a.end);
+ // Line offsets anchor the annotations without splitting or wrapping source text.
+ const lineStarts=[0];
+ for(let i=0;i<source.length;i++)if(source[i]==='\n')lineStarts.push(i+1);
+ function lineAt(offset:number){
+  let low=0,high=lineStarts.length;
+  while(low+1<high){const mid=Math.floor((low+high)/2);if(lineStarts[mid]<=offset)low=mid;else high=mid}
+  return low;
+ }
+ let nextLabelLine=0;
+ const annotations=ranges.map(({item,start,end})=>{
+  const line=lineAt(start),height=lineAt(end-1)-line+1;
+  const labelLine=Math.max(line,nextLabelLine);
+  nextLabelLine=labelLine+2;
+  return {item,line,height,labelLine};
+ });
+ return <div className="whole-file-review" role="region" aria-label={file+' source code'} tabIndex={0}>
+  <div className="whole-file-layout" style={{minHeight:nextLabelLine+'lh'}}>
+   <pre tabIndex={0} aria-label={file}>{source}</pre>
+   {annotations.map(({item,line,height,labelLine})=><React.Fragment key={item.key}>
+    <span aria-hidden="true" className="source-review-rule" style={{top:line+'lh',height:height+'lh'}}/>
+    <header className="source-review-marker" style={{top:labelLine+'lh'}}>
+     <span title={item.title}>{item.title}</span><ReviewControl itemKey={item.key} revision={revision}/>
+    </header>
+   </React.Fragment>)}
+  </div>
+ </div>;
 }
 export function PythonReviews({name,version,cells}:{name:string;version:number;cells?:string[]}){
  const tracker=useContext(ReviewContext);

@@ -156,10 +156,14 @@ test('human sign-off follows individual content, checks reviewer rights and pres
  const tracker=new ReviewTracker(store,{list:async()=>({datasets}),state:async()=>({datasets})},{project:async()=>({recipes:[]})});
  const items=async()=>(await tracker.inspect('editor','spark')).items;
  const submit=(item,status='approved',previous=null)=>tracker.save('editor','spark',{key:item.key,fingerprint:item.fingerprint,status,comment:'Checked against the source.',previous});
- const before=await items();for(const i of before)await submit(i);
+ const before=await items();
+ const helper=before.find(i=>i.kind==='helper'&&i.title==='adjust');
+ assert.ok(helper);assert.match(helper.description,/Adjust/);
+ for(const i of before)await submit(i);
  await assert.rejects(submit(before[0]),/Another review/);
  head='r2';code=code.replace('scale=2','scale=3');datasets.push({name:'second',version:2,fileId:'file2'});
  const next=await items(),get=key=>next.find(i=>i.key===key);
+ assert.equal(get(helper.key).status,'pending');assert.equal(get(helper.key).history[0].status,'approved');
  assert.equal(get('step/report/a').status,'pending');
  assert.equal(get('step/report/a').history[0].reviewer,'editor');
  assert.equal(get('step/report/b').status,'approved');

@@ -96,13 +96,24 @@ function dashboardSections(revision){
 }
 export function codeReviewItems(revision){
  if(!revision?.source||revision.kind&&revision.kind!=='web')return [];
- const modules=webModules(revision),{definitions,stepSources}=preparationDefinitions(modules,{includeStepSources:true});
- const items=[];
+ const modules=webModules(revision),{definitions,stepSources}=preparationDefinitions(modules,{includeStepSources:true,includeHelperReferences:true});
+ const items=[],helperItems=new Map();
  for(const def of definitions)for(const step of def.steps){
   const {start,end,helpers,dependencies}=stepSources[def.id][step.id],source=modules[def.file];
   items.push({key:'step/'+def.id+'/'+step.id,kind:'step',title:step.title,file:def.file,preparation:def.id,step:step.id,
-   start,end,references:[...helpers,...dependencies],revision:revision.id,fingerprint:digest([source.slice(start,end),...[...helpers,...dependencies].map(h=>source.slice(h.start,h.end))])});
+   start,end,references:[...helpers,...dependencies].map(({name,start,end})=>({name,start,end})),revision:revision.id,fingerprint:digest([source.slice(start,end),...[...helpers,...dependencies].map(h=>source.slice(h.start,h.end))])});
+  for(const helper of helpers){
+   const key='helper/'+def.file+'/'+helper.name;
+   if(!helperItems.has(key)){
+    const references=helper.references;
+    helperItems.set(key,{key,kind:'helper',title:helper.name,file:def.file,start:helper.start,end:helper.end,references,revision:revision.id,
+     fingerprint:digest([helper,...references].map(h=>source.slice(h.start,h.end))),
+     callers:new Set()});
+   }
+   helperItems.get(key).callers.add(step.title);
+  }
  }
+ for(const {callers,...item} of helperItems.values())items.push({...item,description:'Used by: '+[...callers].join(', ')});
  items.push(...dashboardSections(revision));
  return items;
 }
