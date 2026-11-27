@@ -599,3 +599,5 @@
 .source-review-marker .review-chip{background:transparent;border:1px solid #d5dfd9;color:#52635a}
 .source-review-marker .review-chip:hover,.source-review-marker .review-chip:focus-visible{background:#edf3ef;border-color:#a4b7aa}
 .source-review-toolbar>small{flex-basis:100%;color:#58645e}
+
+.source-review-marker .helper-review-count{display:none}

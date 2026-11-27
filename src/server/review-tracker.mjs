@@ -5,15 +5,54 @@ import {preparationDefinitions} from '../worker/preparation-contract.mjs';
 import {webModules} from './web-project.mjs';
 
 const digest=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
-// Use the compiler's lexical bindings so a section follows the actual local
-// formatter/query it uses, even if another component uses the same variable name.
-function dashboardSections(revision){
- const file='App.tsx',tree=ts.createSourceFile(file,revision.source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
- const checker=ts.createProgram([file],{noLib:true,noResolve:true,jsx:ts.JsxEmit.Preserve},{
+function sourceChecker(tree,file,source){
+ return ts.createProgram([file],{noLib:true,noResolve:true,jsx:ts.JsxEmit.Preserve},{
   getSourceFile:name=>name===file?tree:undefined,getDefaultLibFileName:()=>'',writeFile(){},
-  getCurrentDirectory:()=>'',getDirectories:()=>[],fileExists:name=>name===file,readFile:name=>name===file?revision.source:undefined,
+  getCurrentDirectory:()=>'',getDirectories:()=>[],fileExists:name=>name===file,readFile:name=>name===file?source:undefined,
   getCanonicalFileName:name=>name,useCaseSensitiveFileNames:()=>true,getNewLine:()=>'\n'
  }).getTypeChecker();
+}
+function datasetReads(file,source){
+ const tree=ts.createSourceFile(file,source,ts.ScriptTarget.Latest,true,file.endsWith('.tsx')?ts.ScriptKind.TSX:ts.ScriptKind.TS);
+ const checker=sourceChecker(tree,file,source),reads=[];
+ function resolve(expr,seen=new Set()){
+  if(!expr||seen.has(expr))return;
+  seen.add(expr);
+  if(ts.isParenthesizedExpression(expr)||ts.isAsExpression(expr)||ts.isSatisfiesExpression(expr))return resolve(expr.expression,seen);
+  if(!ts.isIdentifier(expr))return expr;
+  const decl=checker.getSymbolAtLocation(expr)?.valueDeclaration;
+  if(decl&&ts.isVariableDeclaration(decl)&&(decl.parent.flags&ts.NodeFlags.Const))return resolve(decl.initializer,seen);
+ }
+ function visit(node){
+  if(ts.isCallExpression(node)){
+   const callee=node.expression,qualified=ts.isPropertyAccessExpression(callee);
+   const binding=checker.getSymbolAtLocation(qualified?callee.expression:callee)?.declarations?.[0];
+   const method=qualified?callee.name.text:binding&&(binding.propertyName??binding.name)?.text;
+   const imp=binding&&(ts.isImportSpecifier(binding)||ts.isNamespaceImport(binding))?binding.parent:undefined;
+   let declaration=imp;while(declaration&&!ts.isImportDeclaration(declaration))declaration=declaration.parent;
+   if(declaration?.moduleSpecifier.text==='@platform/sdk'&&['query','useQuery'].includes(method)&&
+      (qualified?ts.isNamespaceImport(binding):ts.isImportSpecifier(binding))){
+    const obj=resolve(node.arguments[0]);
+    if(obj&&ts.isObjectLiteralExpression(obj)){
+     const field=key=>{
+      const p=[...obj.properties].reverse().find(p=>ts.isSpreadAssignment(p)||(p.name&&ts.isComputedPropertyName(p.name))||p.name?.text===key);
+      if(!p||ts.isSpreadAssignment(p)||ts.isComputedPropertyName(p.name))return;
+      if(p&&ts.isShorthandPropertyAssignment(p))return resolve(checker.getShorthandAssignmentValueSymbol(p)?.valueDeclaration?.initializer);
+      return resolve(p?.initializer);
+     };
+     const kind=field('dataset'),name=field('name');
+     if(kind&&ts.isStringLiteralLike(kind)&&kind.text==='uploaded-file'&&name&&ts.isStringLiteralLike(name))
+      reads.push({file,name:name.text,start:node.getStart(tree),end:node.end});
+    }
+   }
+  }
+  ts.forEachChild(node,visit);
+ }
+ visit(tree);return reads;
+}
+function dashboardSections(revision){
+ const file='App.tsx',tree=ts.createSourceFile(file,revision.source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
+ const checker=sourceChecker(tree,file,revision.source);
  const elements=[],items=[],counts=new Map();
  function walk(node,visit){visit(node);ts.forEachChild(node,child=>walk(child,visit))}
  const opening=n=>ts.isJsxElement(n)?n.openingElement:n;
@@ -100,7 +139,7 @@ export function codeReviewItems(revision){
  const items=[],helperItems=new Map();
  for(const def of definitions)for(const step of def.steps){
   const {start,end,helpers,dependencies}=stepSources[def.id][step.id],source=modules[def.file];
-  items.push({key:'step/'+def.id+'/'+step.id,kind:'step',title:step.title,file:def.file,preparation:def.id,step:step.id,
+  items.push({key:'step/'+def.id+'/'+step.id,kind:'step',helperKeys:helpers.map(h=>'helper/'+def.file+'/'+h.name),title:step.title,file:def.file,preparation:def.id,step:step.id,
    start,end,references:[...helpers,...dependencies].map(({name,start,end})=>({name,start,end})),revision:revision.id,fingerprint:digest([source.slice(start,end),...[...helpers,...dependencies].map(h=>source.slice(h.start,h.end))])});
   for(const helper of helpers){
    const key='helper/'+def.file+'/'+helper.name;
@@ -125,11 +164,12 @@ export class ReviewTracker{
   const head=await this.store.head(id);
   if(!this.codeCache.has(head)){
    const revision=head?await this.store.revision(head):null;
-   this.codeCache.set(head,codeReviewItems(revision));if(this.codeCache.size>64)this.codeCache.delete(this.codeCache.keys().next().value);
+   const reads=revision?.source?Object.entries({'App.tsx':revision.source,...webModules(revision)}).flatMap(([file,src])=>datasetReads(file,src)):[];
+   this.codeCache.set(head,{items:codeReviewItems(revision),reads});if(this.codeCache.size>64)this.codeCache.delete(this.codeCache.keys().next().value);
   }
   const inventory=await this.files.list(user,id),project=await this.analyses.project(user,id);
-  const items=[...inventory.datasets.map(d=>({key:'dataset/'+d.name,kind:'dataset',title:d.name,version:d.version,
-   fingerprint:digest([d.fileId,d.version,d.recipe,d.spec,d.fileIds])})),...this.codeCache.get(head)];
+  const items=[...inventory.datasets.map(d=>({key:'dataset/'+d.name,kind:'dataset',title:d.name,version:d.version,reads:this.codeCache.get(head).reads.filter(r=>r.name===d.name),
+   fingerprint:digest([d.fileId,d.version,d.recipe,d.spec,d.fileIds])})),...this.codeCache.get(head).items];
   for(const recipe of project.recipes){
    const source=(await this.files.objects.get(recipe.file)).toString('utf8');
    let cells;
@@ -174,11 +214,21 @@ export class ReviewTracker{
     current=(await this.analyses.project(user,id,c)).recipes.find(r=>r.name===item.analysis)?.version===item.version;
    }else current=await this.store.head(id,c)===item.revision;
    if(!current)throw new Fault(409,'This item has changed. Reopen it before signing off.');
-   const key='review-tracker:'+id,log=await this.store.recordRead('operation','',key,c)??{},history=log[item.key]??[];
-   if((history.at(-1)?.id??null)!==input.previous)throw new Fault(409,'Another review was saved. Check the latest decision before continuing.');
-   const entry={id:randomUUID(),fingerprint:item.fingerprint,status:input.status,comment:input.comment.trim(),user,reviewer,
-    at:new Date().toISOString(),revision:item.revision,version:item.version};
-   await this.store.recordWrite('operation','',key,{...log,[item.key]:[...history,entry]},c);
+   const key='review-tracker:'+id,log=await this.store.recordRead('operation','',key,c)??{},updated={...log};
+   const helpers=input.helpers??[];
+   if(!Array.isArray(helpers)||(helpers.length&&(item.kind!=='step'||input.status!=='approved'||
+    helpers.length!==item.helperKeys.length||new Set(helpers.map(h=>h?.key)).size!==helpers.length||
+    helpers.some(h=>!item.helperKeys.includes(h?.key)))))throw new Fault(400,'Choose the functions used by this step.');
+   const at=new Date().toISOString();
+   for(const request of [input,...helpers]){
+    const target=items.find(i=>i.key===request.key),history=log[request.key]??[],last=history.at(-1);
+    if(!target||target.fingerprint!==request.fingerprint)throw new Fault(409,'This item has changed. Reopen it before signing off.');
+    if((last?.id??null)!==request.previous)throw new Fault(409,'Another review was saved. Check the latest decision before continuing.');
+    if(request!==input&&last?.status==='approved'&&last.fingerprint===target.fingerprint)continue;
+    updated[target.key]=[...history,{id:randomUUID(),fingerprint:target.fingerprint,status:input.status,comment:input.comment.trim(),
+     user,reviewer,at,revision:target.revision,version:target.version}];
+   }
+   await this.store.recordWrite('operation','',key,updated,c);
   });
  }
 }

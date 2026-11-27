@@ -1,6 +1,6 @@
 import React,{createContext,useContext,useEffect,useId,useLayoutEffect,useRef,useState} from 'react';
 type Status='pending'|'changes'|'approved';
-export type ReviewItem={key:string;kind:'dataset'|'step'|'source'|'helper'|'python';title:string;description?:string;fingerprint:string;status:Status;version?:number;revision?:string;step?:string;preparation?:string;analysis?:string;cell?:string;start?:number;end?:number;references?:{start:number;end:number}[];file?:string;history:{id:string;at:string;reviewer:string;status:Status;comment:string;fingerprint:string;version?:number;revision?:string}[]};
+export type ReviewItem={key:string;kind:'dataset'|'step'|'source'|'helper'|'python';title:string;description?:string;fingerprint:string;status:Status;version?:number;revision?:string;helperKeys?:string[];reads?:{file:string;start:number;end:number}[];step?:string;preparation?:string;analysis?:string;cell?:string;start?:number;end?:number;references?:{start:number;end:number}[];file?:string;history:{id:string;at:string;reviewer:string;status:Status;comment:string;fingerprint:string;version?:number;revision?:string}[]};
 const labels={pending:'Needs review',changes:'Changes requested',approved:'Signed off'};
 const decisionTime=new Intl.DateTimeFormat(undefined,{year:'numeric',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'short'});
 function DecisionByline({item}:{item:ReviewItem}){
@@ -21,16 +21,18 @@ export function useReviewTracker(artefact:string,revision:string,version:number,
   catch(e){if(token===generation.current){setData(null);setError((e as Error).message)}}
  }
  useEffect(()=>{setData(null);setError('');setFocusKey('');if(!enabled)return;void load();const timer=setInterval(()=>{if(!document.hidden)void load()},30000);return()=>{clearInterval(timer);generation.current++}},[scope]);
- async function save(item:ReviewItem,status:Status,comment:string){
+ async function save(item:ReviewItem,status:Status,comment:string,helpers:ReviewItem[]=[]){
   const token=generation.current;
-  try{await api('/api/review-tracker',{artefact,action:'save',key:item.key,fingerprint:item.fingerprint,previous:item.history[0]?.id??null,status,comment})}
+  try{await api('/api/review-tracker',{artefact,action:'save',key:item.key,fingerprint:item.fingerprint,previous:item.history[0]?.id??null,status,comment,helpers:helpers.map(h=>({key:h.key,fingerprint:h.fingerprint,previous:h.history[0]?.id??null}))})}
   finally{if(token===generation.current)await load()}
  }
  return {focusKey,setFocusKey,items:data?.scope===scope?data.items:[],loaded:data?.scope===scope,error,save};
 }
 export const ReviewContext=createContext<ReturnType<typeof useReviewTracker>|null>(null);
-export function ReviewControl({itemKey,version,revision}:{itemKey:string;version?:number;revision?:string}){
+export function ReviewControl({itemKey,version,revision,onOpenDataset}:{itemKey:string;version?:number;revision?:string;onOpenDataset?:(name:string)=>void}){
  const tracker=useContext(ReviewContext),item=tracker?.items.find(i=>i.key===itemKey);
+ const helpers=tracker?.items.filter(i=>item?.helperKeys?.includes(i.key))??[];
+ const [openedHelpers,setOpenedHelpers]=useState<ReviewItem[]>([]);
  const opened=useRef<ReviewItem|null>(null);
  const [open,setOpen]=useState(false),[comment,setComment]=useState(''),[status,setStatus]=useState<Status>('approved'),[busy,setBusy]=useState(false),[error,setError]=useState('');
  useEffect(()=>{setOpen(false);setComment('');setError('')},[itemKey,item?.fingerprint]);
@@ -45,7 +47,7 @@ export function ReviewControl({itemKey,version,revision}:{itemKey:string;version
    panel.style.left=Math.max(margin,Math.min(box.left,window.innerWidth-panel.offsetWidth-margin))+'px';
    panel.style.top=Math.max(margin,up?box.top-gap-panel.offsetHeight:box.bottom+gap)+'px';
   };
-  panel.showPopover();position();panel.querySelector('select')?.focus({preventScroll:true});
+  panel.showPopover();position();(panel.querySelector('select')??panel.querySelector('button'))?.focus({preventScroll:true});
   const observer=new ResizeObserver(position);observer.observe(panel);observer.observe(anchor);
   window.addEventListener('resize',position);document.addEventListener('scroll',position,true);
   return()=>{observer.disconnect();window.removeEventListener('resize',position);document.removeEventListener('scroll',position,true);if(panel.matches(':popover-open'))panel.hidePopover()};
@@ -55,13 +57,15 @@ export function ReviewControl({itemKey,version,revision}:{itemKey:string;version
   trigger.current.focus({preventScroll:true});trigger.current.scrollIntoView({block:'nearest'});tracker.setFocusKey('');
  },[itemKey,item?.fingerprint,tracker?.focusKey]);
  if(!tracker||!item||(version!==undefined&&version!==item.version)||(revision!==undefined&&revision!==item.revision))return null;
- async function submit(){
+ async function submit(group=false){
   if(!item||!tracker)return;setBusy(true);setError('');
-  try{await tracker.save(opened.current??item,status,comment);setOpen(false);setComment('');trigger.current?.focus({preventScroll:true})}catch(e){setError((e as Error).message)}finally{setBusy(false)}
+  try{await tracker.save(opened.current??item,status,comment,group?openedHelpers:[]);setOpen(false);setComment('');trigger.current?.focus({preventScroll:true})}catch(e){setError((e as Error).message)}finally{setBusy(false)}
  }
- return <div className="item-review"><button ref={trigger} type="button" aria-haspopup="dialog" aria-controls={open?popupId:undefined} className={'review-chip '+item.status} aria-label={'Review '+item.title+' · '+labels[item.status]} aria-expanded={open} onClick={()=>{opened.current=item;setOpen(!open);setStatus(item.status==='pending'?'approved':item.status)}}>{labels[item.status]}</button><DecisionByline item={item}/>
- {open&&<div id={popupId} ref={popup} popover="auto" role="dialog" aria-label={'Review '+item.title} className="item-review-form" onToggle={e=>{if(e.newState==='closed')setOpen(false)}}><button className="item-review-close" type="button" aria-label="Close review" onClick={()=>{setOpen(false);trigger.current?.focus()}}>×</button><strong>{item.title}</strong><small>{item.version?'Saved version '+item.version:'Saved calculation'}{item.history.length>0&&item.history[0].fingerprint!==item.fingerprint?' · Changed since last review':''}</small><label>Status<select value={status} onChange={e=>setStatus(e.target.value as Status)}>{Object.entries(labels).map(([v,label])=><option key={v} value={v}>{label}</option>)}</select></label>
- <label>Review comment<textarea maxLength={2000} value={comment} onChange={e=>setComment(e.target.value)} rows={2}/></label><button disabled={busy} type="button" onClick={()=>void submit()}>Save review</button>{error&&<p role="alert">{error}</p>}
+ return <div className="item-review"><button ref={trigger} type="button" aria-haspopup="dialog" aria-controls={open?popupId:undefined} className={'review-chip '+item.status} aria-label={'Review '+item.title+' · '+labels[item.status]} aria-expanded={open} onClick={()=>{opened.current=item;setOpenedHelpers(helpers);setOpen(!open);setStatus(item.status==='pending'?'approved':item.status)}}>{labels[item.status]}</button>{!onOpenDataset&&<DecisionByline item={item}/>}
+ {!!helpers.length&&<small className="helper-review-count">{helpers.filter(h=>h.status==='approved').length} of {helpers.length} functions signed off</small>}
+ {open&&<div id={popupId} ref={popup} popover="auto" role="dialog" aria-label={'Review '+item.title} className="item-review-form" onToggle={e=>{if(e.newState==='closed')setOpen(false)}}><button className="item-review-close" type="button" aria-label="Close review" onClick={()=>{setOpen(false);trigger.current?.focus()}}>×</button><strong>{item.title}</strong><small>{item.version?'Saved version '+item.version:'Saved calculation'}{item.history.length>0&&item.history[0].fingerprint!==item.fingerprint?' · Changed since last review':''}</small>{onOpenDataset?<><DecisionByline item={item}/>{item.history[0]?.fingerprint===item.fingerprint&&item.history[0].comment&&<p>{item.history[0].comment}</p>}<button type="button" onClick={()=>{setOpen(false);onOpenDataset(item.title)}}>Open dataset reviewer</button></>:<><label>Status<select value={status} onChange={e=>setStatus(e.target.value as Status)}>{Object.entries(labels).map(([v,label])=><option key={v} value={v}>{label}</option>)}</select></label>
+ <label>Review comment<textarea maxLength={2000} value={comment} onChange={e=>setComment(e.target.value)} rows={2}/></label><button disabled={busy} type="button" onClick={()=>void submit()}>{openedHelpers.length&&status==='approved'?'Sign off step only':'Save review'}</button>
+ {!!openedHelpers.length&&status==='approved'&&<><ul>{openedHelpers.map(h=><li key={h.key}>{h.title} · {labels[h.status]}{tracker.items.filter(i=>i.helperKeys?.includes(h.key)).length>1?' · shared with other steps':''}</li>)}</ul><button type="button" disabled={busy} onClick={()=>void submit(true)}>Sign off step and {openedHelpers.length} {openedHelpers.length===1?'function':'functions'}</button></>}</>}{error&&<p role="alert">{error}</p>}
  {!!item.history.length&&<details><summary>Review history</summary>{item.history.map(entry=><p key={entry.id}><strong>{labels[entry.status]}</strong> · {entry.reviewer} · {new Date(entry.at).toLocaleString()}{entry.version?' · v'+entry.version:entry.revision?' · revision '+entry.revision.slice(0,8):''}{entry.fingerprint!==item.fingerprint?' · Earlier version':''}{entry.comment&&<><br/>{entry.comment}</>}</p>)}</details>}</div>}</div>
 }
 export function ReviewDialog({onClose,onOpen}:{onClose:()=>void;onOpen:(item:ReviewItem)=>void}){
@@ -72,11 +76,11 @@ export function ReviewDialog({onClose,onOpen}:{onClose:()=>void;onOpen:(item:Rev
  {tracker?.error?<p role="alert">{tracker.error}</p>:!tracker?.loaded?<p>Loading review status…</p>:!items.length?<p>No saved extracts or code sections to review yet.</p>:Object.entries({dataset:'Data extracts',step:'Calculation steps',helper:'Calculation functions',python:'Python analysis',source:'Dashboard sections'}).map(([kind,title])=>{
  const group=items.filter(i=>i.kind===kind);return group.length>0&&<section key={kind}><h3>{title}</h3>{group.map(i=><button className="review-tracker-row" key={i.key} onClick={()=>{tracker?.setFocusKey(i.key);onOpen(i)}}><span>{i.title}{i.description&&<small>{i.description}</small>}<DecisionByline item={i}/></span><small className={'review-chip '+i.status}>{labels[i.status]}</small></button>)}</section>})}</dialog>
 }
-export function WholeFileReview({source,file,revision,sections}:{source:string;file:string;revision:string;sections:ReviewItem[]}){
+export function WholeFileReview({source,file,revision,sections,reads=[],onOpenDataset}:{source:string;file:string;revision:string;sections:ReviewItem[];reads?:{item:ReviewItem;start:number;end:number}[];onOpenDataset?:(name:string)=>void}){
  const ranges=sections.flatMap(item=>{
   if(item.revision!==revision||item.start===undefined||item.end===undefined||item.start<0||item.end<=item.start||item.end>source.length)return [];
   return [{item,start:item.start,end:item.end}];
- }).sort((a,b)=>a.start-b.start||b.end-a.end);
+ }).concat(reads).sort((a,b)=>a.start-b.start||b.end-a.end);
  // Line offsets anchor the annotations without splitting or wrapping source text.
  const lineStarts=[0];
  for(let i=0;i<source.length;i++)if(source[i]==='\n')lineStarts.push(i+1);
@@ -89,16 +93,16 @@ export function WholeFileReview({source,file,revision,sections}:{source:string;f
  const annotations=ranges.map(({item,start,end})=>{
   const line=lineAt(start),height=lineAt(end-1)-line+1;
   const labelLine=Math.max(line,nextLabelLine);
-  nextLabelLine=labelLine+2;
+  nextLabelLine=labelLine+(item.kind==='dataset'?1:2);
   return {item,line,height,labelLine};
  });
  return <div className="whole-file-review" role="region" aria-label={file+' source code'} tabIndex={0}>
   <div className="whole-file-layout" style={{minHeight:nextLabelLine+'lh'}}>
    <pre tabIndex={0} aria-label={file}>{source}</pre>
-   {annotations.map(({item,line,height,labelLine})=><React.Fragment key={item.key}>
-    <span aria-hidden="true" className="source-review-rule" data-status={item.status} style={{top:line+'lh',height:height+'lh'}}/>
+   {annotations.map(({item,line,height,labelLine})=><React.Fragment key={item.key+'/'+line+'/'+labelLine}>
+    {item.kind!=='dataset'&&<span aria-hidden="true" className="source-review-rule" data-status={item.status} style={{top:line+'lh',height:height+'lh'}}/>}
     <header className="source-review-marker" style={{top:labelLine+'lh'}}>
-     <span title={item.title}>{item.title}</span><ReviewControl itemKey={item.key} revision={revision}/>
+     <span title={item.title}>{item.title}</span><ReviewControl itemKey={item.key} revision={item.kind==='dataset'?undefined:revision} onOpenDataset={item.kind==='dataset'?onOpenDataset:undefined}/>
     </header>
    </React.Fragment>)}
   </div>

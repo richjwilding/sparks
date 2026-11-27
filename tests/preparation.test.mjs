@@ -159,7 +159,15 @@ test('human sign-off follows individual content, checks reviewer rights and pres
  const before=await items();
  const helper=before.find(i=>i.kind==='helper'&&i.title==='adjust');
  assert.ok(helper);assert.match(helper.description,/Adjust/);
- for(const i of before)await submit(i);
+ const step=before.find(i=>i.key==='step/report/a');
+ const group={key:step.key,fingerprint:step.fingerprint,previous:null,status:'approved',comment:'Verified together'};
+ const target={key:helper.key,fingerprint:helper.fingerprint,previous:null};
+ await assert.rejects(tracker.save('editor','spark',{...group,helpers:[{...target,previous:'stale'}]}),/Another review/);
+ assert.equal(log,undefined);
+ await tracker.save('editor','spark',{...group,helpers:[target]});
+ assert.equal(log[step.key][0].at,log[helper.key][0].at);
+ assert.deepEqual(step.helperKeys,[helper.key]);
+ for(const i of before.filter(i=>i!==step&&i!==helper))await submit(i);
  await assert.rejects(submit(before[0]),/Another review/);
  head='r2';code=code.replace('scale=2','scale=3');datasets.push({name:'second',version:2,fileId:'file2'});
  const next=await items(),get=key=>next.find(i=>i.key===key);
@@ -219,4 +227,19 @@ test('dashboard review follows visible outputs and the local definitions each us
  const changed=items(source.replace('factor=100','factor=10'));
  assert.equal(table.key,changed[0].key);assert.notEqual(table.fingerprint,changed[0].fingerprint);
  assert.equal(chart.fingerprint,changed[1].fingerprint);
+});
+
+test('source dataset badges follow SDK imports and known saved names',async()=>{
+ const {ReviewTracker}=await import('../src/server/review-tracker.mjs');
+ const source=`import {useQuery as read} from '@platform/sdk';
+ import * as sdk from '@platform/sdk';
+ const name='saved', request={dataset:'uploaded-file',name} as const;
+ read(request);sdk.query(request);
+ function other(read){read(request)}
+ sdk.query({...request,name:runtimeName});`;
+ const tracker=new ReviewTracker({authorize:async()=>{},head:async()=>'one',revision:async()=>({source,id:'one'}),recordRead:async()=>null},
+ {list:async()=>({datasets:[{name:'saved',version:1}]})},{project:async()=>({recipes:[]})});
+ const {items}=await tracker.inspect('editor','spark');
+ const data=items.find(i=>i.kind==='dataset');
+ assert.deepEqual(data.reads.map(r=>source.slice(r.start,r.end)),['read(request)','sdk.query(request)']);
 });
