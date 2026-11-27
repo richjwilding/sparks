@@ -1,12 +1,12 @@
 import {permits,publisher} from '../shared/model-policy.mjs';
 import React,{useEffect,useState} from 'react';
 
-const tasks={build:'Build and editing chat',chat:'Discussion chat',explanation:'Explanations and calculation checks',extraction:'Document extraction',analysis:'General analysis'};
+const tasks={build:'Build and editing chat',chat:'Discussion chat',analysis:'General analysis',explanation:'Explanations and calculation checks',extraction:'Document extraction'};
 const providers={openrouter:'OpenRouter',fireworks:'Fireworks',openai:'OpenAI',anthropic:'Anthropic'};
 const policies={allowModels:'Allowed model IDs',denyModels:'Blocked model IDs',allowVendors:'Allowed vendors',denyVendors:'Blocked vendors'};
 type Provider=keyof typeof providers;
 type Model={provider:Provider;id:string;vendor?:string;vision?:boolean;tools?:boolean;contextWindow?:number;maxTokens?:number};
-type Saved={version:number;models:Model[];assignments:Record<string,string[]>;policy:Record<string,string[]>;keyProviders:string[];credentialSources:Record<string,string|null>};
+type Saved={inheritAnalysis:Record<string,boolean>;version:number;models:Model[];assignments:Record<string,string[]>;policy:Record<string,string[]>;keyProviders:string[];credentialSources:Record<string,string|null>};
 const ref=(m:Model)=>m.provider+':'+m.id;
 const featured=['anthropic','openai','google','deepseek','qwen','z-ai'];
 const vendorLabels:Record<string,string>={...providers,qwen:'Qwen','z-ai':'Z.ai',google:'Google',deepseek:'DeepSeek'};
@@ -18,6 +18,26 @@ function VendorPicks({ids,label,action='',selected,onPick}:{ids:string[];label:s
  return <div className="model-chips" aria-label={label}>{shown.map(id=><button type="button" key={id} aria-pressed={selected===undefined?undefined:selected===id} onClick={()=>onPick(id)}>{action}{vendorLabel(id)}</button>)}
  {sorted.length>10&&<button type="button" aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}>{expanded?'Show fewer vendors':'Show all '+sorted.length+' vendors'}</button>}</div>
 }
+function modelFamily(m:Model){
+ const slug=m.id.split('/').pop()??m.id;
+ const family=slug.replace(/^meta-llama/i,'llama').replace(/^deepseek-(?:r1|v[0-9])/i,'deepseek').match(/^[a-z]+/i)?.[0];
+ if(!family)return vendorLabel(publisher(m));
+ const names:Record<string,string>={glm:'GLM',gpt:'GPT',deepseek:'DeepSeek'};
+ return names[family.toLowerCase()]??family[0].toUpperCase()+family.slice(1);
+}
+function TransferColumn({items,selected,expand,onMove}:{items:Model[];selected?:boolean;expand?:boolean;onMove:(m:Model)=>void}){
+ const groups=new Map<string,Model[]>();
+ for(const m of items){
+  const family=modelFamily(m),group=groups.get(family);
+  if(group)group.push(m);else groups.set(family,[m]);
+ }
+ const title=selected?'Selected models':'Available models';
+ return <section className="model-transfer-column" aria-label={title}><h4>{title}<small>{items.length}</small></h4>
+ {items.length===0&&<p>{selected?'No models selected.':'No matching models.'}</p>}
+ {[...groups.keys()].sort().map(family=><details key={family} open={expand||groups.size===1||undefined}><summary>{family} <small>{groups.get(family)!.length}</small></summary>
+ {groups.get(family)!.map(m=><button type="button" className="model-move" key={ref(m)} onClick={()=>onMove(m)} aria-label={(selected?'Remove ':'Add ')+ref(m)}>
+ <span aria-hidden="true">{selected?'←':'→'}</span><span>{m.id}<small>{[providers[m.provider],m.vision?'Images':'',m.tools?'Tools':''].filter(Boolean).join(' · ')}</small></span></button>)}</details>)}</section>
+}
 async function request(body?:object,path='/api/admin/models'){
  const response=await fetch(path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:undefined);
  const data=await response.json();
@@ -28,10 +48,11 @@ export function ModelSettingsPanel(){
  const [tab,setTab]=useState('providers'),[provider,setProvider]=useState<Provider>('openrouter');
  const [saved,setSaved]=useState<Saved>(),[models,setModels]=useState<Model[]>([]),[assign,setAssign]=useState<Record<string,string[]>>({}),[keys,setKeys]=useState<Record<string,string>>({}),[policy,setPolicy]=useState<Record<string,string[]>>({});
  const [catalog,setCatalog]=useState<Partial<Record<Provider,Model[]>>>({}),[filter,setFilter]=useState(''),[manual,setManual]=useState('');
+ const [links,setLinks]=useState<Record<string,boolean>>({explanation:true,extraction:true});
  const [rule,setRule]=useState('denyVendors'),[term,setTerm]=useState(''),[vendor,setVendor]=useState('');
  const [message,setMessage]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false);
  const [loadingCatalog,setLoadingCatalog]=useState(false);
- function load(data:Saved){setSaved(data);setModels(data.models);setAssign(data.assignments);setKeys({});setPolicy(data.policy)}
+ function load(data:Saved){setSaved(data);setModels(data.models);setAssign(data.assignments);setLinks(data.inheritAnalysis);setKeys({});setPolicy(data.policy)}
  useEffect(()=>{let active=true;request().then(v=>{if(active){load(v);void lookup()}}).catch(e=>{if(active)setError(e.message)});return()=>{active=false}},[]);
  async function lookup(){
   setLoadingCatalog(true);setError('');setMessage('');
@@ -44,13 +65,14 @@ export function ModelSettingsPanel(){
  }
  async function save(){
   setBusy(true);setError('');setMessage('');
-  try{load(await request({expectedVersion:saved?.version,models,assignments:assign,policy,keys:Object.fromEntries(Object.entries(keys).filter(([,key])=>key))}));window.dispatchEvent(new Event('sparks:model-settings'));setMessage('Settings saved.')}
+  try{load(await request({expectedVersion:saved?.version,models,assignments:assign,inheritAnalysis:links,policy,keys:Object.fromEntries(Object.entries(keys).filter(([,key])=>key))}));window.dispatchEvent(new Event('sparks:model-settings'));setMessage('Settings saved.')}
   catch(e){setError((e as Error).message)}finally{setBusy(false)}
  }
  const all=[...new Map([...models,...Object.values(catalog).flat()].map(m=>[ref(m),m])).values()];
  const candidates=all.filter(m=>m.provider===provider);
  const permitted=candidates.filter(m=>permits(policy,m));
- const available=permitted.filter(m=>(!vendor||publisher(m)===vendor)&&m.id.toLowerCase().includes(filter.trim().toLowerCase()));
+ const selectedRefs=new Set(models.map(ref));
+ const available=permitted.filter(m=>!selectedRefs.has(ref(m))).filter(m=>(!vendor||publisher(m)===vendor)&&m.id.toLowerCase().includes(filter.trim().toLowerCase()));
  const vendorNames=(list:Model[])=>[...new Set(list.map(publisher))].sort();
  const vendorRules=rule.endsWith('Vendors');
  const suggestions=vendorRules?[...new Set([...featured,...Object.keys(providers),...vendorNames(all)])]:[...new Set(all.map(m=>m.id))];
@@ -69,7 +91,7 @@ export function ModelSettingsPanel(){
  const credential=saved?.credentialSources?.[provider];
  function select(m:Model,enabled:boolean){
   if(enabled&&!permits(policy,m)){setError('This model is blocked by the model policy.');return}
-  if(!enabled&&Object.values(assign).some(list=>list.includes(ref(m)))){setError('This model is assigned to a task. Change its assignment before removing it.');return}
+  if(!enabled)setAssign(old=>Object.fromEntries(Object.entries(old).map(([task,ids])=>[task,ids.filter(id=>id!==ref(m))])));
   setError('');setMessage('');setModels(old=>enabled?[...old.filter(item=>ref(item)!==ref(m)),m]:old.filter(item=>ref(item)!==ref(m)));
  }
  return <section className="model-settings"><nav aria-label="Model settings sections" className="admin-tabs">{[['providers','Providers and models'],['tasks','Task assignments']].map(([id,label])=><button key={id} aria-pressed={tab===id} onClick={()=>{setTab(id);setMessage('')}}>{label}</button>)}</nav>
@@ -84,16 +106,20 @@ export function ModelSettingsPanel(){
  {vendorRules&&<VendorPicks ids={suggestions.filter(v=>!policy[rule].includes(v)&&(v+' '+vendorLabel(v)).toLowerCase().includes(term.trim().toLowerCase()))} label="Vendor quick picks" action={rule==='denyVendors'?'Block ':'Allow '} onPick={id=>changeRule(rule,id,true)}/>}
  {Object.entries(policy).filter(([,ids])=>ids.length>0).map(([k,ids])=><div className="model-chips" key={k}><small>{policies[k as keyof typeof policies]}</small>{ids.map(v=><button aria-label={'Remove '+v+' from '+policies[k as keyof typeof policies]} onClick={()=>changeRule(k,v,false)} key={v}>{v} ×</button>)}</div>)}
  </details>
- <div className="model-library-heading"><h4>Available models</h4><button disabled={loadingCatalog} onClick={()=>void lookup()}>{loadingCatalog?'Loading models…':catalog[provider]?'Refresh model list':'Load provider models'}</button></div>
+ <div className="model-library-heading"><h4>Model library</h4><button disabled={loadingCatalog} onClick={()=>void lookup()}>{loadingCatalog?'Loading models…':catalog[provider]?'Refresh model list':'Load provider models'}</button></div>
  <VendorPicks ids={vendorNames(permitted)} label="Filter by vendor" selected={vendor} onPick={id=>{setVendor(vendor===id?'':id);setFilter('')}}/>
  <datalist id="model-options">{permitted.filter(m=>!vendor||publisher(m)===vendor).map(m=><option key={m.id} value={m.id}/>)}</datalist>
  <input type="search" list="model-options" aria-label="Filter models" placeholder="Find a model by name or ID…" onKeyDown={e=>{if(e.key==='Enter'&&available.length===1){e.preventDefault();select(available[0],true);setFilter('')}}} value={filter} onChange={e=>setFilter(e.target.value)}/>
- <div className="model-library">{available.map(m=><label key={ref(m)}><input type="checkbox" checked={models.some(s=>ref(s)===ref(m))} onChange={e=>select(m,e.target.checked)}/><span>{m.id}</span><small>{[m.vision?'Images':'',m.tools?'Tools':'',m.contextWindow?m.contextWindow.toLocaleString()+' context':''].filter(Boolean).join(' · ')||'Capabilities unreported'}</small></label>)}{!available.length&&<p>{filter?'No matching models.':catalog[provider]?'No models returned.':'Load the provider list to select models.'}</p>}</div>
+ <div className="model-transfer"><TransferColumn items={available} expand={!!filter||!!vendor} onMove={m=>select(m,true)}/><TransferColumn items={models} selected onMove={m=>select(m,false)}/></div>
  <details><summary>Add by model ID</summary><label>Model ID<input value={manual} onChange={e=>setManual(e.target.value)}/></label><button disabled={!manual.trim()} onClick={()=>{const id=manual.trim();select(catalog[provider]?.find(m=>m.id===id)??{provider,id},true);setManual('')}}>Add model</button></details>
 
  </>:models.length===0?<p>Select models in Providers and models first.</p>:Object.entries(tasks).map(([task,label])=>{
  const multi=task==='build'||task==='chat',choices=assign[task]??[],eligible=models.filter(m=>task!=='build'||m.tools!==false);
- return <section key={task} className="model-task"><h4>{label}</h4>{multi&&<div className="model-library">{eligible.map(m=><label key={ref(m)}><input type="checkbox" checked={choices.includes(ref(m))} onChange={e=>setAssign({...assign,[task]:e.target.checked?[...choices,ref(m)]:choices.filter(k=>k!==ref(m))})}/>{m.id}<small>{providers[m.provider]}</small></label>)}</div>}
- <label>{multi?'Default model':'Model'}<select value={choices[0]??''} onChange={e=>setAssign({...assign,[task]:[e.target.value,...(multi?choices.filter(k=>k!==e.target.value):[])]})}><option value="" disabled>Choose a model</option>{eligible.filter(m=>!multi||choices.includes(ref(m))).map(m=><option key={ref(m)} value={ref(m)}>{m.id} · {providers[m.provider]}</option>)}</select></label></section>})}
+ const linked=!!links[task],effective=linked?(assign.analysis??[]):choices;
+ const current=models.find(m=>ref(m)===effective[0]);
+ return <details key={task} className="model-task"><summary>{label}<small>{linked?'Uses general analysis':multi?choices.length+' selected':current?.id??'Unassigned'}</small></summary>
+ {Object.hasOwn(links,task)&&<label><input type="checkbox" checked={linked} onChange={e=>{setLinks({...links,[task]:e.target.checked});setAssign({...assign,[task]:[...(assign.analysis??[])]})}}/>Use general analysis model</label>}
+ {multi&&<><div className="model-chips"><button disabled={choices.length===eligible.length} onClick={()=>setAssign({...assign,[task]:[...choices,...eligible.map(ref).filter(id=>!choices.includes(id))]})}>Pick all</button><button disabled={!choices.length} onClick={()=>setAssign({...assign,[task]:[]})}>Unpick all</button></div><div className="model-library">{eligible.map(m=><label key={ref(m)}><input type="checkbox" checked={choices.includes(ref(m))} onChange={e=>setAssign({...assign,[task]:e.target.checked?[...choices,ref(m)]:choices.filter(k=>k!==ref(m))})}/>{m.id}<small>{providers[m.provider]}</small></label>)}</div></>}
+ <label>{multi?'Default model':'Model'}<select disabled={linked} value={effective[0]??''} onChange={e=>setAssign({...assign,[task]:e.target.value?[e.target.value,...(multi?choices.filter(k=>k!==e.target.value):[])]:[]})}><option value="" disabled={multi}>Unassigned</option>{eligible.filter(m=>!multi||choices.includes(ref(m))).map(m=><option key={ref(m)} value={ref(m)}>{m.id} · {providers[m.provider]}</option>)}</select></label></details>})}
  </fieldset><footer><button disabled={busy} onClick={()=>void save()}>{busy?'Working…':'Save settings'}</button>{message&&<span role="status">{message}</span>}</footer></>}</section>
 }

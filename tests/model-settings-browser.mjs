@@ -31,38 +31,63 @@ try{
  await page.getByRole('button',{name:'Models',exact:true}).click();
  const pane=page.locator('.model-settings');
  await pane.getByLabel('OpenRouter API key').fill('synthetic-test-key');
+ const available=pane.getByRole('region',{name:'Available models'}),selected=pane.getByRole('region',{name:'Selected models'});
  const vendors=pane.locator('[aria-label="Filter by vendor"]');
  await vendors.getByRole('button',{name:'Qwen',exact:true}).click();
- assert.equal(await pane.locator('.model-library input').count(),1);
+ assert.equal(await available.getByRole('button').count(),1);
  await vendors.getByRole('button',{name:'Z.ai',exact:true}).click();
- await pane.locator('.model-library').getByText('z-ai/test',{exact:true}).waitFor();
+ await available.getByRole('button',{name:'Add openrouter:z-ai/test'}).waitFor();
  assert.equal(await vendors.locator('button').first().evaluate(b=>getComputedStyle(b).borderTopStyle),'solid');
  await vendors.getByRole('button',{name:'Z.ai',exact:true}).click();
  await vendors.getByRole('button',{name:/Show all/}).click();
  await vendors.getByRole('button',{name:'extra9',exact:true}).waitFor();
  for(const id of ids){
   await pane.getByLabel('Filter models').fill(id);
-  assert.equal(await pane.locator('.model-library input').count(),1);
-  await pane.locator('.model-library input').check();
+  assert.equal(await available.getByRole('button').count(),1);
+  await available.getByRole('button',{name:'Add openrouter:'+id}).click();
+  assert.equal(await available.getByRole('button').count(),0);
  }
+ await selected.locator('summary').filter({hasText:'Beta'}).click();
+ await selected.getByRole('button',{name:'Remove openrouter:example/beta'}).click();
+ await pane.getByLabel('Filter models').fill('example/beta');
+ await available.getByRole('button',{name:'Add openrouter:example/beta'}).click();
  await pane.getByText('Save settings').click();
  await pane.getByText('Settings saved.').waitFor();
  await pane.getByRole('button',{name:'Task assignments'}).click();
- for(const block of await pane.locator('.model-task').all()){
-  const boxes=await block.locator('input[type=checkbox]').all();
-  if(boxes.length){for(const box of boxes)await box.check()}
-  else await block.locator('select').selectOption('openrouter:example/alpha');
+ const section=name=>pane.locator('.model-task').filter({has:page.locator('summary').filter({hasText:name})});
+ for(const name of ['Build and editing chat','Discussion chat']){
+  const block=section(name);
+  await block.locator('summary').click();
+  await block.getByText('Pick all',{exact:true}).click();
+  await block.getByText('Unpick all',{exact:true}).click();
+  assert.equal(await block.locator('input:checked').count(),0);
+  await block.getByText('Pick all',{exact:true}).click();
  }
+ const general=pane.locator('.model-task').filter({has:page.locator('summary').filter({hasText:/^General analysis/})}),explain=section('Explanations and calculation checks'),extract=section('Document extraction');
+ await general.locator('summary').first().click();
+ await general.locator('select').selectOption('openrouter:example/alpha');
+ await explain.locator('summary').click();
+ assert.equal(await explain.locator('select').inputValue(),'openrouter:example/alpha');
+ await explain.getByLabel('Use general analysis model').uncheck();
+ await explain.locator('select').selectOption('openrouter:different/other');
+ await general.locator('select').selectOption('openrouter:example/beta');
+ await extract.locator('summary').click();
+ assert.equal(await extract.locator('select').inputValue(),'openrouter:example/beta');
+ assert.equal(await explain.locator('select').inputValue(),'openrouter:different/other');
  await pane.getByText('Save settings').click();
  await pane.getByText('Settings saved.').waitFor();
  await pane.getByRole('button',{name:'Providers and models'}).click();
  await pane.getByText('Model and vendor policy',{exact:true}).click();
  await pane.getByRole('button',{name:'Block different',exact:true}).click();
  await pane.getByLabel('Filter models').fill('different');
- assert.equal(await pane.locator('.model-library input').count(),0);
+ assert.equal(await available.getByRole('button').count(),0);
  await pane.getByText('Save settings').click();
  await pane.getByText('Settings saved.').waitFor();
  const filtered=await (await context.request.get(origin+'/api/admin/models')).json();
+ assert.equal(filtered.inheritAnalysis.extraction,true);
+ assert.equal(filtered.inheritAnalysis.explanation,false);
+ assert.deepEqual(filtered.assignments.extraction,filtered.assignments.analysis);
+ assert.deepEqual(filtered.assignments.explanation,[]);
  assert.deepEqual(filtered.policy.denyVendors,['different']);
  assert.ok(!filtered.models.some(m=>m.id.startsWith('different/')));
  assert.ok(!Object.values(filtered.assignments).flat().includes('openrouter:different/other'));

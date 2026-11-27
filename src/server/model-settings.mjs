@@ -16,6 +16,10 @@ const identifier=/^[a-z0-9][a-z0-9._:/-]{0,199}$/i;
 export const modelRef=m=>m.provider+':'+m.id;
 function inventory(state){return state.models??[...new Map(Object.values(state.routes??{}).map(m=>[modelRef(m),m])).values()]}
 function assignments(state){return state.assignments??Object.fromEntries(Object.entries(state.routes??{}).map(([task,m])=>[task,[modelRef(m)]]))}
+const inheritable=['explanation','extraction'];
+function inheritance(choices){
+ return Object.fromEntries(inheritable.map(task=>[task,(choices[task]?.[0]??null)===(choices.analysis?.[0]??null)]));
+}
 const record='server-model-settings';
 const validId=value=>typeof value==='string'&&identifier.test(value);
 const validProvider=value=>typeof value==='string'&&Object.hasOwn(endpoints,value);
@@ -60,7 +64,7 @@ export class ModelSettings{
   return Object.fromEntries(await Promise.all(Object.keys(endpoints).map(async p=>[p,state.keyProviders.includes(p)?'saved':await this.hostCredentialSource(p)])));
  }
  state(c){return this.store.recordRead('operation','',record,c)}
- async view(user){await this.admin.require(user);const state=await this.state()??{version:0,routes:{},policy:validatePolicy({}),keyProviders:[]};return {...state,credentialSources:await this.sources(state),models:inventory(state),assignments:assignments(state)}}
+ async view(user){await this.admin.require(user);const state=await this.state()??{version:0,routes:{},policy:validatePolicy({}),keyProviders:[]};return {...state,credentialSources:await this.sources(state),models:inventory(state),assignments:assignments(state),inheritAnalysis:state.inheritAnalysis??inheritance(assignments(state))}}
  async catalog(user,{provider,apiKey},fetcher=fetch){
   await this.admin.require(user);
   if(!validProvider(provider))throw new Fault(400,'Choose a supported provider');
@@ -117,10 +121,12 @@ export class ModelSettings{
     available.set(modelRef(model),{provider:model.provider,id:model.id,vendor:model.vendor,...(raw.vision!==undefined?{vision:!!raw.vision}:{}),...(raw.contextWindow?{contextWindow:raw.contextWindow}:{}),...(raw.maxTokens?{maxTokens:raw.maxTokens}:{}),...(typeof raw.tools==='boolean'?{tools:raw.tools}:{})});
    }
    const selected=modern?input.assignments:assignments({routes:input.routes});
+   const links=input.inheritAnalysis??inheritance(selected??{});
+   if(!links||typeof links!=='object'||Object.keys(links).length!==inheritable.length||inheritable.some(t=>typeof links[t]!=='boolean'))throw new Fault(400,'Invalid general analysis links');
    const active=!!(old?.managed||Object.keys(old?.routes??{}).length||Object.values(selected??{}).some(v=>v?.length));
    const choices={};
    for(const task of classes){
-    const refs=selected?.[task]??[];
+    const refs=selected?.[inheritable.includes(task)&&links[task]?'analysis':task]??[];
     if(!Array.isArray(refs)||new Set(refs).size!==refs.length||
        (!['chat','build'].includes(task)&&refs.length>1)||refs.some(ref=>!available.has(ref)))throw new Fault(400,'Choose available models for '+task);
     if(task==='build'&&refs.some(ref=>available.get(ref).tools===false))throw new Fault(400,'Build models must support tools');
@@ -128,7 +134,7 @@ export class ModelSettings{
     if(refs.length)routes[task]=available.get(refs[0]);
    }
    for(const [provider,key] of Object.entries(keys))await this.vault.put('','llm:'+provider,{key},c);
-   const state={version:(old?.version??0)+1,managed:active,routes,policy,models:[...available.values()],assignments:choices,keyProviders:[...keyProviders]};
+   const state={version:(old?.version??0)+1,managed:active,inheritAnalysis:links,routes,policy,models:[...available.values()],assignments:choices,keyProviders:[...keyProviders]};
    await this.store.recordWrite('operation','',record,state,c);
    return {...state,credentialSources:{...hostSources,...Object.fromEntries([...keyProviders].map(p=>[p,'saved']))}};
   });

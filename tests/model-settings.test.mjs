@@ -92,3 +92,21 @@ test('host credentials count as configured and blocking the last managed model k
  await assert.rejects(fresh.model('chat'),/No permitted model/);
  await assert.rejects(fresh.authorize(model,'chat'),/no longer configured/);
 });
+
+test('linked tasks follow general analysis across saves and restart while independent overrides persist',async t=>{
+ const dir=mkdtempSync(join(tmpdir(),'spark-analysis-links-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ const reopen=()=>new ModelSettings({store:new Store(dir),admin:{require:async()=>{}},vault:{},hostCredentialSource:async()=>'pi'});
+ const service=reopen(),models=['one','two'].map(id=>({provider:'openai',id})),one='openai:one',two='openai:two';
+ const before=await service.view('admin');
+ assert.deepEqual(before.inheritAnalysis,{extraction:true,explanation:true});
+ const independent={extraction:true,explanation:false};
+ const save=(version,analysis,extraction,explanation,inheritAnalysis)=>service.save('admin',{expectedVersion:version,models,assignments:{analysis:[analysis],extraction:[extraction],explanation:[explanation]},inheritAnalysis});
+ await save(0,one,two,two,independent);
+ assert.equal((await reopen().model('extraction')).id,'one');
+ assert.equal((await reopen().model('explanation')).id,'two');
+ await save(1,two,one,one,independent);
+ assert.equal((await reopen().model('extraction')).id,'two');
+ assert.equal((await reopen().model('explanation')).id,'one');
+ await save(2,two,one,one,{extraction:true,explanation:true});
+ assert.equal((await reopen().model('explanation')).id,'two');
+});
