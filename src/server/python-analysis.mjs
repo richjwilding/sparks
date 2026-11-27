@@ -29,7 +29,7 @@ export class PythonAnalysis{
   };
   for(const dataset of datasets)walk(dataset.name);
  }
- async configure(user,id,input){
+ async configure(user,id,input,authorizeSave){
   if(!fields(input,['name','source','inputs','parameters','columns','expectedVersion','requestId','intent']))throw new Fault(400,'configure accepts name, source, inputs, parameters, columns, expectedVersion and optional intent/requestId. The version field is only for inspect history; use expectedVersion for configure.');
   if(!namePattern.test(input.name??''))throw new Fault(400,'configure needs a lower_snake_case dataset name.');
   if(typeof input.source!=='string'||!input.source.trim()||Buffer.byteLength(input.source)>65536)throw new Fault(400,'configure requires source: the complete Python script defining analyse(inputs, parameters), up to 64 KiB.');
@@ -49,7 +49,7 @@ export class PythonAnalysis{
   const {requestId,...configuration}=input,requestKey=requestId?'python-config:'+id+':'+requestId:null,fingerprint=hash(configuration);
   const file=await this.files.objects.put(Buffer.from(input.source),'text/x-python');
   return this.store.recordTransaction(id,user,async c=>{
-   await this.store.authorize(user,id,'edit',c);const project=await this.project(user,id,c);
+   await this.store.authorize(user,id,'edit',c);if(authorizeSave)await authorizeSave(c);const project=await this.project(user,id,c);
    if(requestKey){const saved=await this.store.recordRead('operation',user,requestKey,c);if(saved){if(saved.fingerprint!==fingerprint)throw new Fault(409,'Configure request identity already used for different content.');return saved.result}}
    const prior=project.recipes.find(r=>r.name===input.name);
    if((prior?.version??0)!==input.expectedVersion)throw new Fault(409,'Analysis recipe changed. Reload before saving.');

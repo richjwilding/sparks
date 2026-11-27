@@ -90,3 +90,30 @@ test('discussion includes later groups in a small table and reports partial cove
  assert.equal(partial.returned,30);
  assert.deepEqual(partial.rows,rows);
 });
+
+test('chat calculation promotion requires draft edit access and the current owner policy for that mode',async t=>{
+ const x=await setup(t),a=x.a.id;
+ assert.equal(await x.p.canSaveAnalysis('full',a,'discuss'),true);
+ await assert.rejects(x.p.update('full',a,{...x.publish(),analysisSaving:{edit:true}}),e=>e.status===400);
+ await x.p.update('full',a,{...x.publish(),analysisSaving:{edit:false,discuss:true}});
+ assert.deepEqual((await x.p.status('full',a)).analysisSaving,{edit:false,discuss:true});
+ assert.equal(await x.p.canSaveAnalysis('restricted',a,'discuss'),false);
+ // Simulate a second draft editor after checking the underlying view-only identity above.
+ const authorize=x.base.authorize.bind(x.base);
+ x.base.authorize=(user,id,action,...rest)=>authorize(user==='second-editor'?'full':user,id,action,...rest);
+ assert.equal(await x.p.canSaveAnalysis('second-editor',a,'discuss'),true);
+ assert.equal(await x.p.canSaveAnalysis('second-editor',a,'edit'),false);
+ await x.p.update('full',a,{...x.publish(1),analysisSaving:{edit:true,discuss:false}});
+ assert.equal(await x.p.canSaveAnalysis('second-editor',a,'discuss'),false);
+ assert.equal(await x.p.canSaveAnalysis('second-editor',a,'edit'),true);
+});
+test('private calculations read all authorized input pages and retain the executed recipe',async()=>{
+ const {runChatCalculation}=await import('../src/server/chat-calculation.mjs');
+ const data=Array.from({length:123},(_,value)=>({value}));
+ const plan={datasets:['scores'],name:'high_score',intent:'Highest score',columns:[{key:'highest',type:'number'}],source:'def analyse(inputs, parameters):\n return [{"highest": max(r["value"] for r in inputs["table_1"])}]'};
+ const manifest={samples:[]},gateway={query:async(user,id,q)=>({rows:data.slice(q.offset,q.offset+100),totalRows:123,nextOffset:q.offset?null:100})};
+ const python={worker:{run:async({inputs,source})=>{assert.equal(source,plan.source);assert.equal(inputs.table_1.length,123);return {rows:[{highest:122}]}}},validateRows:r=>r};
+ const result=await runChatCalculation({python,gateway,user:'viewer',artefact:'demo',plan,signal:new AbortController().signal,manifest});
+ assert.equal(result.inputCount,123);assert.deepEqual(result.rows,[{highest:122}]);assert.equal(result.recipe.inputs[0].query.name,'scores');
+ assert.deepEqual(manifest.samples.map(s=>s.query.offset),[0,100]);
+});

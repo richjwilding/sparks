@@ -154,6 +154,7 @@ artefactFiles.sourceAccess=(user,id,source)=>fileImports.verify(user,id,source);
 gateway.files=artefactFiles;
 retainedData.uploads=new UploadedData(artefactFiles);
 const pythonAnalysis=new PythonAnalysis({store,files:artefactFiles,gateway,analytics,explainer:analytics.model,checkModel:process.env.ANALYTICS_FIXTURE==='1'?undefined:async(user,id,pinned)=>{const preference=pinned?{modelId:pinned.id,settings:pinned.settings}:await store.recordRead('authoring-model',user,id)??{modelId:null};return authoringModels.configured(preference.modelId,preference.settings)}});
+viewerChat.python=discussion.python=pythonAnalysis;
 const reviewTracker=new ReviewTracker(store,artefactFiles,pythonAnalysis);
 const preparationReview=new PreparationReview({store,model:analytics.model,analyses:pythonAnalysis,resolveModel:(user,id)=>pythonAnalysis.checkModel?.(user,id)});
 artefactFiles.analyses=pythonAnalysis;
@@ -1234,15 +1235,20 @@ const server=http.createServer((req,res)=>fileImports.withScope(()=>identityRequ
     const create=async()=>{if(body.published)await viewerChat.allowed(user,a);return json(res,201,await newChat(store,user,a,body.type,body.title,body.published===true))};
     return body.published===true?await publications.run(user,a,null,create):await create();
    }
+   if(path==='/api/chats/save-analysis'&&req.method==='POST'){
+    const body=await readBody(req,2000),a=body.artefact,published=body.published===true,service=published?viewerChat:discussion;
+    const result=await service.saveAnalysis(user,a,body,discussion);
+    return json(res,200,result);
+   }
    if(path==='/api/published/chat'||path==='/api/discussion'){
     const published=path==='/api/published/chat',service=published?viewerChat:discussion;
     const body=req.method==='GET'?Object.fromEntries(url.searchParams):await readBody(req),a=body.artefact;
     const interact=async()=>{
      await service.allowed(user,a);
-     const thread=await getChat(store,user,a,body.chatId,published);if(thread.type!=='discuss')throw new Fault(400,'Choose a discussion chat');
+     const thread=await getChat(store,user,a,body.chatId,published);if(thread.type==='edit')await store.authorize(user,a,'edit');
      if(req.method==='GET'&&!body.id){
       const jobs=(await store.viewerRequests(user)).filter(j=>j.artefact===a&&!!j.draft===!published&&(j.chatId??'original')===thread.id).sort((x,y)=>y.createdMs-x.createdMs);
-      return json(res,200,{...await service.historyPage(user,a,{chatId:thread.id,before:body.before}),request:jobs[0]?service.public(jobs[0]):null});
+      return json(res,200,{...await service.historyPage(user,a,{chatId:thread.id,before:body.before}),canSaveAnalysis:await publications.canSaveAnalysis(user,a,thread.type),request:jobs[0]?service.public(jobs[0]):null});
      }
      if(body.id){const job=await store.recordRead('viewer-turn',user,body.id);if((job?.chatId??'original')!==thread.id)throw new Fault(404,'Reply unavailable')}
      return json(res,200,req.method==='GET'?await service.get(user,a,body.id):body.action==='stop'?await service.stop(user,a,body.id):await service.start(user,a,{text:body.text,requestId:body.requestId,chatId:thread.id}));

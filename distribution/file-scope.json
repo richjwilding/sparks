@@ -277,6 +277,7 @@
     "src/server/preview-review.mjs",
     "src/server/primary-source.mjs",
     "src/server/publications.mjs",
+    "src/server/chat-calculation.mjs",
     "src/server/published-chat.mjs",
     "src/server/python-analysis.mjs",
     "src/server/python-checks.mjs",

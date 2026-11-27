@@ -6,6 +6,11 @@ In Studio, **New chat** creates a private conversation on the current Spark. The
 
 Discuss has no editing tools. It can retrieve bounded evidence from configured sources under the caller’s permissions and read up to 100 complete rows and 24 KiB from each of three relevant saved datasets. Each dataset reports its total and included row counts. Studio discussions can use a bounded source excerpt when the caller has source access. Conversation context is private. Uploads, editing the data model and saving shared context are separate authoring operations.
 
+For rankings, comparisons and trends over saved datasets, PI can generate a private Python calculation. The isolated analysis worker reads complete authorized inputs, up to 10,000 rows or 8 MiB combined. The answer includes an **Inspect calculation** disclosure with the source, named datasets and result. Editing conversations offer this private path through **Ask about the data**. A calculation in a published discussion uses the release’s data.
+
+In **Publish and share**, the owner sets whether other existing editors can **Save as Spark analysis** from discussion chats and editing chats independently. Both permissions default to off and take effect on publication. The owner can save their own calculations. Saving copies the inspected recipe into the draft without running it, publishing it, or copying the conversation. It requires current draft edit access and rechecks the input evidence. An existing recipe cannot be overwritten by this action. Ordinary editing capabilities in editing chats continue to follow draft permissions.
+
+
 **Publish and share** has independent controls for discussion of the published version and editing the shared draft. Existing releases default to discussion enabled and editing disabled. Apply changes by publishing. Enabling editing exposes existing edit chats and a new edit chat action only to people who already have draft edit permission; on owner-managed Sparks this currently means the owner with an editor account. Editing never updates the release until the owner publishes again. Published discussion history is private and separate from Studio.
 
 ## Further scope

@@ -628,3 +628,5 @@
 .spark-discussion>p{color:#58645e;font-size:13px}.spark-discussion .published-messages{flex:1;overflow:auto}
 .spark-discussion textarea{width:100%;resize:vertical}
 .published-panels:has(>.published-canvas:only-child){grid-template-columns:1fr;grid-template-rows:minmax(0,1fr)}
+
+.edit-chat-analysis{padding:6px 14px;max-height:60vh;overflow:auto}.chat-calculation pre,.chat-calculation-table{max-width:100%;overflow:auto}.chat-calculation{padding:6px 0}.chat-calculation details{margin:6px 0}.chat-calculation td,.chat-calculation th{padding:2px 6px;text-align:left}

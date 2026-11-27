@@ -345,3 +345,22 @@ test('notebook review repairs overlong annotations before returning them',async 
  x.analyses.flow=async()=>({cells:[{id:'b1',kind:'logic',line:1,endLine:3}]});
  const notebook=await x.analyses.explain('full',x.id,explanationRequest(x),true);assert.equal(notebook.sections[0].text,'Multiply each revenue by two.');assert.equal(calls,2);
 });
+
+test('promotion saves the private calculation as a versioned draft recipe and preserves inputs and chat isolation',async t=>{
+ const x=await setup(t),user='full';
+ const {PublishedChat}=await import('../src/server/published-chat.mjs');
+ const {newChat}=await import('../src/server/spark-chats.mjs');
+ const service=new PublishedChat({publications:x.publications,draft:true});
+ service.python=x.analyses;
+ const thread=await newChat(x.store,user,x.id,'discuss','Private calculation');
+ const reply={id:randomUUID()+':assistant',role:'assistant',text:'Private answer',manifest:{samples:[]},calculation:{recipe:x.config()}};
+ await x.store.message(user,service.bucket(x.id,thread.id),reply);
+ const request={messageId:reply.id,chatId:thread.id};
+ await assert.rejects(service.saveAnalysis(user,x.id,{...request,chatId:'original'}),{status:404});
+ const result=await service.saveAnalysis(user,x.id,request);
+ assert.equal(result.version,1);assert.equal(result.status,'configured');
+ assert.deepEqual(await service.saveAnalysis(user,x.id,request),result);
+ const project=await x.analyses.project(user,x.id);
+ assert.deepEqual(project.recipes[0].inputs,x.config().inputs);
+ assert.equal(x.calls(),0);
+});
