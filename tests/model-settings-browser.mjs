@@ -26,12 +26,20 @@ try{
  const post=(path,data)=>context.request.post(origin+path,{data,headers:{origin}});
  assert.ok((await post('/api/login',{user:'full'})).ok());
  const ids=['example/alpha','example/beta','different/other'];
- await page.route('**/api/admin/models/catalog',route=>route.fulfill({json:ids.map(id=>({id,tools:true,vision:true,contextWindow:64000}))}));
+ await page.route('**/api/admin/models/catalog',route=>route.fulfill({json:[...ids,'qwen/test','z-ai/test',...Array.from({length:12},(_,i)=>'extra'+i+'/test')].map(id=>({id,tools:true,vision:true,contextWindow:64000}))}));
  await page.goto(origin+'/?authentication&artefact='+spark.id);
  await page.getByRole('button',{name:'Models',exact:true}).click();
  const pane=page.locator('.model-settings');
  await pane.getByLabel('OpenRouter API key').fill('synthetic-test-key');
- await pane.getByText('Load provider models').click();
+ const vendors=pane.locator('[aria-label="Filter by vendor"]');
+ await vendors.getByRole('button',{name:'Qwen',exact:true}).click();
+ assert.equal(await pane.locator('.model-library input').count(),1);
+ await vendors.getByRole('button',{name:'Z.ai',exact:true}).click();
+ await pane.locator('.model-library').getByText('z-ai/test',{exact:true}).waitFor();
+ assert.equal(await vendors.locator('button').first().evaluate(b=>getComputedStyle(b).borderTopStyle),'solid');
+ await vendors.getByRole('button',{name:'Z.ai',exact:true}).click();
+ await vendors.getByRole('button',{name:/Show all/}).click();
+ await vendors.getByRole('button',{name:'extra9',exact:true}).waitFor();
  for(const id of ids){
   await pane.getByLabel('Filter models').fill(id);
   assert.equal(await pane.locator('.model-library input').count(),1);

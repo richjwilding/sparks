@@ -8,6 +8,16 @@ type Provider=keyof typeof providers;
 type Model={provider:Provider;id:string;vendor?:string;vision?:boolean;tools?:boolean;contextWindow?:number;maxTokens?:number};
 type Saved={version:number;models:Model[];assignments:Record<string,string[]>;policy:Record<string,string[]>;keyProviders:string[];credentialSources:Record<string,string|null>};
 const ref=(m:Model)=>m.provider+':'+m.id;
+const featured=['anthropic','openai','google','deepseek','qwen','z-ai'];
+const vendorLabels:Record<string,string>={...providers,qwen:'Qwen','z-ai':'Z.ai',google:'Google',deepseek:'DeepSeek'};
+const vendorLabel=(id:string)=>vendorLabels[id]??id;
+function VendorPicks({ids,label,action='',selected,onPick}:{ids:string[];label:string;action?:string;selected?:string;onPick:(id:string)=>void}){
+ const [expanded,setExpanded]=useState(false);
+ const sorted=[...featured.filter(v=>ids.includes(v)),...ids.filter(v=>!featured.includes(v)).sort()];
+ const shown=expanded?sorted:sorted.slice(0,10);
+ return <div className="model-chips" aria-label={label}>{shown.map(id=><button type="button" key={id} aria-pressed={selected===undefined?undefined:selected===id} onClick={()=>onPick(id)}>{action}{vendorLabel(id)}</button>)}
+ {sorted.length>10&&<button type="button" aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}>{expanded?'Show fewer vendors':'Show all '+sorted.length+' vendors'}</button>}</div>
+}
 async function request(body?:object,path='/api/admin/models'){
  const response=await fetch(path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:undefined);
  const data=await response.json();
@@ -20,16 +30,17 @@ export function ModelSettingsPanel(){
  const [catalog,setCatalog]=useState<Partial<Record<Provider,Model[]>>>({}),[filter,setFilter]=useState(''),[manual,setManual]=useState('');
  const [rule,setRule]=useState('denyVendors'),[term,setTerm]=useState(''),[vendor,setVendor]=useState('');
  const [message,setMessage]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false);
+ const [loadingCatalog,setLoadingCatalog]=useState(false);
  function load(data:Saved){setSaved(data);setModels(data.models);setAssign(data.assignments);setKeys({});setPolicy(data.policy)}
- useEffect(()=>{let active=true;request().then(v=>{if(active)load(v)}).catch(e=>{if(active)setError(e.message)});return()=>{active=false}},[]);
+ useEffect(()=>{let active=true;request().then(v=>{if(active){load(v);void lookup()}}).catch(e=>{if(active)setError(e.message)});return()=>{active=false}},[]);
  async function lookup(){
-  setBusy(true);setError('');setMessage('');
+  setLoadingCatalog(true);setError('');setMessage('');
   try{const rows:Model[]=await request({provider,apiKey:keys[provider]},'/api/admin/models/catalog');
    const updated=rows.map(row=>({...row,provider}));
    setCatalog(old=>({...old,[provider]:updated}));
    const metadata=new Map(updated.map(m=>[ref(m),m]));
    setModels(old=>old.map(m=>metadata.has(ref(m))?{...m,...metadata.get(ref(m))}:m));
-  }catch(e){setError((e as Error).message)}finally{setBusy(false)}
+  }catch(e){setError((e as Error).message)}finally{setLoadingCatalog(false)}
  }
  async function save(){
   setBusy(true);setError('');setMessage('');
@@ -42,9 +53,10 @@ export function ModelSettingsPanel(){
  const available=permitted.filter(m=>(!vendor||publisher(m)===vendor)&&m.id.toLowerCase().includes(filter.trim().toLowerCase()));
  const vendorNames=(list:Model[])=>[...new Set(list.map(publisher))].sort();
  const vendorRules=rule.endsWith('Vendors');
- const suggestions=vendorRules?[...new Set([...Object.keys(providers),...vendorNames(all)])]:[...new Set(all.map(m=>m.id))];
+ const suggestions=vendorRules?[...new Set([...featured,...Object.keys(providers),...vendorNames(all)])]:[...new Set(all.map(m=>m.id))];
  function changeRule(name:string,value:string,add:boolean){
-  const id=value.trim().toLowerCase();
+  const typed=value.trim().toLowerCase();
+  const id=name.endsWith('Vendors')?(Object.keys(vendorLabels).find(v=>vendorLabel(v).toLowerCase()===typed)??typed):typed;
   if(!id)return;
   if(!/^[a-z0-9][a-z0-9._:/-]{0,199}$/.test(id)){setError('Enter one vendor or model ID.');return}
   const next={...policy,[name]:add?[...new Set([...policy[name],id])]:policy[name].filter(v=>v!==id)};
@@ -69,11 +81,11 @@ export function ModelSettingsPanel(){
  <details><summary>Model and vendor policy</summary>
  <label>Rule<select value={rule} onChange={e=>{setRule(e.target.value);setTerm('')}}>{Object.entries(policies).map(([k,label])=><option key={k} value={k}>{label}</option>)}</select></label>
  <div className="model-rule-input"><input aria-label="Search models or vendors" list="model-policy-options" placeholder={vendorRules?'Find a vendor…':'Find a model…'} value={term} onChange={e=>setTerm(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();changeRule(rule,term,true)}}}/><datalist id="model-policy-options">{suggestions.map(v=><option key={v} value={v}/>)}</datalist><button disabled={!term.trim()} onClick={()=>changeRule(rule,term,true)}>Add rule</button></div>
- {vendorRules&&<div className="model-chips" aria-label="Vendor quick picks">{suggestions.filter(v=>!policy[rule].includes(v)&&v.includes(term.toLowerCase())).slice(0,12).map(v=><button key={v} onClick={()=>changeRule(rule,v,true)}>{rule==='denyVendors'?'Block':'Allow'} {v}</button>)}</div>}
+ {vendorRules&&<VendorPicks ids={suggestions.filter(v=>!policy[rule].includes(v)&&(v+' '+vendorLabel(v)).toLowerCase().includes(term.trim().toLowerCase()))} label="Vendor quick picks" action={rule==='denyVendors'?'Block ':'Allow '} onPick={id=>changeRule(rule,id,true)}/>}
  {Object.entries(policy).filter(([,ids])=>ids.length>0).map(([k,ids])=><div className="model-chips" key={k}><small>{policies[k as keyof typeof policies]}</small>{ids.map(v=><button aria-label={'Remove '+v+' from '+policies[k as keyof typeof policies]} onClick={()=>changeRule(k,v,false)} key={v}>{v} ×</button>)}</div>)}
  </details>
- <div className="model-library-heading"><h4>Available models</h4><button onClick={()=>void lookup()}>{catalog[provider]?'Refresh model list':'Load provider models'}</button></div>
- <div className="model-chips" aria-label="Filter by vendor">{vendorNames(permitted).filter(v=>!vendor||vendor===v).slice(0,12).map(v=><button aria-pressed={vendor===v} key={v} onClick={()=>setVendor(vendor===v?'':v)}>{v}</button>)}</div>
+ <div className="model-library-heading"><h4>Available models</h4><button disabled={loadingCatalog} onClick={()=>void lookup()}>{loadingCatalog?'Loading models…':catalog[provider]?'Refresh model list':'Load provider models'}</button></div>
+ <VendorPicks ids={vendorNames(permitted)} label="Filter by vendor" selected={vendor} onPick={id=>{setVendor(vendor===id?'':id);setFilter('')}}/>
  <datalist id="model-options">{permitted.filter(m=>!vendor||publisher(m)===vendor).map(m=><option key={m.id} value={m.id}/>)}</datalist>
  <input type="search" list="model-options" aria-label="Filter models" placeholder="Find a model by name or ID…" onKeyDown={e=>{if(e.key==='Enter'&&available.length===1){e.preventDefault();select(available[0],true);setFilter('')}}} value={filter} onChange={e=>setFilter(e.target.value)}/>
  <div className="model-library">{available.map(m=><label key={ref(m)}><input type="checkbox" checked={models.some(s=>ref(s)===ref(m))} onChange={e=>select(m,e.target.checked)}/><span>{m.id}</span><small>{[m.vision?'Images':'',m.tools?'Tools':'',m.contextWindow?m.contextWindow.toLocaleString()+' context':''].filter(Boolean).join(' · ')||'Capabilities unreported'}</small></label>)}{!available.length&&<p>{filter?'No matching models.':catalog[provider]?'No models returned.':'Load the provider list to select models.'}</p>}</div>
