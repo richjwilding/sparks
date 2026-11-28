@@ -870,7 +870,9 @@ dialog.publication-dialog>.studio-dialog-header{padding:18px 22px 8px}.audience-
 .chat-activity-trace .agent-activity,.chat-activity-trace .agent-activity>summary {border:0;border-radius:0;background:transparent}
 .chat-activity-trace .agent-activity {margin:0}
 .chat-activity-trace .agent-activity>summary {position:static;padding:3px 0;gap:6px;color:#52665a}
-.chat-activity-trace .activity-content {padding:5px 0;border:0;margin:5px 0 0 0}
+.chat-activity-trace .activity-content {padding:10px 12px;margin:5px 0 0;border:1px solid #e1e8e3;border-radius:10px;background:#f7f9f7}
+.chat-step-trail .activity-current-detail {margin:2px 0 0;font-size:11px;line-height:1.5;color:#647269;font-weight:400}
+.chat-step-trail .activity-timeline-note .chat-markdown {color:#59695f}
 .chat-activity-trace .activity-duration {margin-left:auto;font-variant-numeric:tabular-nums}
 .chat-activity-trace .activity-update-fold {border:0}
 
