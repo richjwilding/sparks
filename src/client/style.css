@@ -874,3 +874,11 @@ dialog.publication-dialog>.studio-dialog-header{padding:18px 22px 8px}.audience-
 .chat-activity-trace .activity-duration {margin-left:auto;font-variant-numeric:tabular-nums}
 .chat-activity-trace .activity-update-fold {border:0}
 .chat-activity-trace:has(.agent-activity[open])>.chat-step-trail {display:none}
+
+/* Keep the workbench in the viewport so its flex children can scroll independently. */
+.studio:has(.web-workbench) {height:100dvh;min-height:0;overflow:clip}
+.studio:has(.web-workbench)>.body {min-height:0}
+.web-workbench>.preview {overflow:hidden}
+.web-workbench .workspace-toolbar {flex-shrink:0}
+.web-workbench .logic-workspace {overscroll-behavior:contain}
+.welcome-mark svg {display:block;width:36px;height:36px}
