@@ -47,3 +47,10 @@ Open **Check sources** to browse files and datasets. A saved extraction opens in
 In **How it works**, open a step’s inputs. When the preview has captured the identity of an input dataset, **Review source** opens its reviewer. **Back to calculation** returns to the step. An older compiled revision can have sample rows without a recorded input dataset name.
 
 The review queue starts with outstanding items. Switch to **All items** to include earlier sign-offs. The status button on each reviewable item opens the decision and comment history.
+
+
+## Reviewing a published Spark
+
+The viewer opens on the published artefact. **Database** shows the data available to the viewer. **Ask** opens a discussion about the release when its owner has enabled discussion. **Open shared draft…** is available to authorised editors when the owner enables editing. Choose an editing conversation to leave the release and work on the draft. Publishing remains a separate owner action.
+
+In **Review combined data**, select a disputed value to compare the reported values, units and source files. **Use this value** records the choice for that cell. The comparison shows the value in use. On smaller screens **Merged values** and **Source evidence** switch between the grid and the original document.

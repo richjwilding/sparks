@@ -126,6 +126,8 @@ function readingUnit(reading:Reading){
  return measurement?.currency||(measurement?.unit==='number'?measurement.sourceUnit:measurement?.unit)||'—';
 }
 function CombinedReview({artefact,dataset,files,api,disabled,onClose,onExtend}:{artefact:string;dataset:Dataset;files:Upload[];api:Api;disabled:boolean;onClose:()=>void;onExtend:()=>void}){
+ const [mobilePane,setMobilePane]=useState<'values'|'source'>('values');
+ const comparison=useRef<HTMLElement>(null);
  const [page,setPage]=useState<CombinedPage|null>(null),[offset,setOffset]=useState(0);
  const [filter,setFilter]=useState(''),[conflicts,setConflicts]=useState(false),[refresh,setRefresh]=useState(0);
  const [selected,setSelected]=useState<{row:string;field:string;reading:string}|null>(null);
@@ -200,6 +202,7 @@ function CombinedReview({artefact,dataset,files,api,disabled,onClose,onExtend}:{
   }catch(error){setError((error as Error).message)}
   finally{setBusy(false)}
  }
+ useEffect(()=>{if(selected)comparison.current?.scrollIntoView({block:'nearest'})},[selected?.row,selected?.field]);
  function openReading(location:{row:string;field:string;reading:string}){
   setSourcePage(null);setSelected(location);
  }
@@ -224,10 +227,11 @@ function CombinedReview({artefact,dataset,files,api,disabled,onClose,onExtend}:{
    {sourceCount>1&&<small>{sourceCount} sources</small>}
   </button>:'—';
  }
- return <section className="combined-review" aria-label="Review combined dataset">
+ return <section className="combined-review" data-pane={mobilePane} aria-label="Review combined dataset">
   <header className="artefact-files-header"><div className="artefact-file-actions"><button type="button" onClick={onClose}>← Datasets</button>
    <h2>{dataset.name}</h2><ReviewControl itemKey={'dataset/'+dataset.name} version={dataset.version}/><button type="button" disabled={disabled} onClick={onExtend}>Edit merge</button></div></header>
   {error&&<p role="alert">{error}</p>}
+  <nav className="review-pane-tabs" aria-label="Merge review views"><button aria-pressed={mobilePane==='values'} onClick={()=>setMobilePane('values')}>Merged values</button><button aria-pressed={mobilePane==='source'} disabled={!reading} onClick={()=>setMobilePane('source')}>Source evidence</button></nav>
   <div className="combined-review-columns">
    <section className="combined-source" aria-label="Value source">
     {reading&&file?<><header><strong>{file.name}</strong><small>{reading.source.label} · Row {reading.source.row}</small></header>
@@ -264,6 +268,21 @@ function CombinedReview({artefact,dataset,files,api,disabled,onClose,onExtend}:{
      </select></label>
      <label><span><input type="checkbox" checked={conflicts} onChange={event=>{changeFilter();setConflicts(event.target.checked)}}/> Needs review</span></label>
     </div>
+    {cell&&selected&&<section ref={comparison} className="combined-readings" aria-label="Source readings">
+     <header><h3>Compare sources for {selected.field}</h3><p>{cell.accepted?('Value in use: '+displayValue(cell.readings.find(item=>item.id===cell.accepted)?.value)): 'No value selected'}{cell.decision&&' · Chosen by '+cell.decision.user+' on '+new Date(cell.decision.at).toLocaleDateString()}</p></header>
+     <div className="dataset-table-scroll"><table className="dataset-table" aria-label="Compare source readings">
+      <thead><tr><th scope="col">Value</th><th scope="col">Unit</th><th scope="col">Reported</th><th scope="col">Source</th><th scope="col">Decision</th></tr></thead>
+      <tbody>{cell.readings.map(item=><tr key={item.id} data-source-selected={item.id===reading?.id||undefined}>
+       <td>{displayValue(item.value)}</td><td>{readingUnit(item)}</td><td>{displayValue(item.reported)}</td>
+       <td><button type="button" aria-pressed={item.id===reading?.id} onClick={()=>{openReading({...selected,reading:item.id});setMobilePane('source')}}>
+        {files.find(file=>file.id===item.source.fileId)?.name??item.dataset}
+       </button>{item.label&&<small className="combined-source-label">{item.label}</small>}</td>
+       <td>{item.id===cell.accepted?<strong className="reading-in-use">In use</strong>:cell.conflict&&<button type="button"
+        disabled={disabled||busy} aria-label={'Accept '+displayValue(item.value)+' from '+(files.find(file=>file.id===item.source.fileId)?.name??item.dataset)}
+        onClick={()=>void accept(item)}>Use this value</button>}</td>
+      </tr>)}</tbody>
+     </table></div>
+    </section>}
     {page&&<><div className="dataset-table-scroll">
      {pivot?<table className="dataset-table combined-pivot" aria-label="Merged series by period">
       <thead><tr><th scope="col">Series</th>{periodHeaders.map(period=><th scope="col" key={JSON.stringify(period)}>{String(period)}</th>)}</tr></thead>
@@ -294,21 +313,7 @@ function CombinedReview({artefact,dataset,files,api,disabled,onClose,onExtend}:{
        {files.find(file=>file.id===item.source.fileId)?.name??item.dataset}
       </button>)}
     </div>}
-    {cell&&selected&&<section className="combined-readings" aria-label="Source readings">
-     <h3>{selected.field} readings</h3>
-     <div className="dataset-table-scroll"><table className="dataset-table" aria-label="Compare source readings">
-      <thead><tr><th scope="col">Value</th><th scope="col">Unit</th><th scope="col">Reported</th><th scope="col">Source</th><th scope="col">Decision</th></tr></thead>
-      <tbody>{cell.readings.map(item=><tr key={item.id} data-source-selected={item.id===reading?.id||undefined}>
-       <td>{displayValue(item.value)}</td><td>{readingUnit(item)}</td><td>{displayValue(item.reported)}</td>
-       <td><button type="button" aria-pressed={item.id===reading?.id} onClick={()=>openReading({...selected,reading:item.id})}>
-        {files.find(file=>file.id===item.source.fileId)?.name??item.dataset}
-       </button>{item.label&&<small className="combined-source-label">{item.label}</small>}</td>
-       <td>{item.id===cell.accepted?<small>Accepted</small>:cell.conflict&&<button type="button"
-        disabled={disabled||busy} aria-label={'Accept '+displayValue(item.value)+' from '+(files.find(file=>file.id===item.source.fileId)?.name??item.dataset)}
-        onClick={()=>void accept(item)}>Accept</button>}</td>
-      </tr>)}</tbody>
-     </table></div>
-    </section>}
+
    </section>
   </div>
  </section>;

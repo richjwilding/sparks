@@ -1,5 +1,5 @@
 import React,{useEffect,useRef,useState} from 'react';
-import {confirmNativeNavigation,nativeDraftDirty,setNativeDraftDirty} from './presentation-edit-guard';
+import {guardDocumentNavigation,setNativeDraftDirty} from './presentation-edit-guard';
 const families=['PlusJakartaSans','JetBrainsMono'];
 export function NativePresentation({src,fileId,inventory,artefact,revision,canEdit=false,busy=false,onSaved}:{src:string;fileId:string;inventory:{id:string;title:string}[];artefact:string;revision:string;canEdit?:boolean;busy?:boolean;onSaved?:()=>void}){
  const frame=useRef<HTMLIFrameElement>(null),context=useRef<any>(null),saving=useRef(false),[error,setError]=useState(''),[retry,setRetry]=useState(0),[warning,setWarning]=useState(''),[savedHead,setSavedHead]=useState<{fileId:string;revision:string}|null>(null);
@@ -8,12 +8,7 @@ export function NativePresentation({src,fileId,inventory,artefact,revision,canEd
  useEffect(()=>setSavedHead(null),[revision,fileId]);
  const current=useRef({onSaved,fileId});current.current={onSaved,fileId};
  const post=(data:any)=>frame.current?.contentWindow?.postMessage(data,'*');
- useEffect(()=>{
-  const unload=(e:BeforeUnloadEvent)=>{if(nativeDraftDirty()){e.preventDefault();e.returnValue=''}};
-  const navigate=(e:MouseEvent)=>{const el=e.target as HTMLElement;if(nativeDraftDirty()&&el.closest('.sidebar button,.preview-tabs button,.preview-tools button,.send')&&!confirmNativeNavigation()){e.preventDefault();e.stopImmediatePropagation()}};
-  window.addEventListener('beforeunload',unload);document.addEventListener('click',navigate,true);
-  return()=>{setNativeDraftDirty(false);window.removeEventListener('beforeunload',unload);document.removeEventListener('click',navigate,true)};
- },[]);
+ useEffect(guardDocumentNavigation,[]);
  useEffect(()=>{
   const controller=new AbortController();let ready=false,rendered=false,payload:any=null,editorRequest:Promise<any>|null=null;
   setError('');setWarning('');const timer=setTimeout(()=>setError('The presentation preview is taking too long. Try loading it again.'),20000);

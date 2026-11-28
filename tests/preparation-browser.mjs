@@ -1,4 +1,5 @@
 // Disposable browser test: real compiler/runtime/bridge; explanation UI uses a model double.
+import ExcelJS from 'exceljs';
 import assert from 'node:assert/strict';import {spawn} from 'node:child_process';
 import {mkdir,mkdtemp,rm,open} from 'node:fs/promises';import {createServer} from 'node:net';import {join} from 'node:path';
 import {chromium} from '@playwright/test';import {Store} from '../src/server/store.mjs';import {compileCandidate} from '../src/server/compiler.mjs';
@@ -91,17 +92,64 @@ try{for(let i=0;i<100;i++){if(child.exitCode!==null)throw Error('Disposable app 
  await publication.getByRole('button',{name:'Close publishing'}).click();
  await page.getByRole('dialog',{name:'Discard unsaved sharing changes?'}).getByRole('button',{name:'Cancel'}).click();
  await publication.getByLabel('Let viewers discuss the published Spark').check();
+ await publication.getByLabel('Let existing editors open the shared draft').check();
  await publication.getByRole('button',{name:'Publish Spark',exact:true}).click();
  await publication.getByLabel('Published viewer link').waitFor();
  await publication.getByRole('button',{name:'Viewer access',exact:true}).click();
  await publication.getByRole('checkbox',{name:/Technology only/}).check();
  await publication.getByRole('button',{name:'Save viewer access'}).click();
  await publication.getByText('Viewer access saved',{exact:true}).waitFor();
+ await page.goto(origin+'/?spark='+artefact.id);
+ await page.getByRole('button',{name:'Open shared draft…'}).click();
+ await page.getByRole('button',{name:'Editing conversations'}).waitFor();
+ await page.getByRole('button',{name:'Ask',exact:true}).click();
+ await page.getByRole('heading',{name:'Ask',exact:true}).waitFor();
  await ctx.request.post(origin+'/api/login',{headers:{origin},data:{user:'restricted'}});const denied=await ctx.request.post(origin+'/api/preparation-review',{headers:{origin},data:{artefact:artefact.id,action:'inspect'}});assert.equal(denied.status(),403);
  await page.goto(origin+'/?spark='+artefact.id);
+ await page.getByRole('button',{name:'Ask',exact:true}).click();
  await page.getByRole('heading',{name:'Ask',exact:true}).waitFor();
  assert.equal(await page.getByRole('heading',{name:'Edit the shared draft'}).count(),0);
  await page.getByRole('button',{name:'Database',exact:true}).click();
  await page.getByRole('dialog',{name:'Database inspector'}).getByText('Read only',{exact:true}).waitFor();
+ await ctx.request.post(origin+'/api/login',{headers:{origin},data:{user:'full'}});
+ const replacement=await post('/api/artefact-files',{artefact:artefact.id,name:'corrected.csv',bytes:Buffer.from('key,amount\na,9\n').toString('base64')});
+ await post('/api/file-datasets',{artefact:artefact.id,fileId:replacement.id,name:'corrected',mode:'snapshot',expectedVersion:0,spec:{section:1,headerRow:1,startRow:2,endRow:2,delimiter:',',columns:[{key:'key',type:'text',column:1},{key:'amount',type:'number',column:2}]}});
+ await post('/api/file-datasets/compose',{artefact:artefact.id,name:'merged',expectedVersion:0,keyFields:['key'],inputs:[{dataset:'fixture_orders'},{dataset:'corrected'}]});
+ await page.goto(origin+'/?artefact='+artefact.id);
+ await page.getByRole('button',{name:'Check sources'}).click();
+ await page.getByRole('button',{name:'Review combined data merged'}).click();
+ await page.getByRole('button',{name:'Compare 9 for amount'}).click();
+ await page.getByText('No value selected',{exact:true}).waitFor();
+ await page.getByRole('button',{name:'Accept 9 from corrected.csv'}).click();
+ await page.getByText(/^Value in use: 9/).waitFor();
+ await page.setViewportSize({width:390,height:780});
+ for(const [kind,title] of [['presentation','Create a presentation'],['workbook','Create a workbook']]){
+  const native=await post('/api/experiments',{title:kind+' fixture',kind,sourceArtefact:'none',requestId:crypto.randomUUID()});
+  await page.goto(origin+'/?artefact='+native.id);
+  await page.getByRole('heading',{name:title}).waitFor();
+  await page.getByText(/^Supported (PowerPoint|workbook) features$/).click();
+  if(kind==='workbook'){
+   const book=new ExcelJS.Workbook();book.addWorksheet('Orders').addRow(['Amount',9]);
+   await page.addInitScript(()=>window.addEventListener('message',event=>{
+    if(event.data?.type==='sparks-workbook-context'&&event.data.action==='load')window.fixtureWorkbookToken=event.data.token;
+   }));
+   await page.getByLabel('Import XLSX').setInputFiles({name:'orders.xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer:Buffer.from(await book.xlsx.writeBuffer())});
+   const editor=page.frameLocator('iframe[title="Spreadsheet editor"]');
+   await editor.getByText('Edit cells, formulas and formatting directly').waitFor();
+   await editor.locator('body').evaluate(()=>parent.postMessage({type:'sparks-workbook',action:'dirty',token:window.fixtureWorkbookToken,dirty:true},'*'));
+   const datasets=page.getByRole('button',{name:'Datasets',exact:true});
+   await datasets.click();
+   const confirm=page.getByRole('dialog',{name:'Discard unsaved document edits?'});
+   await confirm.getByRole('button',{name:'Cancel'}).click();
+   await editor.getByRole('button',{name:'Charts',exact:true}).click();
+   await datasets.click();await confirm.getByRole('button',{name:'Discard changes'}).click();
+   await page.getByRole('heading',{name:'Datasets',exact:true}).waitFor();
+   await page.getByRole('button',{name:'Inspect',exact:true}).click();
+   await page.getByRole('menuitem',{name:'Review Spark'}).click();
+   const prompt=page.getByRole('dialog',{name:'Review Spark'});
+   await prompt.getByRole('button',{name:/Test controls/}).waitFor();await prompt.getByRole('button',{name:'Close Review Spark'}).click();
+  }
+ }
+ assert.deepEqual(errors,[]);
  console.log(JSON.stringify({realCompiler:true,realStepExecution:true,realBoundBridge:true,inputOutputSamples:true,explanationUI:'model-double',codeAndSourceFiles:true,sourceExport:true,permissionDenial:true,browserErrors:errors}));
 }finally{await browser?.close();child.kill('SIGTERM');await Promise.race([new Promise(r=>child.once('exit',r)),new Promise(r=>setTimeout(r,8000))]);if(child.exitCode===null)child.kill('SIGKILL');await log.close();await rm(state,{recursive:true,force:true})}

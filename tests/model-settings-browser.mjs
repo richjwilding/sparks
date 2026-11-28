@@ -27,7 +27,26 @@ try{
  assert.ok((await post('/api/login',{user:'full'})).ok());
  const ids=['example/alpha','example/beta','different/other'];
  await page.route('**/api/admin/models/catalog',route=>route.fulfill({json:[...ids,'example/legacy','qwen/test','z-ai/test',...Array.from({length:12},(_,i)=>'extra'+i+'/test')].map(id=>({id,reasoning:id!=='example/legacy',tools:true,vision:true,contextWindow:64000}))}));
+ await page.route('**/api/admin',async route=>{
+  const response=await route.fetch(),settings=await response.json();
+  await route.fulfill({response,json:{...settings,connectors:[{id:'example-input',label:'Example input',status:'Ready',version:'1',enabled:true,users:[],tools:[{name:'read_rows',label:'Read rows',enabled:true,effect:'read'}],reviewCurrent:true,tenantIds:[]}]}});
+ });
  await page.goto(origin+'/?authentication&artefact='+spark.id);
+ await page.getByText('ACTIVE SIGN-IN',{exact:true}).waitFor();
+ await page.getByRole('button',{name:'Connectors',exact:true}).click();
+ await page.getByText('Example input',{exact:true}).click();
+ const savePolicy=page.getByRole('button',{name:'Save connector policy'});
+ assert.equal(await savePolicy.isDisabled(),true);
+ await page.getByRole('checkbox',{name:/Read rows/}).uncheck();
+ await page.getByText(/Proposed policy · Enabled · 0 tools/).waitFor();
+ assert.equal(await savePolicy.isDisabled(),false);
+ await page.getByRole('checkbox',{name:/Read rows/}).check();
+ assert.equal(await savePolicy.isDisabled(),true);
+ await page.setViewportSize({width:390,height:780});
+ await page.getByRole('button',{name:'Audit',exact:true}).click();
+ await page.getByRole('region',{name:'Audit events table'}).waitFor();
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+ await page.setViewportSize({width:1280,height:840});
  await page.getByRole('button',{name:'Models',exact:true}).click();
  const pane=page.locator('.model-settings');
  await pane.getByLabel('OpenRouter API key').fill('synthetic-test-key');
