@@ -1,4 +1,5 @@
 import net from 'node:net';
+import {Resolver} from 'node:dns/promises';
 import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {Fault} from './data.mjs';
@@ -49,15 +50,46 @@ export class ClamdScanner {
    });
   });
  }
+ async publisherDatabase() {
+  const now=Date.now();
+  if(this.publisherCache?.until>now)return this.publisherCache.value;
+  if(this.publisherLookup)return this.publisherLookup;
+  this.publisherLookup=(async()=>{
+   let value=null;
+   try{
+    const records=await this.resolvePublisher();
+    if(records.length===1){
+     const fields=records[0].join('').split(':');
+     const publishedAt=Number(fields[3])*1000;
+     if(fields.length>=8&&/^\d+$/.test(fields[2])&&/^\d+$/.test(fields[3])&&
+        publishedAt<=now&&now-publishedAt<3*3600000)
+      value={database:fields[2],publishedAt};
+    }
+   }catch{/* An unavailable publisher cannot establish freshness. */}
+   this.publisherCache={value,until:value?Math.min(now+300000,value.publishedAt+3*3600000):now+30000};
+   return value;
+  })();
+  try{return await this.publisherLookup}finally{this.publisherLookup=null}
+ }
+ resolvePublisher(){
+  const resolver=new Resolver({timeout:1200,tries:1});
+  return resolver.resolveTxt('current.cvd.clamav.net');
+ }
  async status() {
   // VERSION describes the loaded engine/database, not merely downloaded files.
   const version=await this.command('VERSION');
   const match=/^ClamAV ([^/\s]+)\/(\d+)\/(.+)$/.exec(version);
   const databaseTime=match?Date.parse(match[3]+' UTC'):NaN;
   const age=Date.now()-databaseTime;
-  if(!match||!Number.isFinite(databaseTime)||age>this.maxAgeHours*3600000||age< -3600000)
+  if(!match||!Number.isFinite(databaseTime)||age< -3600000)
    throw new Fault(503,'File scanner signatures are stale or unverifiable. Processing is blocked until they update.');
-  return {enabled:true,provider:'clamd',engine:match[1],database:match[2],databaseAt:new Date(databaseTime).toISOString(),maxAgeHours:this.maxAgeHours,version};
+  let publisher;
+  if(age>this.maxAgeHours*3600000){
+   publisher=await this.publisherDatabase();
+   if(!publisher)throw new Fault(503,'File scanner signatures exceed the age limit and the latest version could not be verified.');
+   if(publisher.database!==match[2])throw new Fault(503,'File scanner signatures exceed the age limit and differ from the latest daily database. Waiting for the scanner to update.');
+  }
+  return {...(publisher?{publisherConfirmed:true}:{}),enabled:true,provider:'clamd',engine:match[1],database:match[2],databaseAt:new Date(databaseTime).toISOString(),maxAgeHours:this.maxAgeHours,version};
  }
  async scan(bytes) {
   if(!Buffer.isBuffer(bytes)||!bytes.length||bytes.length>32*1024*1024)throw new Fault(413,'Invalid file scan size');

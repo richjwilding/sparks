@@ -95,6 +95,7 @@ test('malware, scan limits, errors, malformed responses, timeouts and stale data
   const {scanner}=await daemon(t,{result});await assert.rejects(scanner.scan(Buffer.from('test')),error=>[422,503].includes(error.status));
  }
  const stale=await daemon(t,{date:new Date(Date.now()-96*3600000)});
+ stale.scanner.resolvePublisher=async()=>{throw Error('offline')};
  await assert.rejects(stale.scanner.scan(Buffer.from('test')),{status:503});assert.ok(!stale.requests.includes('zINSTREAM'));
  const blocked=await daemon(t,{hang:true});await assert.rejects(blocked.scanner.scan(Buffer.from('test')),{status:503});
  const invalid=new ClamdScanner({endpoint:'tcp://127.0.0.1:1',timeoutMs:100});await assert.rejects(invalid.scan(Buffer.from('test')),{status:503});
@@ -169,4 +170,19 @@ test('PI import tool receives web and MCP malware failures without storing or at
  files.scanner={scan:async()=>{throw Object.assign(Error('File malware scanner unavailable. Processing is blocked; try again shortly.'),{status:503})}};
  await assert.rejects(tools.get('import_artefact_file').execute('test-call',{kind:'web',url:'https://public.test/report.csv'}),/File malware scanner unavailable\. Processing is blocked/);
  assert.equal((await files.state('full','dashboard','view',undefined,{metadataOnly:true})).files.length,0);
+});
+
+test('old signatures can scan while the publisher confirms the loaded daily database',async t=>{
+ const {scanner}=await daemon(t,{date:new Date(Date.now()-10*86400000)});
+ const record=(version,at)=>[[['1.4',63,version,Math.floor(at/1000),1,90,0,339].join(':')]];
+ let checks=0;
+ scanner.resolvePublisher=async()=>{checks++;return record(12345,Date.now()-60000)};
+ const bytes=Buffer.from('freshness test');
+ assert.equal((await scanner.scan(bytes)).status,'passed');
+ assert.equal(checks,1);
+ for(const reply of [record(12346,Date.now()),record(12345,Date.now()-4*3600000),record(12345,Date.now()+3600000),[]]){
+  scanner.publisherCache=null;
+  scanner.resolvePublisher=async()=>reply;
+  await assert.rejects(scanner.scan(bytes),{status:503});
+ }
 });
