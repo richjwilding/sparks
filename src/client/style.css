@@ -873,7 +873,6 @@ dialog.publication-dialog>.studio-dialog-header{padding:18px 22px 8px}.audience-
 .chat-activity-trace .activity-content {padding:5px 0 5px 12px;border:0;border-left:1px solid #cadbce;margin:5px 0 0 5px}
 .chat-activity-trace .activity-duration {margin-left:auto;font-variant-numeric:tabular-nums}
 .chat-activity-trace .activity-update-fold {border:0}
-.chat-activity-trace:has(.agent-activity[open])>.chat-step-trail {display:none}
 
 /* Keep the workbench in the viewport so its flex children can scroll independently. */
 .studio:has(.web-workbench) {height:100dvh;min-height:0;overflow:clip}
