@@ -844,3 +844,33 @@ dialog.publication-dialog>.studio-dialog-header{padding:18px 22px 8px}.audience-
  .combined-review-columns>section {flex:1;max-height:none}
  .combined-review[data-pane=source] .combined-values,.combined-review[data-pane=values] .combined-source {display:none}
 }
+
+
+/* Keep the transcript readable in a narrow dock and in the floating composer. */
+:is(.messages,.spark-discussion) .message {margin:0 0 16px}
+:is(.messages,.spark-discussion) .message.user {width:fit-content;max-width:94%;margin-left:auto}
+.messages .message.user>p,.spark-discussion .message.user>.chat-markdown {
+ padding:9px 13px;margin:0;background:#eef2ef;color:#21332a;border-radius:12px 12px 4px 12px;
+}
+.spark-discussion .message.user .chat-markdown p {background:transparent;padding:0;margin:0}
+:is(.messages,.spark-discussion) .message :is(.chat-markdown p,.final-answer p) {line-height:1.55}
+.messages .message-role,.spark-discussion .message>small {font-size:10px;letter-spacing:0;color:#607368}
+.messages .message.user>.message-role,.spark-discussion .message.user>small {
+ position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)
+}
+.chat-activity-trace {margin:8px 0 12px}
+.chat-step-trail {list-style:none;padding:0;margin:0 0 0 6px}
+.chat-step-trail li {position:relative;display:flex;align-items:baseline;gap:8px;padding:2px 0 8px 17px;font-size:12px;line-height:1.45;color:#344c3d}
+.chat-step-trail li:not(:last-child)::after {content:'';position:absolute;left:0;top:10px;bottom:-8px;border-left:1px solid #a5c8ac}
+.chat-step-trail li::before {content:'';position:absolute;z-index:1;left:-4px;top:7px;width:9px;height:9px;box-sizing:border-box;border-radius:50%;background:white;border:1.5px solid #70aa7c}
+.chat-step-trail li:last-child[data-status=done]::before {background:#64a56f;box-shadow:0 0 0 3px #e1efe3}
+.chat-step-trail li[data-status=error]::before {border-color:#ac5042;background:#fbe9e4}
+.chat-step-trail li[data-status=paused]::before {border-color:#aa873d}
+.chat-step-trail li small {margin-left:auto;color:#627367;white-space:nowrap}
+.chat-activity-trace .agent-activity,.chat-activity-trace .agent-activity>summary {border:0;border-radius:0;background:transparent}
+.chat-activity-trace .agent-activity {margin:0}
+.chat-activity-trace .agent-activity>summary {position:static;padding:3px 0;gap:6px;color:#52665a}
+.chat-activity-trace .activity-content {padding:5px 0 5px 12px;border:0;border-left:1px solid #cadbce;margin:5px 0 0 5px}
+.chat-activity-trace .activity-duration {margin-left:auto;font-variant-numeric:tabular-nums}
+.chat-activity-trace .activity-update-fold {border:0}
+.chat-activity-trace:has(.agent-activity[open])>.chat-step-trail {display:none}

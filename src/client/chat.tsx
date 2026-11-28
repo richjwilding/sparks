@@ -18,7 +18,7 @@ export const MarkdownMessage=memo(function MarkdownMessage({text,foldContext=fal
  const root=useMemo(()=>markdownSections(text),[text]);const [introOpen,setIntroOpen]=useState(false);
  return <div className="chat-markdown">{foldContext&&root.children.length&&root.body.length>900?<details open={introOpen} onToggle={e=>setIntroOpen(e.currentTarget.open)} className="markdown-section"><summary>Context</summary>{introOpen&&<Body text={root.body}/>}</details>:<Body text={root.body}/>} {root.children.map((section,i)=><Section key={i+':'+section.title} section={section}/>)}</div>;
 });
-type Progress={messages?:{id:string;order?:number;text:string;complete?:boolean}[];steps?:{id:string;order?:number;label:string;status:string;detail?:string}[];sequence?:number;statusText?:string;updatedAt?:number;blocked?:{code:string;message:string};truncated?:boolean;answerId?:string|null;detailOnly?:boolean};
+type Progress={messages?:{id:string;order?:number;text:string;complete?:boolean}[];steps?:{id:string;order?:number;label:string;status:string;detail?:string;verdict?:boolean}[];sequence?:number;statusText?:string;updatedAt?:number;blocked?:{code:string;message:string};truncated?:boolean;answerId?:string|null;detailOnly?:boolean};
 type ActivityGroup=ReturnType<typeof activityBatches<NonNullable<Progress['steps']>[number],NonNullable<Progress['messages']>[number]>>[number];
 function ActivityUpdate({group,latest=false}:{group:ActivityGroup;latest?:boolean}){
  const {note,steps}=group;
@@ -53,7 +53,13 @@ export function ActivityPanel({progress,running=false,status,durationMs,phase,st
  const rounded=seconds===null?0:Math.round(seconds);
  const duration=seconds===null?'':seconds>=60?`${Math.floor(rounded/60)}m ${rounded%60}s`:running?`${Math.floor(seconds)}s`:`${seconds.toFixed(1)}s`;
  const age=progress?.updatedAt?Math.max(0,Math.floor((now-progress.updatedAt)/1000)):null;
- return <details className={'agent-activity'+(working?' is-running':'')} open={open} onToggle={e=>{if(e.target===e.currentTarget)setOpen(e.currentTarget.open)}}>
+ const recentSteps=steps.slice(-3);
+ return <div className="chat-activity-trace">
+  {!!recentSteps.length&&<ol className="chat-step-trail" aria-label="Recent steps">{recentSteps.map(step=><li key={step.id+':'+step.order} data-status={step.status}>
+   <span>{step.verdict===true&&step.status==='done'?'Build check passed':step.label}</span>
+   <small>{step.status==='error'?'Failed':step.status==='paused'?'Paused':step.status==='running'?'In progress':''}</small>
+  </li>)}</ol>}
+ <details className={'agent-activity'+(working?' is-running':'')} open={open} onToggle={e=>{if(e.target===e.currentTarget)setOpen(e.currentTarget.open)}}>
   <summary><span className={working?'pulse':'activity-check'} aria-hidden="true">{working?'':progress?.blocked?'!':['failed','interrupted'].includes(status??'')?'!':status==='paused'?'Ⅱ':status==='cancelled'?'■':'✓'}</span><strong>{title}</strong><span className="activity-duration">{duration}</span><span className="activity-chevron" aria-hidden="true">⌄</span></summary>
   {open&&<div className="activity-content activity-focused">
    {working&&<div className="activity-current-heading"><small>NOW</small><span className="activity-freshness">{age===null?'Starting…':age<2?'Updating live':`${age}s since last update`}</span></div>}
@@ -66,7 +72,7 @@ export function ActivityPanel({progress,running=false,status,durationMs,phase,st
    {progress?.detailOnly&&notes.length>0&&<details className="earlier-agent-notes"><summary>Earlier wording</summary>{notes.map(m=><ActivityUpdate key={m.id+':'+m.order} group={{key:m.id,steps:[],note:m}}/>)}</details>}
    {progress?.truncated&&<p className="activity-trimmed">Earlier activity was trimmed to keep this view bounded.</p>}
   </div>}
- </details>;
+ </details></div>;
 }
 
 export function TurnOutcome({turn,onResume,resumeDisabled=false}:{turn:any;onResume?:(id:string,reply?:string)=>void;resumeDisabled?:boolean}){
