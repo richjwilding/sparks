@@ -870,7 +870,7 @@ dialog.publication-dialog>.studio-dialog-header{padding:18px 22px 8px}.audience-
 .chat-activity-trace .agent-activity,.chat-activity-trace .agent-activity>summary {border:0;border-radius:0;background:transparent}
 .chat-activity-trace .agent-activity {margin:0}
 .chat-activity-trace .agent-activity>summary {position:static;padding:3px 0;gap:6px;color:#52665a}
-.chat-activity-trace .activity-content {padding:5px 0 5px 12px;border:0;border-left:1px solid #cadbce;margin:5px 0 0 5px}
+.chat-activity-trace .activity-content {padding:5px 0;border:0;margin:5px 0 0 0}
 .chat-activity-trace .activity-duration {margin-left:auto;font-variant-numeric:tabular-nums}
 .chat-activity-trace .activity-update-fold {border:0}
 
@@ -881,3 +881,7 @@ dialog.publication-dialog>.studio-dialog-header{padding:18px 22px 8px}.audience-
 .web-workbench .workspace-toolbar {flex-shrink:0}
 .web-workbench .logic-workspace {overscroll-behavior:contain}
 .welcome-mark svg {display:block;width:36px;height:36px}
+
+.activity-show-earlier {margin:0 0 8px;padding:3px 6px;font:inherit;color:var(--studio-muted);border:0;background:transparent;text-decoration:underline}
+.chat-step-trail .activity-timeline-note>.chat-markdown,.chat-step-trail li>div {min-width:0;overflow-wrap:anywhere}
+.chat-step-trail .activity-timeline-note p {margin:0 0 4px}

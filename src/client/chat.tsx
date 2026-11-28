@@ -1,7 +1,7 @@
 import React,{memo,useEffect,useMemo,useState} from 'react';
 import ReactMarkdown,{type Components} from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import {activityBatches} from './activity-sequence.mjs';
+import {activitySequence} from './activity-sequence.mjs';
 import {markdownSections,type MarkdownSection} from './markdown-sections.mjs';
 const components:Components={
  a:({href,children})=>href?<a href={href} target="_blank" rel="noopener noreferrer">{children}</a>:<span>{children}</span>,
@@ -19,57 +19,39 @@ export const MarkdownMessage=memo(function MarkdownMessage({text,foldContext=fal
  return <div className="chat-markdown">{foldContext&&root.children.length&&root.body.length>900?<details open={introOpen} onToggle={e=>setIntroOpen(e.currentTarget.open)} className="markdown-section"><summary>Context</summary>{introOpen&&<Body text={root.body}/>}</details>:<Body text={root.body}/>} {root.children.map((section,i)=><Section key={i+':'+section.title} section={section}/>)}</div>;
 });
 type Progress={messages?:{id:string;order?:number;text:string;complete?:boolean}[];steps?:{id:string;order?:number;label:string;status:string;detail?:string;verdict?:boolean}[];sequence?:number;statusText?:string;updatedAt?:number;blocked?:{code:string;message:string};truncated?:boolean;answerId?:string|null;detailOnly?:boolean};
-type ActivityGroup=ReturnType<typeof activityBatches<NonNullable<Progress['steps']>[number],NonNullable<Progress['messages']>[number]>>[number];
-function ActivityUpdate({group,latest=false}:{group:ActivityGroup;latest?:boolean}){
- const {note,steps}=group;
- const problems=steps.filter(s=>s.status==='error').length;
- const status=problems?problems+' failed':steps.some(s=>s.status==='running')?'In progress':steps.some(s=>s.status==='paused')?'Paused':'';
- const labels=[...new Set(steps.map(step=>step.label))];
- const heading=note?.text.trim().split('\n').find(Boolean)?.replace(/^[#>*\s-]+/,'').replace(/\*\*/g,'')||labels.join(' · ')||'Update';
- const stepList=steps.length>0&&<ol className="activity-steps">{steps.map(step=><li key={step.id+':'+step.order}><div>{step.label}{step.detail&&<p className="activity-current-detail">{step.detail}</p>}</div><small>{step.status==='running'?'In progress':step.status==='error'?'Failed':step.status==='paused'?'Paused':'Done'}</small></li>)}</ol>;
- return <details className="activity-update-fold" key={latest?'latest':'history'} open={latest||undefined}>
-  <summary><span className="activity-update-label" title={heading}>{latest&&note?'Latest update':heading}</span>{steps.length>0&&<small>{steps.length} {steps.length===1?'step':'steps'}</small>}{status&&<small className={problems?'activity-problem':''}>{status}</small>}</summary>
-  {note?.text&&<div className="activity-current-narrative">{note.text.length>420?<><MarkdownMessage text={note.text.slice(0,420)+'…'}/><details><summary>Full update</summary><MarkdownMessage text={note.text}/></details></>:<MarkdownMessage text={note.text}/>}</div>}
-  {stepList&&(note||latest?<details className="activity-step-group"><summary>Step details</summary>{stepList}</details>:stepList)}
- </details>;
-}
-function ActivityHistory({groups}:{groups:ActivityGroup[]}){
- const [index,setIndex]=useState<number|null>(null);
- const failures=groups.reduce((sum,group)=>sum+group.steps.filter(step=>step.status==='error').length,0);
- const last=Math.ceil(groups.length/5)-1,page=Math.min(index??last,last);
- return <details className="activity-history"><summary>Earlier activity · {groups.length} {groups.length===1?'update':'updates'}{failures>0&&' · '+failures+' failed '+(failures===1?'step':'steps')}</summary>
- {groups.slice(page*5,page*5+5).map(group=><ActivityUpdate key={group.key} group={group}/>)}
- {last>0&&<nav aria-label="Activity history pages"><button type="button" disabled={page===0} onClick={()=>setIndex(page-1)}>Older</button><span>Page {page+1} of {last+1}</span><button type="button" disabled={page===last} onClick={()=>setIndex(page+1===last?null:page+1)}>Newer</button></nav>}
- </details>;
+function ActivityTimeline({notes,steps}:{notes:NonNullable<Progress['messages']>;steps:NonNullable<Progress['steps']>}){
+ const [limit,setLimit]=useState(12);
+ const rows=activitySequence(notes,steps).flatMap(group=>{
+  const items=group.steps.map(step=><li key={'step:'+step.id+':'+step.order} data-status={step.status}>
+   <div><span>{step.verdict===true&&step.status==='done'?'Build check passed':step.label}</span>{step.detail&&<p className="activity-current-detail">{step.detail}</p>}</div>
+   <small>{step.status==='error'?'Failed':step.status==='paused'?'Paused':step.status==='running'?'In progress':''}</small>
+  </li>);
+  if(group.note)items.push(<li key={group.key} className="activity-timeline-note"><MarkdownMessage text={group.note.text}/></li>);
+  return items;
+ });
+ return <>{rows.length>limit&&<button type="button" className="activity-show-earlier" onClick={()=>setLimit(n=>n+12)}>Show earlier activity ({rows.length-limit})</button>}
+  {!!rows.length&&<ol className="chat-step-trail" aria-label="Activity timeline">{rows.slice(-limit)}</ol>}</>;
 }
 export function ActivityPanel({progress,running=false,status,durationMs,phase,started,earlierAttempt=false}:{progress?:Progress|null;running?:boolean;status?:string;durationMs?:number;phase?:string;started?:number;earlierAttempt?:boolean}){
  const [open,setOpen]=useState(running),[now,setNow]=useState(Date.now);
  useEffect(()=>{setOpen(running)},[running]);
  useEffect(()=>{if(!running)return;setNow(Date.now());const timer=setInterval(()=>setNow(Date.now()),1000);return()=>clearInterval(timer)},[running,started]);
  const working=running&&!progress?.blocked,notes=(progress?.messages??[]).filter(m=>m.id!==progress?.answerId),steps=progress?.steps??[];
- const groups=activityBatches(progress?.detailOnly?[]:notes,steps),latest=groups.at(-1);
- const title=progress?.blocked?'Setup required':working?'Thinking…':status==='paused'?'Paused':status==='cancelled'?'Stopped':status==='interrupted'?'Interrupted activity':status==='failed'?earlierAttempt?'Earlier failed attempt':'Failed activity':'Activity';
+ const timelineNotes=progress?.detailOnly?[]:notes;
+ const title=progress?.blocked?'Setup required':working?'Activity · running':status==='paused'?'Paused':status==='cancelled'?'Stopped':status==='interrupted'?'Interrupted activity':status==='failed'?earlierAttempt?'Earlier failed attempt':'Failed activity':'Activity';
  const seconds=running&&started!==undefined?Math.max(0,(now-started)/1000):durationMs===undefined?null:durationMs/1000;
  const rounded=seconds===null?0:Math.round(seconds);
  const duration=seconds===null?'':seconds>=60?`${Math.floor(rounded/60)}m ${rounded%60}s`:running?`${Math.floor(seconds)}s`:`${seconds.toFixed(1)}s`;
  const age=progress?.updatedAt?Math.max(0,Math.floor((now-progress.updatedAt)/1000)):null;
- const recentSteps=steps.slice(-3);
  return <div className="chat-activity-trace">
-  {!!recentSteps.length&&<ol className="chat-step-trail" aria-label="Recent steps">{recentSteps.map(step=><li key={step.id+':'+step.order} data-status={step.status}>
-   <span>{step.verdict===true&&step.status==='done'?'Build check passed':step.label}</span>
-   <small>{step.status==='error'?'Failed':step.status==='paused'?'Paused':step.status==='running'?'In progress':''}</small>
-  </li>)}</ol>}
  <details className={'agent-activity'+(working?' is-running':'')} open={open} onToggle={e=>{if(e.target===e.currentTarget)setOpen(e.currentTarget.open)}}>
   <summary><span className={working?'pulse':'activity-check'} aria-hidden="true">{working?'':progress?.blocked?'!':['failed','interrupted'].includes(status??'')?'!':status==='paused'?'Ⅱ':status==='cancelled'?'■':'✓'}</span><strong>{title}</strong><span className="activity-duration">{duration}</span><span className="activity-chevron" aria-hidden="true">⌄</span></summary>
   {open&&<div className="activity-content activity-focused">
    {working&&<div className="activity-current-heading"><small>NOW</small><span className="activity-freshness">{age===null?'Starting…':age<2?'Updating live':`${age}s since last update`}</span></div>}
-   <div className="activity-sequence" aria-label={working?'Current activity':'Recorded activity'}>
-    {groups.length>1&&<ActivityHistory groups={groups.slice(0,-1)}/>}
-    {latest&&<ActivityUpdate key={latest.key} group={latest} latest/>}
-   </div>
+   <ActivityTimeline notes={timelineNotes} steps={steps}/>
    {working&&<div className="activity-live-status" role="status"><span className="pulse" aria-hidden="true"/><span>{progress?.statusText??(phase?.startsWith('Validating')?'Checking the updated Spark':'Waiting for Pi’s first update…')}</span></div>}
-   {!working&&!groups.length&&<p>No additional activity recorded.</p>}
-   {progress?.detailOnly&&notes.length>0&&<details className="earlier-agent-notes"><summary>Earlier wording</summary>{notes.map(m=><ActivityUpdate key={m.id+':'+m.order} group={{key:m.id,steps:[],note:m}}/>)}</details>}
+   {!working&&!timelineNotes.length&&!steps.length&&<p>No additional activity recorded.</p>}
+   {progress?.detailOnly&&notes.length>0&&<details className="earlier-agent-notes"><summary>Earlier wording</summary>{notes.map(m=><MarkdownMessage key={m.id+':'+m.order} text={m.text}/>)}</details>}
    {progress?.truncated&&<p className="activity-trimmed">Earlier activity was trimmed to keep this view bounded.</p>}
   </div>}
  </details></div>;
