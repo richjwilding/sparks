@@ -17,3 +17,25 @@ export async function committedFile(store,user,artefact,revisionId,fileId){
  if(!id||!byId.has(id))throw new Fault(404,'File version unavailable');const r=await store.revision(id);if(r?.artefact!==artefact||!['presentation','workbook'].includes(r.kind))throw new Fault(404,'Presentation unavailable');const file=r.project.files.find(f=>f.id===fileId);if(!file)throw new Fault(404,'File unavailable');await store.authorize(user,artefact,'view');return {revision:r,file};
 }
 export function publicProject(project){if(!project)return null;return {version:1,primaryFile:project.primaryFile,primaryPlan:project.primaryPlan??null,contentPlans:(project.contentPlans??[]).map(({id,version,title,mode,recipe,coherenceEnabled})=>({id,version,title,mode,recipe,coherenceEnabled})),files:project.files.map(f=>({id:f.id,name:f.name,kind:f.kind,...(f.contentPlanId?{contentPlanId:f.contentPlanId}:{}),version:f.version,...(f.kind==='workbook'?{sheets:f.inventory.length,calculation:f.calculation}:{slides:f.inventory.length}),previewStatus:f.previewStatus,inventory:f.inventory.map(s=>({id:s.id,index:s.index,title:s.title}))}))}}
+
+
+// The worker supplies Pi's call ID separately from model-generated arguments.
+// A completion declaration applies only to a single-tool assistant message.
+export function nativeRequestBoundary(){
+ let finalCall=null,closed=false,finish;
+ const completed=new Promise(resolve=>{finish=resolve});
+ return {
+  completed,
+  get closed(){return closed},
+  observe(event){
+   if(event.type!=='message_end'||event.message?.role!=='assistant')return;
+   const calls=Array.isArray(event.message.content)?event.message.content.filter(part=>part.type==='toolCall'):[];
+   finalCall=calls.length===1&&calls[0].arguments?.requestComplete===true?calls[0].id:null;
+  },
+  async accept(callId,persist){
+   if(!callId||callId!==finalCall||closed)return;
+   closed=true;
+   try{await persist();finish()}catch(error){closed=false;throw error}
+  }
+ };
+}

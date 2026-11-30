@@ -27,7 +27,7 @@ import {PresentationDataAccess,PresentationResearch} from './presentation-data.m
 import {PresentationRecovery,PresentationDecision} from './presentation-recovery.mjs';
 import {editorState,manualEdit} from './presentation-editor.mjs';
 import {Presentations,presentationSkills,presentationCatalog} from './presentations.mjs';
-import {publicProject,LocalNativeObjects} from './native-files.mjs';
+import {publicProject,LocalNativeObjects,nativeRequestBoundary} from './native-files.mjs';
 import {createHash} from 'node:crypto';
 import {ConnectorRunner} from './connectors/http-mcp-runner.mjs';
 import {remoteCatalog,inventoryKey} from './connectors/remote-catalog.mjs';
@@ -332,7 +332,9 @@ async function processTurn(turn,mode,dataDecision){
   return diagnostics;
  };
  let nativeProject=turn.checkpoint?.project??null;
- let candidate=nativeProject?{source:JSON.stringify({format:'spark-native-project-v1',pending:true}),build:{kind:sparkKind,project:nativeProject,code:'',map:'',recordSchemas:{},versions:{office:nativeProject.toolchain}}}:null,editingSource=turn.checkpoint?.source??null,editingModules=turn.checkpoint?.modules??webModules(await store.revision(turn.base)),attempts=0,stagedModules=false,lastRejection=null,documentPlanRejection=null,sourcePause=null,modelPause=null,repairDiagnostics=turn.checkpoint?.repairDiagnostics??[];const sourceBudget=sourceBuildBudget();const progress=new VisibleProgress(async snapshot=>{await store.updateProgress(turn,snapshot);turnBus.emit(turn.id)});
+ const nativeBoundary=nativeRequestBoundary();
+ let nativeComplete=!!(turn.resumeOf&&turn.checkpoint?.nativeRequestComplete&&nativeProject&&!turn.checkpoint.presentationReply&&['presentation','workbook'].includes(sparkKind));
+ let candidate=nativeProject?{source:turn.checkpoint?.source??JSON.stringify({format:'spark-native-project-v1',pending:true}),build:{kind:sparkKind,project:nativeProject,code:'',map:'',recordSchemas:{},versions:{office:nativeProject.toolchain}}}:null,editingSource=turn.checkpoint?.source??null,editingModules=turn.checkpoint?.modules??webModules(await store.revision(turn.base)),attempts=0,stagedModules=false,lastRejection=null,documentPlanRejection=null,sourcePause=null,modelPause=null,repairDiagnostics=turn.checkpoint?.repairDiagnostics??[];const sourceBudget=sourceBuildBudget();const progress=new VisibleProgress(async snapshot=>{await store.updateProgress(turn,snapshot);turnBus.emit(turn.id)});
  const research=['presentation','workbook'].includes(sparkKind)?new PresentationResearch(presentationData,turn,{onCapture:async id=>{
   turn.checkpoint={...(turn.checkpoint??{version:1,originalPrompt:turn.prompt,source:editingSource,modules:editingModules,dataSelection:turn.dataSelection??null,dataVersion:initialDataVersion}),presentationSources:id};await saveEvidenceCheckpoint();
  }}):null;
@@ -800,7 +802,19 @@ async function processTurn(turn,mode,dataDecision){
  })};
  let layoutDecision=null;const rawInvoke=context.invoke;context.invoke=async(...args)=>{try{const result=await rawInvoke(...args);return sparkKind==='web'&&result&&typeof result==='object'?{...result,authoringPhase:unplannedSave&&!coveragePlanId?'plan':acquisitionActive?'acquire':'build'}:result}catch(e){if(e instanceof PresentationDecision){layoutDecision=e;controller.abort(e);throw e}throw e}};
  const guardedTools=terminalToolGuard(context.invoke,error=>{progress.block(error);void event(turn,{type:'terminal-tool-error',code:error.code,text:error.message,retryable:false});controller.abort(error)});
- context.invoke=serialTools(async(operation,payload)=>{const result=await guardedTools(operation,payload);
+ context.invoke=serialTools(async(operation,payload)=>{
+  if(nativeBoundary.closed||nativeComplete)throw new Fault(409,'The native request is being applied');
+  const {__completeNativeCall,...input}=payload??{};
+  const previous=candidate;
+  const result=await guardedTools(operation,input);
+  if(__completeNativeCall&&['presentation','workbook'].includes(sparkKind)&&candidate&&candidate!==previous&&result?.ok&&
+     !lastRejection&&!documentPlanRejection&&!recovery?.unresolved&&!controller.signal.aborted){
+   await nativeBoundary.accept(__completeNativeCall,async()=>{
+    turn.checkpoint.nativeRequestComplete=true;
+    try{await saveEvidenceCheckpoint()}catch(error){delete turn.checkpoint.nativeRequestComplete;throw error}
+    nativeComplete=true;
+   });
+  }
   if(turn.automaticContinuation&&operation==='update'&&result?.ok===false){
    const reason=JSON.stringify([result.blockedBy,result.diagnostics]);
    if(blockers.has(reason)){
@@ -809,9 +823,11 @@ async function processTurn(turn,mode,dataDecision){
    }
    blockers.add(reason);
   }
-  progress.toolResult(operation,result);return sourceTrustResult(operation,result)});
+  progress.toolResult(operation,result);
+  if(nativeComplete&&__completeNativeCall)progress.accept({type:'tool_execution_end',toolCallId:__completeNativeCall,isError:false});
+  return sourceTrustResult(operation,result)});
  try{
-  if(recovery?.ref){const restored=await recovery.restore();if(restored){nativeProject=restored;candidate={source:JSON.stringify({format:'spark-native-project-v1',pending:true}),build:{kind:'presentation',project:restored,code:'',map:'',recordSchemas:{},versions:{office:restored.toolchain}}}}}
+  if(recovery?.ref){const restored=await recovery.restore();if(restored&&!nativeComplete){nativeProject=restored;candidate={source:JSON.stringify({format:'spark-native-project-v1',pending:true}),build:{kind:'presentation',project:restored,code:'',map:'',recordSchemas:{},versions:{office:restored.toolchain}}}}}
   if(dataDecision&&sparkKind==='web'){
    await dataAcquisition.bindApproved(turn.user,turn.artefact,dataDecision);
    await refreshCoverage();
@@ -846,7 +862,7 @@ async function processTurn(turn,mode,dataDecision){
    if(!seeds[turn.artefact])throw new Fault(400,'This connected Spark requires a Pi request');
    event(turn,{type:'activity',text:'Deterministic fixture example (not model generation)'});
    await context.invoke('update',{source:seeds[turn.artefact]});
-  }else{
+  }else if(!nativeComplete){
    let session=pool.sessions.get(`${turn.user}:${turn.artefact}`);if(session&&((session.chatId??'original')!==(turn.chatId??'original')||turn.model&&session.modelId!==turn.model.id))session=null;
    const token=session&&!session.rpc.failure?session.token:randomBytes(32).toString('hex');
    toolContexts.set(token,context);
@@ -855,12 +871,30 @@ async function processTurn(turn,mode,dataDecision){
    event(turn,{type:'agent-guidance',version:AGENT_GUIDANCE_VERSION});
    event(turn,{type:'pi-isolation',executor:containerEngine().engine,upstreamModel:session.model});
    event(turn,{type:'model',model:state?.model?`${state.model.provider}/${state.model.id}`:'configured Pi default'});
-   const runPrompt=message=>session.rpc.prompt(message,{timeout:()=>authoringTurnBudget(buildModel??{})-(Date.now()-turn.started),signal:controller.signal,onEvent:e=>{
+   const runPrompt=async message=>{
+    let providerPause;
+    if(nativeComplete)return;
+    const prompting=session.rpc.prompt(message,{timeout:()=>authoringTurnBudget(buildModel??{})-(Date.now()-turn.started),signal:controller.signal,onEvent:e=>{
+    if(nativeComplete)return;
+    if(sparkKind!=='web')nativeBoundary.observe(e);
     progress.accept(e);
+    if(e.type==='message_end'&&e.message?.role==='assistant')providerPause=e.message.stopReason==='error'?temporaryProviderBudgetPause(buildModel?.provider,e.message.errorMessage):null;
     if(e.type==='tool_execution_start')event(turn,{type:'activity',text:e.toolName});
     if(e.type==='message_end'&&e.message?.role==='assistant'&&e.message?.stopReason==='error'){lastRejection=new Error(e.message.errorMessage??'Model request failed');event(turn,{type:'provider-error',text:lastRejection.message})}
     if(e.type==='message_end'&&e.message?.role==='assistant'&&e.message?.stopReason==='length'){progress.status('The response ran out of room. Preparing a complete update');lastRejection=new Error('Model output token limit reached before a complete source update was produced');event(turn,{type:'output-limit',text:lastRejection.message})}
    }});
+    if(sparkKind==='web')await prompting;
+    else await Promise.race([prompting,nativeBoundary.completed]);
+    if(nativeComplete){
+     toolContexts.delete(token);
+     await context.invoke.drain();
+     if(pool.sessions.get(session.key)===session)pool.sessions.delete(session.key);
+     // Wind down this model session independently of revision promotion.
+     if(session.name)void session.rpc.stop().catch(()=>{}).finally(()=>{session.rpc.close();return pool.cleanup(session)}).catch(()=>{});
+     return;
+    }
+    if(providerPause&&!candidate)throw providerPause;
+   };
    const continuation=sparkKind==='workbook'?`Continue the paused workbook. Original request: ${turn.checkpoint?.originalPrompt}. Read read_source and inspect_workbook to see retained pending files. Continue only missing edits; do not recreate completed sheets.`:sparkKind==='presentation'?`Continue the paused presentation without restarting completed preparation. Original request: ${turn.checkpoint?.originalPrompt}. User layout direction: ${recovery?.state?.userDirection??'continue the saved work'}. Use read_source.prepared. If status is assembling, continue only missing batches/notes with append_presentation_elements/set_presentation_notes, then finish_presentation; accepted batches are retained. Otherwise use presentation_recovery to inspect and patch/retry the durable draft. Do not recreate a rejected deck from memory. Active base revision ${turn.base??'none'}.`:`Continue the paused request without restarting completed research. Original request: ${turn.checkpoint?.originalPrompt}. The pending source and data selection have been restored; use read_source to inspect that pending source (not the unchanged preview). Continue from the session history, correct any incomplete work, and finish the update. For uploaded data, verify saved dataset bindings before updating. Saved diagnostics: ${JSON.stringify(repairDiagnostics)}. Active base revision ${turn.base??'none'}.`;
    const comparisonWorkflow=comparisonRequired&&coveragePlanId?' For mixed-format sources, compose_uploaded_dataset can assemble the selected measures across original extracts. Bind the combined dataset for each required subject and read it in the dashboard.':comparisonRequired?' This request requires prepare_report_comparison before update_artefact. First use collect_candidate_fields across all reports with two or three concepts from the brief. Assess the returned inventories together for common measures and relevant single-source fields, considering definition, units, period and reporting scope. Then start plan_file_extraction with the selected fields, target dataset name and source subjects. Use fieldId on searches and captures to record coverage. Resolve every planned field. Record unavailable or incompatible with a reason only after searching and inspecting candidates. A missing extract does not establish absence. Reuse available saved table extracts. For missing counterparts, search one exact metric phrase at a time, e.g. search net sales and turnover in separate calls. Preview and save table candidate IDs using lower-case dataset names. Inspect exact series and periods with prepare_report_comparison({datasets:[...]}) and validate the checklist before writing any source. Use one exact shared period instead of a range. When the brief leaves the year open, use the most recent shared period. The successful tool saves a combined dataset. Read its returned dataset name with useQuery({dataset:"uploaded-file",name:"report_comparison",limit:100}) to build the comparison table. Each row includes measure, period, subject, display, value, unit, currency and basis. Read display after checking its type. Individual verified cell queries remain available. Use a simple side-by-side table first. Leave supporting extracts with unverified units or scope in Datasets.':'';
    await runPrompt('Current date: '+new Date().toISOString().slice(0,10)+'. '+decisionGuidance(dataDecision)+(explicitReview?'Downloads are restricted. Use acquire_data plan and propose to open the actual review card from retained evidence. ':'')+'For latest results verify reporting dates from current sources; do not assume a year from model memory. '+(turn.resumeOf?continuation+comparisonWorkflow:`Active base revision ${turn.base??'none'}. Re-read current source; prior session context may be stale.${comparisonWorkflow} Request: ${turn.prompt}`));
@@ -908,7 +942,7 @@ async function processTurn(turn,mode,dataDecision){
    if(recovery?.unresolved)await recovery.decision();
    if(guardedTools.failure)throw guardedTools.failure;
    toolContexts.delete(token);
-   const stats=await session.rpc.command('get_session_stats');event(turn,{type:'usage',stats});
+   if(!nativeComplete){const stats=await session.rpc.command('get_session_stats');event(turn,{type:'usage',stats})}
   }
   if(turn.dataSelection){const a=await store.artefact(turn.artefact);if((turn.dataSelection.dataMode??a.dataMode??'live')==='snapshot')turn.dataSelection.snapshot=await captureSnapshot(gateway,store,turn.user,turn.artefact,turn.dataSelection,controller.signal);}
   await progress.complete();await eventQueues.get(turn.id);if((await store.getTurn(turn.id))?.status!=='running')return;
@@ -942,11 +976,16 @@ async function processTurn(turn,mode,dataDecision){
   }
   if(sparkKind==='presentation')await documentPlans.assertProject(turn.user,turn.artefact,candidate.build.project);
   if(['presentation','workbook'].includes(sparkKind))for(const file of candidate.build.project.files)await (sparkKind==='workbook'?workbooks:presentations).assertFile(turn.user,turn.artefact,file);
+  if(nativeComplete){
+   await store.authorize(turn.user,turn.artefact,'edit');
+   if(controller.signal.aborted)throw new Fault(409,'Native request cancelled');
+   if(((await store.artefact(turn.artefact)).dataVersion??0)!==initialDataVersion)throw new Fault(409,'Source settings changed before the native request could be applied');
+  }
   const revision=await store.commit(turn.artefact,turn.base,candidate.source,candidate.build,turn.id,{dataSelection:turn.dataSelection,user:turn.user});
   await event(turn,{type:'preview-ready',revision:revision.id,timeToCheckedBuildMs:(turn.events.find(e=>e.type==='build')?.at??Date.now())-turn.started,timeToPreviewReadyMs:Date.now()-turn.started});
   if(sparkKind==='presentation')await documentCoherence.schedule(turn.user,turn.artefact);
   turn.revision=revision.id;turn.durationMs=Date.now()-turn.started;await store.finishTurn(turn,'succeeded');
-  await store.message(turn.user,editBucket(turn.artefact,turn.chatId),{id:turn.id+':assistant',role:'assistant',...progress.result(),text:progress.result().text||(mode==='seed'?'Validated fixture example ready. This example is deterministic; use Pi mode for model generation.':'Your changes are now visible in the preview.'),turnId:turn.id,outcome:'edit',revision:revision.id,durationMs:turn.durationMs+(turn.started-(turn.activityStarted??turn.started)),timings:candidate.build.timings});
+  await store.message(turn.user,editBucket(turn.artefact,turn.chatId),{id:turn.id+':assistant',role:'assistant',...progress.result(),text:nativeComplete?'Your checked '+(sparkKind==='workbook'?'spreadsheet':'presentation')+' changes are ready in Preview.':progress.result().text||(mode==='seed'?'Validated fixture example ready. This example is deterministic; use Pi mode for model generation.':'Your changes are now visible in the preview.'),turnId:turn.id,outcome:'edit',revision:revision.id,durationMs:turn.durationMs+(turn.started-(turn.activityStarted??turn.started)),timings:candidate.build.timings});
  }catch(e){
   e=guardedTools.failure??layoutDecision??sourcePause??modelPause??e;if(guardedTools.failure)turn.failure={code:e.code,retryable:false,requiresSetup:true};
   if((['BUILD_TIMEOUT','PRESENTATION_DECISION','BUILD_SOURCE_PAUSED','BUILD_MODEL_REQUEST_PAUSED'].includes(e.code))&&!guardedTools.failure){
@@ -1382,8 +1421,13 @@ const server=http.createServer((req,res)=>fileImports.withScope(()=>identityRequ
     await editor(session);const body=await readBody(req);if(typeof body?.id!=='string'||body.reply!==undefined&&(typeof body.reply!=='string'||!body.reply.trim()||body.reply.length>1000))throw new Fault(400,'Paused build and a bounded reply are required');const parent=await store.getTurn(body.id);if(!parent||parent.user!==user)throw new Fault(404,'Paused build unavailable');await scopeForCheck(user,parent.artefact);await store.authorize(user,parent.artefact,'edit');
     if(parent.checkpoint?.presentationDecision&&!body.reply)throw new Fault(400,'Choose how to change the layout before continuing');
     if(!parent.checkpoint||parent.kind!=='authoring')throw new Fault(409,'This request has no resumable build checkpoint');
-    const preference=await authoringModels.preference(store,user,parent.artefact),scripted=(process.env.CHAT_STREAM_FIXTURE==='1'||process.env.PRESENTATION_FIXTURE==='1'||process.env.WORKBOOK_FIXTURE==='1')&&/^\.phase0\/browser-test-/.test(process.env.STATE_DIR??''),model=scripted?{provider:'fixture',id:'scripted',contextWindow:200000,maxTokens:65536,input:['text']}:await authoringModels.configured(preference.modelId,preference.settings);if(scripted)model.authoringSettings=preference.settings;if(!scripted)checkPromptContext(parent.checkpoint.originalPrompt,PI_SYSTEM_PROMPT,model,modelOutputLimit(model));
-    const {turn,duplicate}=await store.turn(user,parent.artefact,body.reply?'Continue the prepared slides: '+body.reply:'Resume the paused build',body.requestId,{resumeOf:parent.id,expectedBase:parent.base,modelSelection:{version:preference.version,model}});if(!duplicate){if(body.reply){turn.checkpoint.presentationReply=body.reply;delete turn.checkpoint.presentationDecision;await store.saveBuildCheckpoint(turn,turn.checkpoint)}const task=processTurn(turn,'pi');processing.add(task);task.finally(()=>processing.delete(task))}return json(res,202,{id:turn.id,status:turn.status});
+    const preference=await authoringModels.preference(store,user,parent.artefact);
+    let modelSelection;
+    if(!parent.checkpoint.nativeRequestComplete||parent.status==='cancelled'||body.reply){
+     const scripted=(process.env.CHAT_STREAM_FIXTURE==='1'||process.env.PRESENTATION_FIXTURE==='1'||process.env.WORKBOOK_FIXTURE==='1')&&/^\.phase0\/browser-test-/.test(process.env.STATE_DIR??''),model=scripted?{provider:'fixture',id:'scripted',contextWindow:200000,maxTokens:65536,input:['text']}:await authoringModels.configured(preference.modelId,preference.settings);if(scripted)model.authoringSettings=preference.settings;if(!scripted)checkPromptContext(parent.checkpoint.originalPrompt,PI_SYSTEM_PROMPT,model,modelOutputLimit(model));
+     modelSelection={version:preference.version,model};
+    }
+    const {turn,duplicate}=await store.turn(user,parent.artefact,body.reply?'Continue the prepared slides: '+body.reply:'Resume the paused build',body.requestId,{resumeOf:parent.id,expectedBase:parent.base,modelSelection});if(!duplicate){if(body.reply){turn.checkpoint.presentationReply=body.reply;delete turn.checkpoint.presentationDecision;await store.saveBuildCheckpoint(turn,turn.checkpoint)}const task=processTurn(turn,'pi');processing.add(task);task.finally(()=>processing.delete(task))}return json(res,202,{id:turn.id,status:turn.status});
    }
    if(path==='/api/stop'&&req.method==='POST'){
     const body=await readBody(req),turn=await store.cancel(user,body.id);controllers.get(turn.id)?.abort();return json(res,200,{status:turn.status});

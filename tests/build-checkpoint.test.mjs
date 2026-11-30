@@ -51,3 +51,28 @@ test('automatic continuation consumes a single resume and keeps one user message
   await store.close();
  }finally{await rm(dir,{recursive:true,force:true})}
 });
+
+test('only the sole declared final call can seal a native request after its checked project is saved',async()=>{
+ const {nativeRequestBoundary}=await import('../src/server/native-files.mjs');
+ const boundary=nativeRequestBoundary(),call=id=>({type:'toolCall',id,arguments:{requestComplete:true}});
+ const observe=content=>boundary.observe({type:'message_end',message:{role:'assistant',content}});
+ observe([call('first'),call('second')]);
+ await boundary.accept('second',()=>assert.fail('multi-call batch'));
+ observe([call('final')]);
+ await boundary.accept('first',()=>assert.fail('stale call'));
+ await assert.rejects(boundary.accept('final',()=>{throw Error('persistence failed')}),/persistence failed/);
+ assert.equal(boundary.closed,false);
+ let writes=0;
+ await boundary.accept('final',async()=>{writes++});
+ await boundary.completed;
+ await boundary.accept('final',()=>assert.fail('duplicate'));
+ assert.equal(writes,1);
+});
+test('interrupted native completion can resume under the same revision and data settings',()=>{
+ const scope={user:'owner',artefact:'sheet',base:'one',dataVersion:2};
+ const parent={...scope,status:'interrupted',checkpoint:{version:1,dataVersion:2,project:{files:[{id:'a'},{id:'b'}]},nativeRequestComplete:true}};
+ assert.deepEqual(resumeCheckpoint(parent,scope),parent.checkpoint);
+ assert.equal(publicTurn(parent).checkedNativeReady,true);
+ for(const change of [{user:'viewer'},{base:'new'},{dataVersion:3}])assert.throws(()=>resumeCheckpoint(parent,{...scope,...change}));
+ assert.throws(()=>resumeCheckpoint({...parent,status:'cancelled'},scope));
+});
