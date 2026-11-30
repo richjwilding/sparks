@@ -1,3 +1,4 @@
+import {primarySource} from './primary-source.mjs';
 import {rememberRuntimeQuery} from './runtime-query-plans.mjs';
 import {exaSettings,sourceDescription} from './source-settings.mjs';
 import {validateSnapshot,snapshotPage,tableSnapshotPage} from './data-modes.mjs';
@@ -67,12 +68,17 @@ export class ExperimentGateway {
     }
     if(input?.dataset==='mcp'){if(!this.connectors)throw new Fault(503,'MCP connectors unavailable');return this.connectors.query(user,a,input,{signal,readScope:connectorReadScope})}if(input?.dataset==='exa'){if(!this.exa)throw new Fault(503,'Exa is not configured');const result=await this.exa.search(user,a,input,{signal,readOnly});await this.resolve(user,id);if(((await this.store.artefact(id)).dataVersion??0)!==(a.dataVersion??0))throw new Fault(409,'Data sources changed during web search; retry with current settings');return result}if(source==='none')throw new Fault(400,'This Spark has no connected data source. Use user-entered content or managed saved records.');let runtimeQueries,submittedSearch;
     if(input&&Object.hasOwn(input,'search')){if(source!=='knowledge'||!a.sourceArtefact)throw new Fault(400,'Runtime search requires a CC Brain Spark');if(a.dataMode==='snapshot')throw new Fault(409,'Switch this Spark to Live before searching other correspondence');runtimeQueries=runtimeSearch(input.search);submittedSearch={query:input.search.query.trim(),sources:input.search.sources,terms:[...new Set(runtimeQueries.map(q=>q.query))],operator:'any',retrieval:input.search.retrieval??'ranked'};const {search,...rest}=input;input={...rest,retrieval:submittedSearch.retrieval};}
+    const named=input?.dataset==='ccbrain-dataset'&&primarySource()?.retention?.namedSheetSnapshots===true;
+    if(!live&&input?.dataset==='ccbrain-dataset'&&a.dataMode==='snapshot'&&a.snapshot?.namedSheetSnapshots){
+      if(!named)throw new Fault(409,'This snapshot requires a source integration with named sheet support');
+      return tableSnapshotPage(this,this.store,user,id,input,a,{readScope:connectorReadScope});
+    }
     if(!live&&input?.dataset==='ccbrain-table'&&a.dataMode==='snapshot')return tableSnapshotPage(this,this.store,user,id,input,a,{readScope:connectorReadScope});
     if(!live&&a.dataMode==='snapshot'&&!['ccbrain-calendar','ccbrain-dataset'].includes(input?.dataset))return snapshotPage(this,this.store,user,id,input,a);let query=input;
     if(source!==id&&input?.cursor){const c=this.baseSigner.decode(input.cursor);if(c.user!==user||c.artefact!==id||typeof c.cursor!=='string')throw new Fault(403,'Continuation belongs to another Spark');query={...input,cursor:c.cursor};}
-    const result=await this.base.query(user,source,query,runtimeQueries?[]:documents??a.documents,runtimeQueries??queries??a.queries,{sourceScope});await this.resolve(user,id);if(['ccbrain-table','ccbrain-calendar'].includes(input?.dataset)&&((await this.store.artefact(id)).dataVersion??0)!==(a.dataVersion??0))throw new Fault(409,'Data sources changed during the source listing; reload');
+    const result=await this.base.query(user,source,query,runtimeQueries?[]:documents??a.documents,runtimeQueries??queries??a.queries,{sourceScope});await this.resolve(user,id);if(['ccbrain-table','ccbrain-calendar','ccbrain-dataset'].includes(input?.dataset)&&((await this.store.artefact(id)).dataVersion??0)!==(a.dataVersion??0))throw new Fault(409,'Data sources changed during the source listing; reload');
     if(runtimeQueries)result.provenance={...result.provenance,scope:'Runtime search supplied in this artefact',search:submittedSearch,selectionChanged:false};
-    if(input?.dataset==='ccbrain-table'&&register&&!readOnly)await rememberRuntimeQuery(this.store,user,a,input);
+    if((input?.dataset==='ccbrain-table'||named&&a.dataMode!=='snapshot')&&register&&!readOnly)await rememberRuntimeQuery(this.store,user,a,input);
     if(source!==id&&result.nextCursor)return {...result,nextCursor:this.baseSigner.encode({user,artefact:id,cursor:result.nextCursor,expires:Date.now()+60000})};
     return result;
   }
@@ -96,5 +102,5 @@ export function selectedExperiment(a,user,selection){
  if(selection.snapshot)validateSnapshot(selection.snapshot);
  if(dataMode==='snapshot'&&!selection.snapshot)throw new Fault(409,'Capture the snapshot before applying this change');
  if(selection.snapshotSharing!==undefined&&!['personal','shared'].includes(selection.snapshotSharing))throw new Fault(400,'Choose Private or Shared snapshot access');
- return {...a,documents,queries,dataMode,...(selection.snapshotSharing?{snapshotSharing:selection.snapshotSharing}:{}),...(selection.snapshot?{snapshot:{id:selection.snapshot.id,capturedAt:selection.snapshot.capturedAt,...(selection.snapshot.sharing?{sharing:selection.snapshot.sharing}:{}),rowCount:selection.snapshot.rows.length+(selection.snapshot.querySnapshots??[]).reduce((n,q)=>n+q.rows.length,0),...(selection.snapshot.querySnapshots?{queryPlans:selection.snapshot.querySnapshots.map(q=>q.query)}:{})}}:{}),dataVersion:(a.dataVersion??0)+1};
+ return {...a,documents,queries,dataMode,...(selection.snapshotSharing?{snapshotSharing:selection.snapshotSharing}:{}),...(selection.snapshot?{snapshot:{id:selection.snapshot.id,...(selection.snapshot.namedSheetSnapshots?{namedSheetSnapshots:true}:{}),capturedAt:selection.snapshot.capturedAt,...(selection.snapshot.sharing?{sharing:selection.snapshot.sharing}:{}),rowCount:selection.snapshot.rows.length+(selection.snapshot.querySnapshots??[]).reduce((n,q)=>n+q.rows.length,0),...(selection.snapshot.querySnapshots?{queryPlans:selection.snapshot.querySnapshots.map(q=>q.query)}:{})}}:{}),dataVersion:(a.dataVersion??0)+1};
 }
