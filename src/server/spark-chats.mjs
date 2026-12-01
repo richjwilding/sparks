@@ -11,7 +11,7 @@ export async function chatTrash(store,user,spark,published=false){
 export async function chatList(store,user,spark,published=false,c){
  await store.authorize(user,spark,'view',c);
  const key=chatKey(spark,published);
- return [{id:'original',type:published?'discuss':'edit',title:'Original chat'},...(await store.recordRead('operation',user,key,c)??[]).filter(t=>!t.deletedAt)];
+ return [{id:'original',type:published||(await store.artefact(spark,c))?.kind==='dashboard'?'discuss':'edit',title:'Original chat'},...(await store.recordRead('operation',user,key,c)??[]).filter(t=>!t.deletedAt)];
 }
 export async function getChat(store,user,spark,id='original',published=false,c){
  const chat=(await chatList(store,user,spark,published,c)).find(t=>t.id===id);

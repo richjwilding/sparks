@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-6 -6 36 36" width="96" height="96" role="img" aria-label="Building">
+  <title>Building</title>
+  <style>
+    :root { --accent: #33AD66; --edge: #246442; --outline: #B9D8C4; }
+    @media (prefers-color-scheme: dark) { :root { --accent: #66CE91; --edge: #9AD5AF; --outline: #476553; } }
+    .track { fill: none; stroke: var(--outline); stroke-width: 1.6; stroke-linejoin: round; }
+    .core { fill: var(--accent); opacity: .15; animation: charge 1.6s ease-in-out infinite; }
+    .trace { fill: none; stroke: var(--edge); stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round;
+              stroke-dasharray: 24 76; animation: trace 1.6s linear infinite; }
+    .spark { fill: var(--accent); opacity: 0; }
+    .s1 { animation: fly1 1.6s ease-out infinite; }
+    .s2 { animation: fly2 1.6s ease-out infinite; }
+    .s3 { animation: fly3 1.6s ease-out infinite; }
+    @keyframes trace { to { stroke-dashoffset: -100; } }
+    @keyframes charge { 0%, 50% { opacity: .15; } 68% { opacity: 1; } 100% { opacity: .15; } }
+    @keyframes fly1 { 0%, 58% { opacity: 0; transform: translate(0, 0) scale(.3); } 68% { opacity: 1; } 100% { opacity: 0; transform: translate(5px, -5px) scale(1); } }
+    @keyframes fly2 { 0%, 62% { opacity: 0; transform: translate(0, 0) scale(.3); } 72% { opacity: 1; } 100% { opacity: 0; transform: translate(-5px, -3px) scale(.9); } }
+    @keyframes fly3 { 0%, 66% { opacity: 0; transform: translate(0, 0) scale(.3); } 76% { opacity: 1; } 100% { opacity: 0; transform: translate(-3px, 5px) scale(.8); } }
+    @media (prefers-reduced-motion: reduce) {
+      .core, .trace, .spark { animation: none; }
+      .core { opacity: 1; }
+      .trace { stroke-dasharray: none; }
+    }
+  </style>
+  <path class="track" d="M13 2 4 14h7l-1 8 9-12h-7z"/>
+  <path class="core" d="M13 2 4 14h7l-1 8 9-12h-7z"/>
+  <path class="trace" pathLength="100" d="M13 2 4 14h7l-1 8 9-12h-7z"/>
+  <g transform="translate(20 9)"><path class="spark s1" d="M0-1.8.5-.5 1.8 0 .5.5 0 1.8-.5.5-1.8 0-.5-.5z"/></g>
+  <g transform="translate(3 13)"><path class="spark s2" d="M0-1.8.5-.5 1.8 0 .5.5 0 1.8-.5.5-1.8 0-.5-.5z"/></g>
+  <g transform="translate(9.5 22.5)"><path class="spark s3" d="M0-1.8.5-.5 1.8 0 .5.5 0 1.8-.5.5-1.8 0-.5-.5z"/></g>
+</svg>

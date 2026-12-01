@@ -2,6 +2,7 @@ import {failureMessage} from './failure-message.mjs';
 // Read-only outcome context: keep stored transcripts and failed turn statuses
 // intact while distinguishing earlier attempts from the current preview.
 export function presentMessage(message,turn,currentHead){
+ if(turn?.usage)message={...message,turnUsage:turn.usage};
  const notes=message.activity?.messages??[];
  const explanation=/^\s*(what\b|why\b|how\b|explain\b|tell me about\b)/i.test(turn?.prompt??'');
  const attemptedEdit=turn?.events?.some(e=>e.type==='activity'&&(e.text==='update_artefact'||e.text?.startsWith('Validating candidate')));

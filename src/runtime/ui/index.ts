@@ -9,3 +9,4 @@ export {Dialog,DialogTrigger,DialogContent,DialogHeader,DialogFooter,DialogTitle
 export {toast} from './sonner';
 
 export {Markdown} from './markdown';
+export {DataLoading} from './data-loading';

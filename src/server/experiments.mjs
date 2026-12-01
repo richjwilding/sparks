@@ -20,13 +20,13 @@ export function runtimeSearch(search){
 }
 export function creationInput(input) {
   if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).some(k=>!['title','sourceArtefact','requestId','documents','exa','mcpSources','mcpTenants','kind'].includes(k)))throw new Fault(400,'Invalid Spark');
-  if(input.kind!==undefined&&!['web','presentation','workbook'].includes(input.kind))throw new Fault(400,'Choose Web app, Presentation or Spreadsheet');
+  if(input.kind!==undefined&&!['web','dashboard','presentation','workbook'].includes(input.kind))throw new Fault(400,'Choose Web app, Dashboard, Presentation or Spreadsheet');
   const {title,sourceArtefact,requestId}=input;if(input.mcpSources!==undefined&&(!Array.isArray(input.mcpSources)||input.mcpSources.length>10||input.mcpSources.some(id=>typeof id!=='string'||!/^[-a-z0-9]{1,60}$/.test(id))||new Set(input.mcpSources).size!==input.mcpSources.length))throw new Fault(400,'Invalid connector selection');if(input.mcpTenants!==undefined&&(!input.mcpTenants||typeof input.mcpTenants!=='object'||Array.isArray(input.mcpTenants)||Object.entries(input.mcpTenants).some(([id,tenant])=>!input.mcpSources?.includes(id)||typeof tenant!=='string'||!/^[-a-zA-Z0-9]{1,100}$/.test(tenant))))throw new Fault(400,'Invalid connector organisation binding');
   if(typeof title!=='string'||!title.trim()||title.trim().length>100||/[\u0000-\u001f\u007f]/.test(title))throw new Fault(400,'Enter a Spark name of 1–100 characters');
   if(!EXPERIMENT_SOURCES.some(s=>s.id===sourceArtefact))throw new Fault(400,'Choose an available data collection');
   if(typeof requestId!=='string'||!/^[a-zA-Z0-9-]{8,100}$/.test(requestId))throw new Fault(400,'Invalid creation request');
   if(input.documents!==undefined&&(sourceArtefact!=='knowledge'||!Array.isArray(input.documents)||input.documents.length>20||input.documents.some(d=>!d||typeof d!=='object'||Object.keys(d).some(k=>!['id','source'].includes(k))||typeof d.id!=='string'||!d.id||d.id.length>1000||!['google_drive','gmail','slack','granola','calendar','airtable'].includes(d.source))))throw new Fault(400,'Invalid document binding');
-  return {title:title.trim(),sourceArtefact,requestId,...(['presentation','workbook'].includes(input.kind)?{kind:input.kind}:{}),...(input.mcpSources?.length?{mcpSources:input.mcpSources,mcpTenants:input.mcpTenants??{}}:{}),...(input.documents?{documents:input.documents}:{}),...(input.exa!==undefined?{exa:exaSettings(input.exa)}:{})};
+  return {title:title.trim(),sourceArtefact,requestId,...(['dashboard','presentation','workbook'].includes(input.kind)?{kind:input.kind}:{}),...(input.mcpSources?.length?{mcpSources:input.mcpSources,mcpTenants:input.mcpTenants??{}}:{}),...(input.documents?{documents:input.documents}:{}),...(input.exa!==undefined?{exa:exaSettings(input.exa)}:{})};
 }
 export async function availableSources(store,user,{connected=false}={}) {
   const result=[];

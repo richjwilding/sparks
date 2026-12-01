@@ -53,15 +53,20 @@ export function preparationDefinitions(modules,{includeStepSources=false,include
   const property=(node,name)=>node&&ts.isObjectLiteralExpression(node)?node.properties.find(p=>ts.isPropertyAssignment(p)&&(ts.isIdentifier(p.name)||ts.isStringLiteral(p.name))&&p.name.text===name)?.initializer:undefined;
   const text=node=>node&&ts.isStringLiteralLike(node)?node.text:undefined;
   const texts=node=>node&&ts.isArrayLiteralExpression(node)&&node.elements.every(e=>text(e)!==undefined)?node.elements.map(text):undefined;
-  const found=[];
+  const found=[];let sawCall=false;
   const readStep=includeStepSources?stepSourceReader(tree,includeHelperReferences):null;
   function visit(node){if(ts.isCallExpression(node)&&ts.isIdentifier(node.expression)&&calls.has(node.expression.text)){
+   sawCall=true;
+   if(node.arguments.length!==1||!ts.isObjectLiteralExpression(node.arguments[0])){
+    diagnostics.push(path+": definePreparation takes one literal object and at most one result type. Example: definePreparation({id:'summary',inputs:['rows'],steps:[{id:'selected',title:'Select rows',inputs:['rows'],run:({rows})=>rows}],output:'selected'}). Put the calculation inside run and call the returned function with its named inputs.");
+    return;
+   }
    const config=node.arguments[0],id=text(property(config,'id')),inputs=texts(property(config,'inputs')),output=text(property(config,'output')),list=property(config,'steps');
    const steps=list&&ts.isArrayLiteralExpression(list)?list.elements.map(step=>({id:text(property(step,'id')),title:text(property(step,'title')),inputs:texts(property(step,'inputs')),line:tree.getLineAndCharacterOfPosition(step.getStart()).line+1,endLine:tree.getLineAndCharacterOfPosition(step.end).line+1})):[];
    if(!validPreparationName(id)||!inputs?.length||inputs.length>12||new Set(inputs).size!==inputs.length||!inputs.every(validPreparationName)||!output||!steps.length||steps.length>16||steps.some(s=>!validPreparationName(s.id)||!s.title||s.title.length>100||!s.inputs?.length))diagnostics.push(path+': declare literal preparation IDs, distinct named inputs (up to 12), steps (up to 16), short titles and output so the reviewer can identify them');
    else {const known=new Set(inputs);for(const step of steps){if(known.has(step.id)||step.inputs.some(i=>!known.has(i)))diagnostics.push(path+': preparation steps need distinct IDs and only original or earlier inputs');known.add(step.id)}if(!steps.some(s=>s.id===output))diagnostics.push(path+': output must name a preparation step');found.push({file:path,id,inputs,output,steps});if(readStep)stepSources[id]=Object.fromEntries(steps.map((s,i)=>[s.id,readStep(list.elements[i])]))}
   }ts.forEachChild(node,visit)}visit(tree);
-  if(!found.length)diagnostics.push(path+': expose the data transformation with definePreparation');
+  if(!sawCall)diagnostics.push(path+': expose the data transformation with definePreparation');
   definitions.push(...found);
  }
  if(new Set(definitions.map(d=>d.id)).size!==definitions.length)diagnostics.push('Preparation IDs must be unique across modules');

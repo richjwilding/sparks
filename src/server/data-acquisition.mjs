@@ -85,7 +85,13 @@ export class DataAcquisition{
   const required=new Map((fields??[]).map(field=>[field.key,field.type]));
   const evidenceColumns=new Set([...columns,...Object.keys(match)]);
   const missing=[...required.keys()].filter(key=>!evidenceColumns.has(key));
-  if(missing.length)throw new Fault(422,'The saved dataset must supply the planned fields: '+missing.join(', ')+'. If the measures are row labels, use compose_uploaded_dataset with one input, pivot.label and pivot.value, exact source labels in pivot.columns, and where or keyFields to distinguish periods and basis. Bind the result. Use fromText only for prose.');
+  if(missing.length){
+   const saved=definition?.spec?.columns??[],savedKeys=saved.map(column=>column.key);
+   const unselected=missing.filter(key=>savedKeys.includes(key)),absent=missing.filter(key=>!savedKeys.includes(key));
+   const select=unselected.length?' Include these existing keys in bind.columns: '+unselected.join(', ')+'.':'';
+   const repair=absent.length?' The dataset has '+savedKeys.join(', ')+'. If a saved column represents the same measure and unit, amend the plan to that exact key while preserving its requirement, or re-save the same verified extraction with the planned key. Otherwise locate the missing measure in the original. Use a pivot only if the measures actually appear as row labels.':'';
+   throw new Fault(422,'The saved dataset must supply the planned fields: '+missing.join(', ')+'.'+select+repair);
+  }
   const gaps=new Map();
   let offset=0;
   const pending=new Set([...columns,...required.keys()]),witnesses=new Map(),remainingRows=new Set(approvedRowIds);
@@ -168,7 +174,7 @@ export class DataAcquisition{
   const state=await this.state(user,id),inventory=await this.files.list(user,id);
   const coverage=coverageStatus(state.plan,inventory.datasets);
   return {needsAssembledComparison:needsAssembledComparison(coverage,inventory.datasets,intent),currentDate:new Date().toISOString().slice(0,10),stage:inventory.datasets.some(item=>!item.flagged)?'verify-and-bind':inventory.files.length?'extract':'discover-originals',
-   planId:state.plan?.id,coverage,originals:state.originals??[],nextActions:acquisitionActions(state,inventory,{intent}),
+   expectedVersion:state.version,planId:state.plan?.id,plannedFields:state.plan?.fields??[],coverage,originals:state.originals??[],nextActions:acquisitionActions(state,inventory,{intent}),
    guidance:'A file attachment is not a dataset. Use the returned tools; save an extraction and query its actual fields, units and periods before building. Do not rewrite UI code to resolve missing data.'};
  }
  async registerCandidates(user,id,fileId,candidates){
@@ -221,7 +227,7 @@ export class DataAcquisition{
    if(merged.length>80||Buffer.byteLength(JSON.stringify(merged))>2*1024*1024)throw new Fault(413,'Research evidence limit reached. Narrow the search or use original documents.');
    await this.store.recordWrite('operation',user,key(id),{...state,receipts:merged},c);
   });
-  return {...page,sourceSelectionGuidance:'For open-ended data research, shortlist up to three originals per subject in acquire_data plan. Rank for the actual request: coverage, authority, comparability and recency. For a performance comparison favour full statements with comparable actuals across periods; search issuer reports and workbooks. Rank a one-period release below a comparable current full filing. Use a newer release as a supplement. Consider richer originals before spending time on extraction. Search excerpts are discovery only.',rows:page.rows.map((row,index)=>({...row,searchReceiptId:receipts[index].id}))};
+  return {...page,sourceSelectionGuidance:'For a chart, comparison or other numeric result, use these hits to choose originals, not as data. Start or amend acquire_data plan with requirements and ranked URLs; omit fields until you inspect originals. Follow nextActions to attach, inspect, save and bind a dataset. For a cited prose lookup, use the excerpts and report their limits.',rows:page.rows.map((row,index)=>({...row,searchReceiptId:receipts[index].id}))};
  }
  async recover(user,id,input,{search,restricted}){
   if(restricted)throw new Fault(409,'Downloads are restricted for this request.');
@@ -281,6 +287,17 @@ export class DataAcquisition{
    await this.store.authorize(user,id,'edit',c);const state=await this.state(user,id,c);
    if((input.expectedVersion??(input.action==='plan'?0:undefined))!==state.version)throw new Fault(409,'Acquisition version is '+state.version+'. Read the plan, then use that acquisition expectedVersion. Dataset revisions are separate.');
    if(input.action==='plan'){
+    if(input.requirementId||input.urls!==undefined)throw new Fault(400,'Use requirements:[{id,label,urls:[...],shortlist:[{url,reason}]}] on action plan. Put URLs inside the requirement as an array, not at the top level. Use the latest acquisition expectedVersion.');
+    // A shortlist amendment changes named existing items in this turn only.
+    if(previousPlanId&&state.plan?.id===previousPlanId&&input.intent===undefined&&input.name===undefined&&Array.isArray(input.requirements)){
+     const updates=new Map(input.requirements.map(r=>[r.id,r]));
+     if(!updates.size||updates.size!==input.requirements.length||[...updates.keys()].some(id=>!state.plan.requirements.some(r=>r.id===id)))throw new Fault(400,'Use distinct existing requirement IDs when amending shortlists.');
+     input={...input,intent:state.plan.intent,name:state.plan.name,requirements:state.plan.requirements.map(prior=>{
+      const update=updates.get(prior.id);
+      if(!update)return {...prior};
+      return {...prior,...update,urls:[...new Set([...prior.urls,...update.urls])],fileIds:[...new Set([...(prior.fileIds??[]),...update.fileIds])]};
+     })};
+    }
     const declared=input.requirements;
     if(declared!==undefined&&(!Array.isArray(declared)||declared.length>100||declared.some(item=>!Array.isArray(item?.urls))))throw new Fault(400,'Each requirement needs an id, label and list of candidate URLs.');
     // URLs can be supplied directly on each requirement rather than duplicated in sources.

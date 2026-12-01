@@ -110,3 +110,44 @@ export function installCalculationLinks(){
  }
  window.addEventListener('message',enable);
 }
+
+// Use the embedding scheme on first paint. A bound message also handles browser
+// environments that only expose the OS setting to opaque-origin iframes.
+export function followPreviewAppearance(){
+ const origin=new URLSearchParams(location.search).get('parent');
+ const binding=location.pathname.split('/')[2];
+ document.documentElement.classList.toggle('dark',window.matchMedia('(prefers-color-scheme: dark)').matches);
+ window.addEventListener('message',event=>{
+  const data=event.data;
+  if(event.source!==parent||event.origin!==origin||data?.channel!=='spark-appearance'||data.binding!==binding||!['dark','light'].includes(data.mode))return;
+  document.documentElement.classList.toggle('dark',data.mode==='dark');
+  document.documentElement.style.colorScheme=data.mode;
+ });
+}
+// Older dashboards use Tailwind light-palette utilities directly. Map those roles
+// without overriding an authored dark variant or changing the saved revision.
+const neutralFamilies=['neutral','gray','slate','zinc','stone'];
+function neutralUtilities(prefix,shades){
+ return neutralFamilies.flatMap(family=>shades.map(shade=>'.'+prefix+'-'+family+'-'+shade)).join(',');
+}
+export const previewAppearanceCss=`
+html.dark {color-scheme:dark;--background:#121a16;--foreground:#e5eee8;--popover:#1b2820;--popover-foreground:#e5eee8;--primary:#a2d7b2;--primary-foreground:#13271a;--secondary:#293a30;--secondary-foreground:#e5eee8;--muted:#25332b;--muted-foreground:#b1c2b7;--accent:#304738;--accent-foreground:#e5eee8;--border:#3b4d41;--input:#536859;--ring:#8fbe9f;background:var(--background);color:var(--foreground)}
+ html.dark :where(body,#root,main){background-color:var(--background);color:var(--foreground)}
+ html.dark :where(.bg-white,.spark-card):not([class*="dark:bg-"]){background-color:var(--popover)}
+ html.dark :where(.text-black,${neutralUtilities('text',[800,900,950])}):not([class*="dark:text-"]){color:var(--foreground)}
+ html.dark :where(${neutralUtilities('text',[400,500,600,700])}):not([class*="dark:text-"]){color:var(--muted-foreground)}
+ html.dark :where(.text-green-700,.text-emerald-700,.text-green-600,.text-emerald-600):not([class*="dark:text-"]){color:#75dba6}
+ html.dark :where(.text-red-600,.text-red-700,.text-rose-600,.text-rose-700):not([class*="dark:text-"]){color:#ff979b}
+ html.dark :where(.border, .border-b, .border-t):is([class~="border-[#E0E5E2]" i],${neutralUtilities('border',[100,200,300])}):not([class*="dark:border-"]){border-color:var(--border)}
+ html.dark :where(${neutralUtilities('bg',[50,100])}):not([class*="dark:bg-"]){background-color:var(--muted)}
+ html.dark :where([class~="hover:bg-[#F5F7F6]" i]:hover):not([class*="dark:hover:bg-"]){background-color:var(--muted)}
+ html.dark [class~="bg-[#00D967]" i]:not([class*="dark:text-"]){color:#102819}
+ html.dark .ts-chart__marks {filter:brightness(1.6)}
+ html.dark figure [aria-label="Chart series"] button {-webkit-text-fill-color:var(--foreground)}
+ html.dark figure [aria-label="Chart series"] button:not(:has(span))::before {content:'';display:inline-block;width:.55em;height:.55em;border-radius:50%;background:currentColor;filter:brightness(1.6);margin-inline-end:.4em}
+ html.dark figure [aria-label="Chart series"] button>span[aria-hidden=true] {filter:brightness(1.6)}
+
+ html.dark .ts-chart > rect[data-ts-key="background"] {fill:transparent}
+ html.dark figure svg text {fill:var(--muted-foreground)}
+ html.dark figure svg .ts-chart__grid line {stroke:var(--border)}
+`;

@@ -11,6 +11,8 @@ export const prepare=definePreparation<{key:string;amount:number}[]>({id:'joined
 const app=`import React from 'react';import {prepare} from './data/prepare';export default function App(){const rows=prepare({left:[],right:[]});return <p>{rows.length}</p>}`;
 test('data modules compile together, remain inside import policy and keep the UI boundary',async()=>{
  const modules={'data/prepare.ts':module};assert.equal((await compile(app,{modules})).ok,true);
+ const interactive=app.replace('const rows=',"const [selected,setSelected]=React.useState('');const rows=").replace('<p>{rows.length}</p>','<><input value={selected} onChange={e=>setSelected(e.target.value)}/><p>{rows.filter(row=>row.key.includes(selected)).length}</p></>');
+ assert.equal((await compile(interactive,{modules})).ok,true);
  for(const bad of [module.replace("from '@platform/sdk'","from 'node:fs'"),module.replace('left.map','window.fetch'),module.replace("id:'included'","id:'match'")])assert.equal((await compile(app,{modules:{'data/prepare.ts':bad}})).ok,false);
  assert.equal((await compile(app.replace('rows.length','rows.reduce((n)=>n+1,0)'),{modules})).ok,false);
  assert.equal((await compile(app,{modules:{'../escape.ts':module}})).ok,false);
@@ -28,6 +30,14 @@ test('project edits retain modules on UI patches and reject unsafe paths atomica
  assert.throws(()=>updateWebProject(first,{source:app,check:false}));
  assert.equal(updateWebProject(first,{files:{'data/prepare.ts':module}},{newProject:true}).stageOnly,true);
  assert.equal(updateWebProject(first,{files:{'data/prepare.ts':module}}).stageOnly,false);
+});
+test('staging rejects the positional preparation API and escaped source reports one repair',async()=>{
+ const invalid="import {definePreparation} from '@platform/sdk'; export const run=definePreparation('summary', async rows=>rows)";
+ assert.throws(()=>updateWebProject({source:app,modules:{}},{files:{'data/prepare.ts':invalid},check:false}),/takes one literal object/);
+ const bad=await compile("import React from 'react';\\nexport default function App(){return <p/>}");
+ assert.equal(bad.diagnostics.length,1);assert.match(bad.diagnostics[0],/actual line breaks/);
+ const valid=await compile("import React from 'react';export default function App(){return <p>{'first\\nsecond'}</p>}");
+ assert.equal(valid.ok,true);
 });
 test('wide authoring samples retain truthful offsets and do not change runtime or other query shapes',()=>{
  const page={rows:Array.from({length:20},(_,i)=>({id:i,value:'x'.repeat(800)})),totalRows:200,nextOffset:30,complete:false};

@@ -160,3 +160,71 @@ test('arithmetic forces Python and an ambiguous routing decision defaults to cal
  assert.equal(await needsPython('And for the prior period?',[],async()=>({output:{}})),true);
  assert.equal(await needsPython('Which reported share is higher?',[],async()=>({output:{route:'direct'}})),false);
 });
+
+test('ordinary chart request retries a truncated recipe once and renders from executed rows',async t=>{
+ const x=await setup(t),artefact=x.a.id;
+ const gateway=new ExperimentGateway(new DataGateway(randomBytes(32)),x.store,randomBytes(32));
+ const query=gateway.query.bind(gateway);
+ const rows=[{month:'Jan',revenue:3},{month:'Feb',revenue:4}];
+ gateway.query=(user,id,input)=>input.dataset==='uploaded-file'?{rows,totalRows:rows.length,nextOffset:null}:query(user,id,input);
+ const plan={presentation:'bar',name:'monthly_revenue',intent:'Monthly revenue',datasets:['revenue'],
+  columns:[{key:'month',type:'text'},{key:'revenue',type:'number'}],
+  source:'def analyse(inputs, parameters):\n return inputs["table_1"]'};
+ let attempts=0,executions=0;
+ const chat=new PublishedChat({publications:x.p,gateway,draft:true,
+  context:async()=>({spark:{datasets:[{name:'revenue',returned:2,totalRows:2}]},manifest:{samples:[]}}),
+  model:async request=>{
+   assert.equal(request.outputSchema?.properties?.name?.type,'string');
+   assert.match(request.instructions,/Sparks renders the chart/);
+   if(++attempts===1)throw Object.assign(Error('Output truncated'),{code:'MODEL_OUTPUT_LIMIT'});
+   assert.match(request.instructions,/shortest valid recipe/);
+   return {output:plan};
+  }});
+ chat.classify=async()=>{throw Error('Plain chart request should not need classification')};
+ chat.python={worker:{run:async()=>{executions++;return {rows}}},validateRows:value=>value};
+ t.after(()=>chat.close());
+ const job=await chat.start('full',artefact,{text:'add a graph of revenue',requestId:randomUUID()});
+ for(let i=0;i<100&&['queued','running'].includes((await chat.get('full',artefact,job.id)).status);i++)await new Promise(resolve=>setTimeout(resolve,2));
+ const result=await chat.get('full',artefact,job.id);
+ assert.equal(result.status,'completed',result.error);
+ const reply=(await chat.messages('full',artefact)).at(-1);
+ assert.equal(reply.text,'Monthly revenue');
+ assert.deepEqual(reply.calculation.rows,rows);
+ assert.equal(reply.calculation.presentation,'bar');
+ assert.equal(attempts,2);
+ assert.equal(executions,1);
+});
+
+test('Dashboard starters open in Ask and keep a separate Edit chat',async t=>{
+ const {chatList,newChat}=await import('../src/server/spark-chats.mjs');
+ const x=await setup(t);
+ const dashboard=await x.store.createExperiment('full',{title:'Dashboard fixture',kind:'dashboard',sourceArtefact:'none',requestId:randomUUID()});
+ assert.equal(dashboard.kind,'dashboard');
+ assert.equal(await x.store.head(dashboard.id),null);
+ assert.equal((await chatList(x.store,'full',dashboard.id))[0].type,'discuss');
+ assert.equal((await chatList(x.store,'full',x.a.id))[0].type,'edit');
+ assert.equal((await newChat(x.store,'full',dashboard.id,'edit','Edit dashboard')).type,'edit');
+ assert.equal((await newChat(x.store,'full',dashboard.id,'discuss','Explore data')).type,'discuss');
+ const {configureCollaboration,collaborationSettings}=await import('../src/server/collaboration.mjs');
+ await configureCollaboration(x.store,'full',dashboard.id,{expectedVersion:0,requestId:randomUUID(),policies:[],members:[{user:'restricted',write:false}]});
+ assert.deepEqual((await collaborationSettings(x.store,'full',dashboard.id)).members,[{user:'restricted',write:false}]);
+ assert.equal((await x.store.authorize('restricted',dashboard.id)).view,true);
+ await assert.rejects(x.store.authorize('restricted',dashboard.id,'source'),{status:403});
+
+});
+
+test('an empty Dashboard records useful source guidance instead of a Python failure',async t=>{
+ const x=await setup(t);
+ const {id:artefact}=await x.store.createExperiment('full',{title:'Empty dashboard',kind:'dashboard',sourceArtefact:'none',requestId:randomUUID()});
+ const chat=new PublishedChat({publications:x.p,draft:true,gateway:{},model:async()=>{throw Error('No calculation should run without data')}});
+ chat.classify=async()=>({output:{route:'calculate'}});
+ t.after(()=>chat.close());
+ const job=await chat.start('full',artefact,{text:'How has Walmart’s stock price performed this year?',requestId:randomUUID()});
+ for(let i=0;i<100&&['queued','running'].includes((await chat.get('full',artefact,job.id)).status);i++)await new Promise(resolve=>setTimeout(resolve,2));
+ const result=await chat.get('full',artefact,job.id);
+ assert.equal(result.status,'completed',result.error);
+ const reply=(await chat.messages('full',artefact)).at(-1);
+ assert.match(reply.text,/Check sources/);
+ assert.doesNotMatch(reply.text,/Python/);
+ assert.equal(reply.calculation,undefined);
+});

@@ -4,7 +4,7 @@ import {readFileSync,readdirSync} from 'node:fs';
 import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url);
 const root=require.resolve('tailwindcss/package.json').replace(/package\.json$/,'');
-const base=readFileSync(root+'theme.css','utf8')+'\n'+readFileSync(root+'preflight.css','utf8')+'\n'+readFileSync(new URL('../runtime/theme.css',import.meta.url),'utf8')+'\n@tailwind utilities;';
+const base=readFileSync(root+'theme.css','utf8')+'\n@layer base, components, utilities;\n@layer base {\n'+readFileSync(root+'preflight.css','utf8')+'\n}\n'+readFileSync(new URL('../runtime/theme.css',import.meta.url),'utf8')+'\n@tailwind utilities;';
 const ui=new URL('../runtime/ui/',import.meta.url);
 const components=readdirSync(ui).filter(f=>/\.tsx$/.test(f)).map(f=>readFileSync(new URL(f,ui),'utf8')).join('\n');
 export async function artefactStyles(source){

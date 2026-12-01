@@ -22,7 +22,7 @@ export async function adminInspection(store,admin,user,input={}){
  await admin.require(user);
  if(!input.artefact){
   const search=(input.search??'').trim().toLowerCase(),status=input.status??'all',kind=input.kind??'all',sort=input.sort??'newest',owner=input.owner??'';
-  if(search.length>200||!['all','draft','published','trash','example'].includes(status)||!['all','web','presentation','workbook'].includes(kind)||!['newest','oldest','name'].includes(sort)||owner.length>200)throw new Fault(400,'Invalid Spark catalogue filter');
+  if(search.length>200||!['all','draft','published','trash','example'].includes(status)||!['all','web','dashboard','presentation','workbook'].includes(kind)||!['newest','oldest','name'].includes(sort)||owner.length>200)throw new Fault(400,'Invalid Spark catalogue filter');
   const principals=(await store.principalList()).filter(p=>admin.isMember(p)),people=new Map(principals.map(p=>[p.id,p]));
   const scoped=(await store.artefactList()).filter(a=>!a.owner||people.has(a.owner)),items=[];
   for(const a of scoped){const publication=await store.recordRead('publication','',a.id),person=people.get(a.owner);items.push({id:a.id,title:a.title,owner:a.owner??null,ownerLabel:person?.label??null,ownerEmail:person?.verifiedEmail??null,kind:a.kind??'web',deleted:!!a.deletedAt,head:await store.head(a.id),published:!!publication?.releaseId,created:a.created??null,updated:a.updatedAt??a.updated??a.created??null,status:a.deletedAt?'trash':!a.owner?'example':publication?.releaseId?'published':'draft',legacy:a.id==='knowledge'&&!a.owner})}

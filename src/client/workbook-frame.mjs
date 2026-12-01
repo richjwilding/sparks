@@ -15,6 +15,9 @@ import '@univerjs/preset-sheets-sort/lib/index.css';
 // The editor has an opaque origin and no network access. Only its parent mediates storage.
 const status=document.querySelector('#status'),error=document.querySelector('#error');
 const {univerAPI}=createUniver({locale:LocaleType.EN_US,locales:{[LocaleType.EN_US]:mergeLocales(enUS,conditionalEn,filterEn,sortEn)},presets:[UniverSheetsCorePreset({container:'app',header:true,toolbar:true,ribbonType:'classic'}),UniverSheetsConditionalFormattingPreset(),UniverSheetsFilterPreset(),UniverSheetsSortPreset()]});
+const appearance=window.matchMedia('(prefers-color-scheme: dark)');
+univerAPI.toggleDarkMode(appearance.matches);
+appearance.addEventListener('change',event=>univerAPI.toggleDarkMode(event.matches));
 const charts=document.createElement('aside');charts.id='charts-panel';charts.hidden=true;document.body.append(charts);const toggle=document.createElement('button');toggle.textContent='Charts';toggle.setAttribute('aria-expanded','false');document.querySelector('header').append(toggle);let chartTimer;function showCharts(){if(!workbook||charts.hidden)return;renderWorkbookCharts(charts,{snapshot:workbook.save(),canEdit:canEdit&&!busy,onChange:snapshot=>{workbook.setCustomMetadata(snapshot.custom);changed();showCharts()}})}function refreshCharts(){clearTimeout(chartTimer);chartTimer=setTimeout(showCharts,250)}toggle.onclick=()=>{charts.hidden=!charts.hidden;document.body.classList.toggle('with-charts',!charts.hidden);toggle.setAttribute('aria-expanded',String(!charts.hidden));showCharts()};
 const formula=univerAPI.getFormula();let workbook,token,dirty=false,timer,saving=false,serial=0,canEdit=false,busy=false;
 formula.calculationResultApplied(refreshCharts);

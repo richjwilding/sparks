@@ -12,6 +12,18 @@ export async function authorizeModel(model,task){
  if(!Object.hasOwn(endpoints,model.provider)||!allowed.includes(model.baseUrl?.replace(/\/$/,''))||(!['openai-completions','anthropic-messages'].includes(model.api)&&!(model.api==='openai-responses'&&model.provider==='openai'&&task==='build')))throw Error('Unsupported model endpoint');
  await settings?.authorize(model,task);
 }
+// The worker SDK serializes an upstream error as "<status>: <JSON body>".
+export function temporaryProviderBudgetPause(provider, message){
+ if(provider!=='openrouter'||typeof message!=='string'||!message.startsWith('402:'))return null;
+ let body;
+ try{body=JSON.parse(message.slice(4))}catch{return null}
+ const metadata=(body?.error??body)?.metadata;
+ if(metadata?.reason!=='in_flight_budget_exhausted')return null;
+ const seconds=Number(metadata.headers?.['Retry-After']);
+ const retryAfter=Number.isSafeInteger(seconds)&&seconds>0&&seconds<=Math.floor((Number.MAX_SAFE_INTEGER-Date.now())/1000)?seconds:0;
+ const when=retryAfter?`after ${seconds} seconds`:'when the other requests have finished';
+ return Object.assign(new Error(`OpenRouter temporarily declined the next model call because of its in-flight credit limit. Your work is saved. Resume ${when}.`),{code:'BUILD_MODEL_REQUEST_PAUSED',...(retryAfter?{modelRetryAt:Date.now()+retryAfter*1000}:{})});
+}
 export function tokenBudget(model,tokens){return model.provider==='openai'?{max_completion_tokens:tokens}:{max_tokens:tokens}}
 
 export async function selectedModel(task='build'){
@@ -34,6 +46,16 @@ export async function hostCredentialSource(provider){
 }
 export async function providerKey(provider){return await settings?.key(provider)||hostProviderKey(provider)}
 export async function hostProviderKey(provider){if(process.env[hostEnvKeys[provider]]){const value=process.env[hostEnvKeys[provider]].trim();if(!value||value.includes('\n'))throw Error('Invalid host model credential');return value}const hit=keyCache.get(provider);if(hit&&hit.expires>Date.now())return hit.value;const readiness=await runProcess('pi',['auth','check','--provider',provider,'--no-refresh','--json'],undefined,{timeout:15000});if(readiness.code!==0)throw Error('Configured model credential unavailable');const kind=JSON.parse(readiness.stdout).authType==='oauth'?'print-bearer-token':'print-api-key';const result=await runProcess('pi',['auth',kind,'--provider',provider],undefined,{timeout:15000});if(result.code!==0)throw Error('Configured model credential unavailable');const value=result.stdout.trim();if(!value||value.includes('\n'))throw Error('Invalid model credential');keyCache.set(provider,{value,expires:Date.now()+300000});return value;}
+// Keep the cache boundary on the initial prompt. Marking the newest
+// message would continually write large tool results at the cache-write rate.
+function stableCachePrefix(messages){
+ const index=messages?.findIndex(message=>message.role==='user')??-1;
+ if(index<0)return messages;
+ const message=messages[index],content=typeof message.content==='string'?[{type:'text',text:message.content}]:message.content;
+ const lastText=content?.findLastIndex(part=>part.type==='text')??-1;
+ if(lastText<0)return messages;
+ return messages.map((item,i)=>i!==index?item:{...item,content:content.map((part,j)=>j===lastText?{...part,cache_control:{type:'ephemeral'}}:part)});
+}
 export async function proxyModel(body,res,context,requestHeaders={},{fetcher=fetch,keyProvider=providerKey}={}){
  const model=context.model??await selectedModel();
  await authorizeModel(model,'build');
@@ -51,9 +73,14 @@ export async function proxyModel(body,res,context,requestHeaders={},{fetcher=fet
    Array.isArray(item.content)&&item.content.some(part=>part.file_id||part.type==='input_file'))))throw Error('Unsupported Responses API input or tool');
  const key=await keyProvider(model.provider),reasoning=authoringReasoningPolicy(model),outputTokens=Math.min(Number(responses?body.max_output_tokens:body.max_tokens)||modelOutputLimit(model),modelOutputLimit(model));
  await context.onModelRequest?.({model:model.id,request:count,reasoningMode:reasoning.mode,maxOutputTokens:outputTokens,...(reasoning.effort?{reasoningEffort:reasoning.effort}:{})});
+ // Pi sees the internal relay as a generic provider. Ask OpenRouter to
+ // maintain an ephemeral cache and keep routing stable for this authoring turn.
+ const cacheOptions=model.provider==='openrouter'&&model.api==='openai-completions'&&model.id.startsWith('anthropic/')&&context.turn?.id
+  ? {cache_control:undefined,messages:stableCachePrefix(body.messages),session_id:context.turn.id,...(body.stream?{stream_options:{...body.stream_options,include_usage:true}}:{})}
+  : {};
  const payload=responses?{model:model.id,input:body.input,instructions:body.instructions,tools:body.tools?.map(tool=>({...tool,strict:false})),tool_choice:body.tool_choice,stream:body.stream,store:false,
   include:['reasoning.encrypted_content'],reasoning:{effort:reasoning.effort},max_output_tokens:outputTokens}:null;
- const upstream=await fetcher(`${model.baseUrl.replace(/\/$/,'')}${model.api==='anthropic-messages'?'/v1/messages':responses?'/responses':'/chat/completions'}`,{method:'POST',headers:{'Content-Type':'application/json',...(model.provider==='anthropic'?{}:{Authorization:`Bearer ${key}`}),...(model.api==='anthropic-messages'?{'x-api-key':key,'anthropic-version':requestHeaders['anthropic-version']??'2023-06-01',...(requestHeaders['anthropic-beta']?{'anthropic-beta':requestHeaders['anthropic-beta']}:{} )}:{})},body:JSON.stringify(payload??{...body,...(reasoning.request&&model.provider==='openrouter'?{reasoning:reasoning.request,reasoning_effort:undefined,include_reasoning:undefined}:{}),max_tokens:undefined,max_completion_tokens:undefined,...tokenBudget(model,outputTokens)}),signal:context.controller.signal,redirect:'error'});
+ const upstream=await fetcher(`${model.baseUrl.replace(/\/$/,'')}${model.api==='anthropic-messages'?'/v1/messages':responses?'/responses':'/chat/completions'}`,{method:'POST',headers:{'Content-Type':'application/json',...(model.provider==='anthropic'?{}:{Authorization:`Bearer ${key}`}),...(model.api==='anthropic-messages'?{'x-api-key':key,'anthropic-version':requestHeaders['anthropic-version']??'2023-06-01',...(requestHeaders['anthropic-beta']?{'anthropic-beta':requestHeaders['anthropic-beta']}:{} )}:{})},body:JSON.stringify(payload??{...body,...cacheOptions,...(reasoning.request&&model.provider==='openrouter'?{reasoning:reasoning.request,reasoning_effort:undefined,include_reasoning:undefined}:{}),max_tokens:undefined,max_completion_tokens:undefined,...tokenBudget(model,outputTokens)}),signal:context.controller.signal,redirect:'error'});
  res.writeHead(upstream.status,{'Content-Type':upstream.headers.get('content-type')??'application/json','Cache-Control':'no-store'});
  if(upstream.body)Readable.fromWeb(upstream.body).on('error',()=>res.destroy()).pipe(res);else res.end();
 }
@@ -130,4 +157,16 @@ export function classificationBatchBytes(model,{instructions='',input=[],outputS
  const remaining=context-output-4096-Math.ceil(fixed/3);
  if(remaining<1024)throw Error('Analysis instructions and context exceed the configured model input budget');
  return Math.floor(remaining*0.7*3);
+}
+
+// Pi reports usage for each completed response. Catalog prices are in USD per
+// million tokens. A missing price is unknown, including for private endpoints.
+export function addAuthoringUsage(previous,usage,rates){
+ const tokenKeys=['input','output','cacheRead','cacheWrite'];
+ const tokens=Object.fromEntries(tokenKeys.map(key=>[key,Number.isSafeInteger(usage?.[key])&&usage[key]>=0?usage[key]:0]));
+ if(!tokenKeys.some(key=>tokens[key]>0))return previous;
+ const priced=tokenKeys.every(key=>!tokens[key]||Number.isFinite(rates?.[key])&&rates[key]>0);
+ const cost=priced?tokenKeys.reduce((sum,key)=>sum+(tokens[key]?tokens[key]*rates[key]/1e6:0),0):undefined;
+ return {...Object.fromEntries(tokenKeys.map(key=>[key,(previous?.[key]??0)+tokens[key]])),
+  ...(cost!==undefined&&(!previous||previous.estimatedCostUsd!==undefined)?{estimatedCostUsd:(previous?.estimatedCostUsd??0)+cost}:{})};
 }

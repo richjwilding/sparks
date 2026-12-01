@@ -114,7 +114,7 @@ function specFor(input, sections) {
  }
  const rows = sections[input.section-1].rows;
  if(input.endRow > rows.length || (input.headerRow !== undefined && !whole(input.headerRow,1,input.startRow-1)))
-  throw new Fault(400,'Row bounds must match the selected section');
+  throw new Fault(400,'Row bounds must match the selected section. Section '+input.section+' has '+rows.length+' extracted rows. Use inclusive 1-based bounds within this section and a header before startRow. Reuse the suggested spec or preview the section before adjusting it.');
  if(input.excludeLabels !== undefined && (!Array.isArray(input.excludeLabels) ||
     input.excludeLabels.length > 30 || !input.excludeLabels.every(label => typeof label === 'string' && label.length <= 120) ||
     !whole(input.labelColumn ?? 1,1,256))) throw new Fault(400,'Invalid excluded labels');
@@ -1090,7 +1090,7 @@ export class ArtefactFiles {
  async suggestDataset(user,id,input){
   const spec=await this.suggestRecipe(user,id,input);
   const preview=await this.configure(user,id,{name:'detected_table',fileId:input.fileId,spec,mode:'snapshot',expectedVersion:0,preview:true});
-  return {spec,...preview,datasetSaved:false,guidance:'Check the preview and units, then save with configure_file_dataset using this spec and a stable dataset name. Use compose_uploaded_dataset to combine saved extracts.'};
+  return {spec,...preview,datasetSaved:false,guidance:'Check the preview and units, then pass this spec to configure_file_dataset with a stable dataset name. Keep the section and inclusive row bounds unless you confirm different coordinates in the extracted table. Use compose_uploaded_dataset to combine saved extracts.'};
  }
  async configure(user,id,input) {
   if(!inputKeys(input,['artefact','name','fileId','spec','mode','expectedVersion','preview']) ||

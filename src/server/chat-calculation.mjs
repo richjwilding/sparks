@@ -3,6 +3,9 @@ import {Fault} from './data.mjs';
 
 const identifier={type:'string',pattern:'^[a-z][a-z0-9_]{0,59}$'};
 const field=(properties)=>({type:'object',properties,required:Object.keys(properties),additionalProperties:false});
+export function requestsChart(question){
+ return /\b(?:add|build|create|draw|make|plot|show)\b[^.!?\n]{0,60}\b(?:chart|graph|plot)\b|^\s*(?:chart|graph|plot)\s+\S/i.test(question);
+}
 export async function needsPython(question,history,classify,signal){
  // Common arithmetic requests can take the worker path without another model call.
  if(/\b(?:calculate|compute|sum of|average of|weighted average|median of|standard deviation|compound annual growth|CAGR|percentage change|percentage point difference)\b/i.test(question))return true;
@@ -15,7 +18,7 @@ export async function needsPython(question,history,classify,signal){
 export function chatAnswerSchema(names){
  return {anyOf:[
   field({answer:{type:'string',minLength:1}}),
-  field({intent:{type:'string',minLength:1,maxLength:300},name:identifier,
+  field({presentation:{enum:['bar','pie','table','meter']},intent:{type:'string',minLength:1,maxLength:300},name:identifier,
    datasets:{type:'array',items:{enum:names},uniqueItems:true,minItems:1,maxItems:3},
    columns:{type:'array',minItems:1,maxItems:30,items:field({key:{...identifier,not:{enum:['id','source','constructor','prototype']}},type:{enum:['text','number','boolean','date']}})},
    source:{type:'string',minLength:1,maxLength:16000}}),
@@ -44,5 +47,5 @@ export async function runChatCalculation({python,gateway,user,artefact,plan,sign
  const execution=await python.worker.run({source:plan.source,inputs,parameters:{}},{scope:user+':'+artefact,signal});
  const rows=python.validateRows(execution.rows,plan.columns);
  if(Buffer.byteLength(JSON.stringify(rows))>256*1024)throw new Fault(413,'Narrow the result to 256 KiB for inspection in chat.');
- return {recipe:{name:plan.name,source:plan.source,intent:plan.intent,columns:plan.columns,inputs:bindings},rows,inputCounts,inputCount:count};
+ return {presentation:plan.presentation,recipe:{name:plan.name,source:plan.source,intent:plan.intent,columns:plan.columns,inputs:bindings},rows,inputCounts,inputCount:count};
 }

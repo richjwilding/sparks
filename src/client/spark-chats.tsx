@@ -1,3 +1,4 @@
+import {SparkChart,chartSeriesColors} from '../charts/spark-chart';
 import {confirmAction,DialogHeader} from './studio-controls';
 import React,{useEffect,useId,useRef,useState} from 'react';
 import * as Menu from '@radix-ui/react-dropdown-menu';
@@ -70,23 +71,80 @@ export function ChatPicker({threads,current,artefact,published=false,canEdit=fal
  <label className="chat-name-label">Chat name <small>(optional)</small><input aria-label="Chat name" placeholder={defaultTitle} maxLength={100} value={title} onChange={e=>setTitle(e.target.value)}/></label>
  {error&&<p role="alert">{error}</p>}<footer><button type="button" disabled={busy} onClick={()=>setCreating(false)}>Cancel</button><button type="submit" disabled={busy}>{busy?'Creating…':'Create chat'}</button></footer></form></dialog>,document.body)}</div>
 }
-type Calculation={
- recipe:{intent:string;source:string;inputs:{name:string;query:{name:string}}[];columns:{key:string}[]};
+export type CalculationDisplay='bar'|'pie'|'table'|'meter';
+export type Calculation={
+ presentation?:CalculationDisplay;
+ recipe:{intent:string;source:string;inputs:{name:string;query:{name:string}}[];columns:{key:string;title?:string;type?:string}[]};
  rows:Record<string,string|number|boolean|null>[];inputCount:number;
 };
+function columnName(column:Calculation['recipe']['columns'][number]){
+ return (column.title??column.key.replaceAll('_',' ')).slice(0,32);
+}
+export function calculationTitle(calculation:Calculation){
+ const [category,metric]=calculation.recipe.columns;
+ const title=calculation.recipe.columns.length===2&&metric.type==='number'&&category.type!=='number'
+  ? columnName(metric)+' by '+columnName(category).toLowerCase()
+  : 'Calculation results';
+ return title[0].toUpperCase()+title.slice(1);
+}
+const inlineChartTheme={foreground:'var(--studio-muted)',background:'transparent',grid:'var(--studio-line)'};
+export function calculationDisplays(calculation:Calculation):CalculationDisplay[]{
+ const [label,value]=calculation.recipe.columns;
+ const rows=calculation.rows;
+ if(calculation.recipe.columns.length!==2||value.type!=='number'||label.type==='number'||!rows.length||rows.length>10
+  ||new Set(rows.map(row=>row[label.key])).size!==rows.length
+  ||!rows.every(row=>typeof row[label.key]==='string'&&typeof row[value.key]==='number'&&Number.isFinite(row[value.key])))return ['table'];
+ const formats:CalculationDisplay[]=['table','bar'];
+ if(rows.every(row=>Number(row[value.key])>=0)){
+  formats.push('meter');
+  if(rows.length>=2&&rows.some(row=>Number(row[value.key])>0))formats.push('pie');
+ }
+ return formats;
+}
+export function preferredCalculationDisplay(calculation:Calculation):CalculationDisplay{
+ const preferred=calculation.presentation??(calculation.rows.length>=2?'bar':'table');
+ return calculationDisplays(calculation).includes(preferred)?preferred:'table';
+}
+export function InlineCalculation({calculation,rows=calculation.rows,showTitle=true,display,chartHeight=210,seriesColor='#2c9b70'}:{calculation:Calculation;rows?:Calculation['rows'];showTitle?:boolean;display?:CalculationDisplay;chartHeight?:number;seriesColor?:string}){
+ const columns=calculation.recipe.columns;
+ const [label,value]=columns;
+ const formats=calculationDisplays(calculation);
+ const preferred=display??preferredCalculationDisplay(calculation);
+ const format=formats.includes(preferred)&&!(preferred==='pie'&&rows.length!==calculation.rows.length)?preferred:'table';
+ const formatNumber=(value:unknown)=>Number(value).toLocaleString('en-GB');
+ if(!rows.length)return <p>No matching rows.</p>;
+ const pie=format==='pie';
+ const meter=format==='meter';
+ const chart=format==='bar'||pie;
+ return <div className="inline-calculation">
+  {chart?<><SparkChart label={calculationTitle(calculation)} type={pie?'pie':'bar'} data={rows} category={label.key}
+   series={[{key:value.key,name:columnName(value),color:seriesColor}]} theme={inlineChartTheme}
+   height={chartHeight} showLegend={false} showTitle={showTitle} showSource={false}/>
+   {pie&&<ul className="calculation-pie-legend" aria-label="Pie chart values">{rows.map((row,index)=><li key={String(row[label.key])}>
+    <i aria-hidden="true" style={{backgroundColor:chartSeriesColors[index%chartSeriesColors.length]}}/>{String(row[label.key])} · {formatNumber(row[value.key])}
+   </li>)}</ul>}</>:
+   meter?<ul className="calculation-meters" aria-label={calculationTitle(calculation)}>{rows.map(row=><li key={String(row[label.key])}><span>{String(row[label.key])}</span>
+    <meter aria-label={String(row[label.key])} max={Math.max(1,...calculation.rows.map(item=>Number(item[value.key])))} value={Number(row[value.key])}/><span>{formatNumber(row[value.key])}</span>
+   </li>)}</ul>:
+   <table><thead><tr>{columns.map(column=><th key={column.key} scope="col">{column.title??column.key}</th>)}</tr></thead>
+    <tbody>{rows.slice(0,8).map((row,index)=><tr key={index}>{columns.map(column=><td key={column.key}>{String(row[column.key]??'—')}</td>)}</tr>)}</tbody></table>}
+  {rows.length>8&&format==='table'&&<small>Showing 8 of {rows.length} rows</small>}
+ </div>;
+}
+export type DashboardResult={id:string;title?:string;calculation:Calculation;wide?:boolean;display?:CalculationDisplay};
 const calculationTabs=['results','explanation','code','sources'] as const;
-type ReplySourceProps={reply:any;artefact:string;chat:string;published:boolean;onReviewDataset?:(name:string,resume?:()=>void)=>void};
+type ReplySourceProps={dashboardCardId?:string;reply:any;artefact:string;chat:string;published:boolean;onReviewDataset?:(name:string,resume?:()=>void)=>void};
 type ChatExplanation={summary:string;steps:{text:string;lines:number[]}[];checks:string[];cautions:string[]};
 function CalculationExplanation({api,source}:{api:Api;source:ReplySourceProps}){
  const [result,setResult]=useState<ChatExplanation|null>(null),[error,setError]=useState(''),[attempt,setAttempt]=useState(0);
- const {published,artefact,chat,reply}=source;
+ const {published,artefact,chat,reply,dashboardCardId}=source;
  useEffect(()=>{
   let live=true;
   setError('');setResult(null);
-  api(published?'/api/published/chat':'/api/discussion',{artefact,chatId:chat,replyId:reply.id,action:'explain'})
+  (dashboardCardId?api('/api/dashboard-layout',{artefact,id:dashboardCardId,action:'explain'}):api(published?'/api/published/chat':'/api/discussion',{artefact,chatId:chat,replyId:reply.id,action:'explain'}))
    .then(value=>{if(live)setResult(value)}).catch(e=>{if(live)setError(String(e))});
   return ()=>{live=false};
- },[api,published,artefact,chat,reply.id,attempt]);
+ },[api,published,artefact,chat,reply.id,dashboardCardId,attempt]);
  if(error)return <p role="alert">{error} <button onClick={()=>setAttempt(n=>n+1)}>Retry</button></p>;
  if(!result)return <p role="status">Preparing explanation…</p>;
  return <section className="chat-explanation"><h3>How it works</h3><p>{result.summary}</p>
@@ -95,12 +153,13 @@ function CalculationExplanation({api,source}:{api:Api;source:ReplySourceProps}){
   {result.cautions.length>0&&<><h4>Limitations</h4><ul>{result.cautions.map((s,i)=><li key={i}>{s}</li>)}</ul></>}
  </section>;
 }
-function CalculationResult({calculation,canSave,busy,saved,onSave,error,sourceProps,api}:{
+export function CalculationResult({calculation,canSave,busy,saved,onSave,error,sourceProps,api}:{
  calculation:Calculation;canSave:boolean;busy:boolean;saved:boolean;onSave:()=>void;error:string;sourceProps:ReplySourceProps;api:Api;
 }){
  const ref=useRef<HTMLDialogElement>(null),id=useId();
  const [open,setOpen]=useState(false),[tab,setTab]=useState<typeof calculationTabs[number]>('results'),[page,setPage]=useState(0);
  const {recipe,rows,inputCount}=calculation;
+ const visibleTabs=recipe.source?calculationTabs:calculationTabs.filter(tab=>tab==='results'||tab==='sources');
  const size=50,pages=Math.ceil(rows.length/size);
  useEffect(()=>{if(open)ref.current?.showModal()},[open]);
  return <>
@@ -108,13 +167,13 @@ function CalculationResult({calculation,canSave,busy,saved,onSave,error,sourcePr
   {open&&createPortal(<dialog ref={ref} className="calculation-dialog" aria-labelledby={id+'-title'} onClose={e=>{if(e.target===e.currentTarget)setOpen(false)}}>
    <DialogHeader title="Inspect calculation" id={id+'-title'} label="Close calculation" close={()=>ref.current?.close()}/>
    <section className="calculation-context"><p>{recipe.intent}</p><small>{inputCount.toLocaleString()} input rows</small></section>
-   <div role="tablist" aria-label="Calculation details" className="calculation-tabs">{calculationTabs.map((name,index)=>
+   <div role="tablist" aria-label="Calculation details" className="calculation-tabs">{visibleTabs.map((name,index)=>
     <button key={name} role="tab" id={id+name} aria-controls={id+'panel'+name} aria-selected={tab===name} tabIndex={tab===name?0:-1}
      onClick={()=>setTab(name)} onKeyDown={e=>{
       if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;
       e.preventDefault();
       const step=e.key==='ArrowLeft'?-1:1;
-      const next=e.key==='Home'?'results':e.key==='End'?'sources':calculationTabs[(index+step+calculationTabs.length)%calculationTabs.length];
+      const next=e.key==='Home'?'results':e.key==='End'?'sources':visibleTabs[(index+step+visibleTabs.length)%visibleTabs.length];
       setTab(next);document.getElementById(id+next)?.focus();
      }}>{name==='results'?'Results':name==='code'?'Code':name==='explanation'?'Explanation':'Sources'}</button>)}</div>
    <div className="calculation-output" role="tabpanel" id={id+'panelresults'} aria-labelledby={id+'results'} hidden={tab!=='results'} tabIndex={0}>
@@ -148,7 +207,7 @@ function ReplySources({reply,artefact,chat,published,onReviewDataset}:ReplySourc
    evidence={inspecting==='connected'?{chatId:chat,replyId:reply.id}:undefined} onClose={()=>setInspecting(null)}/>}
  </div>
 }
-export function Discussion({artefact,chat,published=false,api,onReviewDataset,stepReference,clearReference,initialDraft='',onDraft,historyOnly=false}:{artefact:string;chat:string;published?:boolean;api:Api;historyOnly?:boolean;initialDraft?:string;onDraft?:(text:string)=>void;stepReference?:string;clearReference?:()=>void;onReviewDataset?:(name:string,resume?:()=>void)=>void}){
+export function Discussion({artefact,chat,published=false,api,onReviewDataset,stepReference,clearReference,initialDraft='',onDraft,historyOnly=false,onAddToDashboard,promotedIds=[]}:{artefact:string;chat:string;published?:boolean;api:Api;historyOnly?:boolean;onAddToDashboard?:(messageId:string)=>Promise<void>;promotedIds?:string[];initialDraft?:string;onDraft?:(text:string)=>void;stepReference?:string;clearReference?:()=>void;onReviewDataset?:(name:string,resume?:()=>void)=>void}){
  const [messages,setMessages]=useState<any[]>([]),[job,setJob]=useState<any>(null),[text,setText]=useState(initialDraft),[error,setError]=useState(''),[busy,setBusy]=useState(false);
  const path=published?'/api/published/chat':'/api/discussion',params='?artefact='+encodeURIComponent(artefact)+'&chatId='+encodeURIComponent(chat)+(historyOnly?'&historyOnly=1':'');
  const [canSave,setCanSave]=useState(false),[saving,setSaving]=useState(false),[saved,setSaved]=useState<string[]>([]);
@@ -165,28 +224,30 @@ export function Discussion({artefact,chat,published=false,api,onReviewDataset,st
    if(!['running','queued'].includes(next.status)){const d=await api(path+params);if(!live)return;setCanSave(!!d.canSaveAnalysis);setMessages(d.chat);setBefore(d.before);setJob(d.request)}
   }catch(e){if(live)setError(String(e))}},900);return()=>{live=false;clearInterval(timer)}},[active,job?.id,path,params]);
  async function send(e:React.FormEvent){e.preventDefault();if(busy||active||!text.trim())return;setBusy(true);setError('');
-  try{const question=stepReference?text+'\n\nSelected calculation step: '+stepReference:text;
+  try{const question=stepReference?text+'\n\nSelected context: '+stepReference:text;
    if(question.length>4000)throw Error('Question and selected step exceed 4,000 characters. Shorten the question or remove the step.');
    const input=submission.current?.text===question?submission.current:{text:question,requestId:crypto.randomUUID()};submission.current=input;
    const next=await api(path,{artefact,chatId:chat,...input,...(modelRef?{modelRef}:{})});submission.current=null;clearReference?.();setJob(next);setText('');onDraft?.('');const d=await api(path+params);setCanSave(!!d.canSaveAnalysis);setMessages(d.chat);setBefore(d.before);setJob(d.request)}
   catch(e){setError(String(e))}finally{setBusy(false)}
  }
- async function save(messageId:string){
+ async function save(messageId:string,promote=false){
   setSaveError({id:messageId,message:''});
   setSaving(true);setError('');
-  try{await api('/api/chats/save-analysis',{artefact,chatId:chat,messageId,published});setSaved(ids=>[...ids,messageId])}
+  try{if(promote&&onAddToDashboard)await onAddToDashboard(messageId);else await api('/api/chats/save-analysis',{artefact,chatId:chat,messageId,published});setSaved(ids=>[...ids,messageId])}
   catch(e){setSaveError({id:messageId,message:String(e)})}finally{setSaving(false)}
  }
- const transcript=<div className="published-messages">{before&&<button type="button" disabled={busy||active} onClick={async()=>{setBusy(true);try{const d=await api(path+params+'&before='+encodeURIComponent(before));setMessages(m=>[...d.chat,...m]);setBefore(d.before)}catch(e){setError(String(e))}finally{setBusy(false)}}}>Earlier messages</button>}{messages.map(m=><React.Fragment key={m.id}><article className={'message '+m.role}><small>{m.role==='user'?'YOU':'SPARKS'}</small><MarkdownMessage text={m.text}/>{m.calculation&&<CalculationResult api={api} sourceProps={{reply:m,artefact,chat,published,onReviewDataset}} error={saveError.id===m.id?saveError.message:''} calculation={m.calculation} canSave={canSave} busy={saving} saved={saved.includes(m.id)} onSave={()=>void save(m.id)}/>}{!m.calculation&&m.coverage&&<ReplySources reply={m} artefact={artefact} chat={chat} published={published} onReviewDataset={onReviewDataset}/>}</article>
+ const transcript=<div className="published-messages">{before&&<button type="button" disabled={busy||active} onClick={async()=>{setBusy(true);try{const d=await api(path+params+'&before='+encodeURIComponent(before));setMessages(m=>[...d.chat,...m]);setBefore(d.before)}catch(e){setError(String(e))}finally{setBusy(false)}}}>Earlier messages</button>}{messages.map(m=><React.Fragment key={m.id}><article className={'message '+m.role}><small>{m.role==='user'?'YOU':'SPARKS'}</small>{promotedIds.includes(m.id)?<details className="promoted-chat-result"><summary>Added to dashboard · Show chat result</summary><MarkdownMessage text={m.text}/>{m.calculation?.rows.length>0&&<InlineCalculation calculation={m.calculation}/>}</details>:<><MarkdownMessage text={m.text}/>{m.calculation?.rows.length>0&&<InlineCalculation calculation={m.calculation}/>}
+ {m.calculation?.rows.length>0&&canSave&&onAddToDashboard&&<><button type="button" disabled={saving} title="Share this calculation result with permitted Spark viewers" onClick={()=>void save(m.id,true)}>Add to dashboard</button>{saveError.id===m.id&&saveError.message&&<p role="alert">{saveError.message}</p>}</>}
+ {m.calculation&&<CalculationResult api={api} sourceProps={{reply:m,artefact,chat,published,onReviewDataset}} error={saveError.id===m.id?saveError.message:''} calculation={m.calculation} canSave={canSave} busy={saving} saved={saved.includes(m.id)} onSave={()=>void save(m.id)}/>}{!m.calculation&&(m.sources?.length>0||m.connectedCount>0)&&<ReplySources reply={m} artefact={artefact} chat={chat} published={published} onReviewDataset={onReviewDataset}/>}</>}</article>
   {active&&m.id===job.id+':user'&&<article className="message assistant"><small>SPARKS</small><p role="status">Thinking…</p></article>}
- </React.Fragment>)}</div>;
+ </React.Fragment>)}{(error||job?.error)&&<p role="alert">{error||job.error}</p>}</div>;
  if(historyOnly){
   if(!messages.length&&!error)return null;
-  return <details className="edit-chat-analysis"><summary>Earlier questions and calculations</summary>{error&&<p role="alert">{error}</p>}{transcript}</details>;
+  return <details className="edit-chat-analysis"><summary>Earlier questions and calculations</summary>{transcript}</details>;
  }
  return <div className="spark-discussion"><p>Ask about the Spark or add context for this conversation. Only you can see these messages.</p>
  {transcript}
- {(error||job?.error)&&<p role="alert">{error||job.error}</p>}<div className="composer-area discussion-composer"><form className="composer-editor" onSubmit={send}>
+ <div className="composer-area discussion-composer"><form className="composer-editor" onSubmit={send}>
   <textarea aria-label="Private question" placeholder="Ask about this Spark…" maxLength={4000} value={text} onChange={e=>{setText(e.target.value);onDraft?.(e.target.value)}}
    onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();e.currentTarget.form?.requestSubmit()}}}/>
   <div className="composer-bottom">{modelChoices.length>1&&<select aria-label="Discussion model" disabled={busy||active} value={modelRef||modelChoices[0].id} onChange={e=>{submission.current=null;setModelRef(e.target.value)}}>{modelChoices.map(m=><option key={m.id} value={m.id}>{m.name} · {m.provider}</option>)}</select>}{active?<button type="button" className="send stop" onClick={()=>void api(path,{artefact,chatId:chat,action:'stop',id:job.id}).catch(e=>setError(String(e)))}>Stop</button>:

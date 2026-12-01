@@ -56,3 +56,5 @@ The first case uploads invented company sales, costs and FX files without supply
 **Preview**, **Datasets** and **Files** are the workspace views. **Inspect** groups Data logic, Source, Database, History and Review Spark; entries respect existing source/author permissions. **Publish / share** is a separate primary action. Snapshot/live data controls remain beside the workspace actions. The Inspect menu supports keyboard navigation and dismissal.
 
 Dataset **Inspect analysis** opens the same Data logic sidebar with that Python calculation selected. **Edit script** opens its separate Code editor with bindings, requirements, acceptance checks and input/output inspection, without rendering a second flow. Source navigation preserves unsaved editor changes.
+
+Interactive controls belong in App.tsx. Users can search, select series, and filter which prepared rows are displayed. When a selection changes a denominator, ranking, or eligibility rule, pass it to a named preparation step so the calculation remains inspectable.

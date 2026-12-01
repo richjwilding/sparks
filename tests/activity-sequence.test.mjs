@@ -41,3 +41,9 @@ test('long activity retains every step in order with notes following their final
  assert.deepEqual(batches.map(group=>[group.steps.length,group.note?.id]),[[0,'before'],[8,undefined],[8,undefined],[3,'after']]);
  assert.deepEqual(batches.flatMap(group=>group.steps),steps);
 });
+
+test('a build paused before reporting any progress is still shown in chat',()=>{
+ const turn={id:'turn',status:'paused',kind:'authoring'};
+ const message={id:'prompt',role:'user',turnId:turn.id,text:'Build a Spark'};
+ assert.deepEqual(chatTimeline([message],[turn]),[{kind:'message',message},{kind:'turn',turn}]);
+});

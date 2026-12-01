@@ -811,3 +811,15 @@ test('saved warning pages locate result cells past the sample and skip missing n
  const jump=await files.query('full','dashboard',{...query,offset:selected.resultOffset});
  assert.equal(jump.rows[0].name,'Item24');assert.equal(jump.rows[0].source.row,selected.row);
 });
+
+test('embedded observation diagnostics give file-local positions without repeating values',()=>{
+ const app="const settings=[{label:'A',width:10},{label:'B',width:20}];\n";
+ const preparation="export const rows = [\n {company:'A',revenue:11111},\n {company:'B',revenue:22222}\n];";
+ const fallback="export const fallback=[{company:'A',revenue:33333},{company:'B',revenue:44444}];";
+ const diagnostics=sourceObservationDiagnostics([app,preparation,fallback].join('\n'),{
+  hasSourceEvidence:true,files:{'App.tsx':app,'data/prepare.ts':preparation,'data/fallback.ts':fallback}
+ });
+ assert.equal(diagnostics.length,1);
+ assert.match(diagnostics[0],/data\/prepare\.ts:1:21–4, data\/fallback\.ts:1:23/);
+ assert.doesNotMatch(diagnostics[0],/App\.tsx|11111|22222|33333|44444/);
+});

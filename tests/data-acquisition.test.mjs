@@ -520,3 +520,15 @@ test('source review sees the exact authorized connected dataset separately from 
  }});
  assert.deepEqual(await review.check({source:'useQuery({dataset:"ccbrain-dataset",name:"source-id",limit:100})',intent:'Show margins',datasets:[],connectedReads:[receipt]}),[]);
 });
+
+test('shortlist amendments retain the plan and enforce URL provenance and version',async t=>{
+ const {service,id,plan}=await fixture(t,{gap:false});
+ const options={previousPlanId:plan.plan.id};
+ const item=plan.plan.requirements[0],url=item.urls[0];
+ const update={action:'plan',expectedVersion:plan.version,requirements:[{id:item.id,label:item.label,urls:[url],shortlist:[{url,reason:'Full requested period'}]}]};
+ await assert.rejects(service.invoke('full',id,{action:'plan',expectedVersion:plan.version,requirementId:item.id,urls:JSON.stringify([url])},options),/Put URLs inside/);
+ await assert.rejects(service.invoke('full',id,{...update,requirements:[{...update.requirements[0],urls:['https://unobserved.example/original']}]},options),/candidate URLs/);
+ const result=await service.invoke('full',id,update,options);
+ assert.deepEqual(result.plan.fields,plan.plan.fields);assert.equal(result.plan.name,plan.plan.name);assert.equal(result.plan.requirements[0].shortlist[0].url,url);
+ await assert.rejects(service.invoke('full',id,update,options),/Acquisition version/);
+});

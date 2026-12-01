@@ -4,17 +4,21 @@ import {analysisClient} from './analytics';
 import {observePreparations} from './preparation.mjs';
 export {definePreparation} from './preparation.mjs';
 import React,{useCallback,useEffect,useState} from 'react';
+import {onDataLoadingChange} from './ui/data-loading';
 import {Toaster} from './ui/sonner';
 import {SDK_VERSION} from './version.mjs';
 import {createRoot} from 'react-dom/client';
 export default React;
 export {useState,useEffect,useMemo,useCallback,useRef,useReducer,useContext,useId,useLayoutEffect,Fragment,createContext,createElement,memo,forwardRef} from 'react';
 let next=0;
+const maxInFlight=8,maxQueuedReads=64;
+const queuedReads:(()=>void)[]=[];
 const pending=new Map<number,{resolve:(value:any)=>void;reject:(reason:Error)=>void;timer:ReturnType<typeof setTimeout>}>();
 const parentOrigin=new URLSearchParams(location.search).get('parent');
 if(!parentOrigin||!validParentOrigin(parentOrigin))throw Error('Invalid wrapper origin');
 const expectedParent=parentOrigin;
 const transport=new MessageChannel();
+onDataLoadingChange(visible=>transport.port1.postMessage({channel:'builder-data-loading',visible}));
 observePreparations((trace,input)=>{trace={...trace,inputs:trace.inputs.map((item:any)=>({...item,sources:Array.isArray(input[item.id])?chartDatasetNames(input[item.id] as object[]):[]}))};const bounded=JSON.stringify(trace).length<=190000?trace:{...trace,inputs:trace.inputs.map(({sample,columns,...item}:any)=>({...item,previewOmitted:true})),steps:trace.steps.map(({sample,columns,...item}:any)=>({...item,previewOmitted:true}))};transport.port1.postMessage({channel:'builder-preparation-v1',trace:bounded})});
 transport.port1.onmessage=event=>{
  if(event.data?.channel==='builder-chart-review-capability'){configureFlowReview(event.data.allowed?((id,step)=>transport.port1.postMessage({channel:'builder-flow-review',id,step})):undefined);configureChartReview(event.data.allowed?(name=>transport.port1.postMessage({channel:'builder-chart-review',name})):undefined);return;}
@@ -22,11 +26,35 @@ transport.port1.onmessage=event=>{
  if(event.data?.channel!=='builder-response-v1')return;
  const item=pending.get(event.data.id);if(!item)return;pending.delete(event.data.id);clearTimeout(item.timer);
  if(event.data.error)item.reject(Error(event.data.error));else item.resolve(event.data.result);
+ dispatchQueuedReads();
 };
 const association=/\/preview\/([a-f0-9]{64})\//.exec(location.pathname)?.[1];
 if(!association)throw Error('Missing frame association');
 parent.postMessage({channel:'builder-ready-v1',binding:association},expectedParent,[transport.port2]);
-function call(operation:string,payload:unknown):Promise<any>{return new Promise((resolve,reject)=>{if(pending.size>=8){reject(Error('Too many pending requests'));return;}const id=++next;const timer=setTimeout(()=>{pending.delete(id);reject(Error('Gateway timed out'));},20000);pending.set(id,{resolve,reject,timer});transport.port1.postMessage({channel:'builder-sdk-v1',id,operation,payload});});}
+function dispatchQueuedReads(){
+ while(pending.size<maxInFlight&&queuedReads.length)queuedReads.shift()!();
+}
+function call(operation:string,payload:unknown):Promise<any>{
+ return new Promise((resolve,reject)=>{
+  const send=()=>{
+   const id=++next;
+   const timer=setTimeout(()=>{
+    pending.delete(id);
+    reject(Error('Gateway timed out'));
+    dispatchQueuedReads();
+   },20000);
+   pending.set(id,{resolve,reject,timer});
+   try{transport.port1.postMessage({channel:'builder-sdk-v1',id,operation,payload});}
+   catch(error){clearTimeout(timer);pending.delete(id);reject(error);}
+  };
+  if(operation==='query'){
+   if(queuedReads.length>=maxQueuedReads){reject(Error('Too many pending requests'));return;}
+   queuedReads.push(send);
+   dispatchQueuedReads();
+  }else if(pending.size<maxInFlight)send();
+  else reject(Error('Too many pending requests'));
+ });
+}
 export async function query(q:Record<string,unknown>={}){
  const page=await call('query',q);
  if(q.dataset==='uploaded-file'&&typeof q.name==='string'&&Array.isArray(page?.rows))rememberChartDataset(q.name,page.rows);

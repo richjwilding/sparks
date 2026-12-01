@@ -34,3 +34,81 @@ test('model request exhaustion signals a resumable pause before contacting the p
  }),{code:'BUILD_MODEL_REQUEST_PAUSED'});
  assert.equal(paused?.code,'BUILD_MODEL_REQUEST_PAUSED');
 });
+
+test('only a temporary OpenRouter credit reservation produces a resumable budget pause',async()=>{
+ const {temporaryProviderBudgetPause}=await import('../src/server/model-gateway.mjs');
+ const message='402: '+JSON.stringify({metadata:{reason:'in_flight_budget_exhausted',headers:{'Retry-After':'120'}}});
+ const before=Date.now();
+ const pause=temporaryProviderBudgetPause('openrouter',message);
+ assert.ok(pause.modelRetryAt>=before+120000&&pause.modelRetryAt<=Date.now()+120000);
+ assert.equal(pause.code,'BUILD_MODEL_REQUEST_PAUSED');
+ assert.match(pause.message,/Resume after 120 seconds/);
+ assert.equal(temporaryProviderBudgetPause('openrouter','402: {"message":"Insufficient credits"}'),null);
+ assert.equal(temporaryProviderBudgetPause('openai',message),null);
+});
+
+test('authoring usage sums calls and prices normal and cached tokens independently',async()=>{
+ const {addAuthoringUsage}=await import('../src/server/model-gateway.mjs');
+ const rates={input:4,output:20,cacheRead:0.2,cacheWrite:5};
+ let usage=addAuthoringUsage(undefined,{input:400000,output:1000},rates);
+ usage=addAuthoringUsage(usage,{input:2000,output:500,cacheRead:1000,cacheWrite:500},rates);
+ assert.deepEqual({...usage,estimatedCostUsd:Math.round(usage.estimatedCostUsd*1e6)/1e6},
+  {input:402000,output:1500,cacheRead:1000,cacheWrite:500,estimatedCostUsd:1.6407});
+ assert.equal(addAuthoringUsage(usage,{output:10},{}).estimatedCostUsd,undefined);
+ assert.equal(addAuthoringUsage(usage,{output:0},rates),usage);
+});
+
+test('the next authoring request gets bounded plain chat excerpts and excludes tool payloads',async()=>{
+ const {recentAuthoringChat}=await import('../src/server/turn-input.mjs');
+ const chat=[
+  {role:'user',text:'Old request'},
+  {role:'assistant',text:'Old answer'},
+  {role:'user',text:'Keep this chart'},
+  {role:'toolResult',text:'RAW SOURCE '.repeat(40000)},
+  {role:'assistant',text:'Updated it. '+ 'a'.repeat(80000),activity:{notes:'RAW SOURCE'}},
+  {role:'assistant',text:'Failed debug',outcome:'failed'},
+  {role:'user',text:'Make its line dashed',turnId:'current'},
+ ];
+ const context=recentAuthoringChat(chat,'current');
+ assert.match(context,/Keep this chart/);
+ assert.match(context,/Updated it/);
+ assert.doesNotMatch(context,/RAW SOURCE|Failed debug|Make its line dashed/);
+ assert.ok(context.length<1500+chat[0].text.length+chat[1].text.length);
+});
+
+test('managed OpenRouter builds can estimate usage with public rates without changing model policy',async()=>{
+ const id='anthropic/fixture',model={id,provider:'openrouter',cost:{input:0,output:0}};
+ const listing={...row(id,{}),pricing:{prompt:'0.000004',completion:'0.000020',input_cache_read:'0.0000002',input_cache_write:'0.000005'}};
+ let requests=0;
+ const catalog=new AuthoringModels({managed:async()=>[model],fetcher:async()=>{requests++;return Response.json({data:[listing]})}});
+ const rates=await catalog.pricing(model);
+ assert.deepEqual({...rates,cacheRead:Number(rates.cacheRead.toFixed(2))},{input:4,output:20,cacheRead:0.2,cacheWrite:5});
+ assert.equal(await catalog.pricing(model),rates);
+ assert.equal(await catalog.resolve(),model);
+ assert.equal(requests,1);
+});
+
+test('OpenRouter Claude authoring asks for ephemeral caching and stable per-turn routing',async()=>{
+ const model=catalogModels([row('anthropic/fixture',{})])[0];
+ const context={model,turn:{id:'trusted-turn-id'},controller:new AbortController()};
+ const body={model:model.id,messages:[{role:'user',content:'Build'},{role:'tool',content:'Large tool response'}],stream:true,stream_options:{include_usage:false},session_id:'worker-selected'};
+ const sent=[];
+ const fetcher=async(_url,options)=>{
+  sent.push(JSON.parse(options.body));
+  return new Response('data: [DONE]\n\n',{headers:{'content-type':'text/event-stream'}});
+ };
+ for(const request of [context,context,{...context,turn:{id:'different-turn'}},{...context,model:{...model,id:'qwen/fixture'}}]){
+  const response=new Writable({write(_chunk,_encoding,done){done()}});
+  response.writeHead=()=>{};
+  const done=once(response,'finish');
+  await proxyModel({...body,model:request.model.id},response,request,{}, {fetcher,keyProvider:async()=> 'test-key'});
+  await done;
+ }
+ assert.deepEqual(sent.slice(0,3).map(item=>[item.messages[0].content[0].cache_control,item.session_id,item.stream_options.include_usage]),[
+  [{type:'ephemeral'},'trusted-turn-id',true],
+  [{type:'ephemeral'},'trusted-turn-id',true],
+  [{type:'ephemeral'},'different-turn',true]
+ ]);
+ assert.ok(sent.every(item=>!item.cache_control&&item.messages[1].content==='Large tool response'));
+ assert.equal(sent[3].messages[0].content,'Build');
+});

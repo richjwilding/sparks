@@ -12,3 +12,29 @@
 @custom-variant dark (&:where(.dark,.dark *));
 :root {--background:#fafbf9;--foreground:#233c34;--primary:#355f42;--primary-foreground:#fff;--secondary:#edf1e9;--secondary-foreground:#294431;--muted:#edf1e9;--muted-foreground:#69796a;--accent:#e2eade;--accent-foreground:#294431;--destructive:#b53c30;--destructive-foreground:#fff;--popover:#fff;--popover-foreground:#233c34;--border:#dce3dd;--input:#cbd6c8;--ring:#638b70}
 .dark {--background:#141b18;--foreground:#eef2e9;--primary:#a9c6ac;--primary-foreground:#182b1e;--secondary:#233029;--secondary-foreground:#eef2e9;--muted:#233029;--muted-foreground:#a5b2a8;--accent:#304138;--accent-foreground:#eef2e9;--popover:#1c2721;--popover-foreground:#eef2e9;--border:#3c4c42;--input:#53655a;--ring:#a9c6ac}
+
+@layer components {
+ .spark-card {
+  min-inline-size:0;
+  padding:clamp(1rem, 2vw, 1.5rem);
+  color:var(--foreground);
+  background:var(--popover);
+  border:1px solid var(--border);
+  border-radius:1rem;
+  box-shadow:0 2px 8px rgb(20 38 29 / .045);
+ }
+ .spark-metric {
+  font-size:clamp(1.7rem, 3vw, 2.6rem);
+  line-height:1.1;
+  letter-spacing:-.045em;
+  font-weight:650;
+  font-variant-numeric:tabular-nums;
+ }
+ .spark-table-scroll {max-inline-size:100%;overflow-x:auto}
+ .spark-table {width:100%;border-collapse:collapse;font-size:.875rem}
+ .spark-table :is(th,td) {padding:.65rem .8rem;text-align:start;vertical-align:baseline}
+ .spark-table thead th {background:var(--muted);color:var(--foreground);font-weight:600;font-size:.8rem}
+ .spark-table tbody tr + tr {border-top:1px solid var(--border)}
+ .spark-table tbody th {font-weight:550}
+ .spark-table [data-numeric] {text-align:end;font-variant-numeric:tabular-nums;white-space:nowrap}
+}

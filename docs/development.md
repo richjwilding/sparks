@@ -84,6 +84,8 @@ The chat activity disclosure shows the latest update. Earlier updates stay in ch
 
 A Pi authoring request that times out after saving verified data, binding coverage, or passing a build check can resume automatically once from its checkpoint. Each attempt keeps its normal time and model-request limits. Chat shows “Continuing from saved work”. A repeated failed edit check during that continuation pauses for review. User decisions, cancellations and timeouts without progress remain manual.
 
+If OpenRouter reports a temporary in-flight credit limit during acquisition, Sparks checkpoints the build. Chat shows when the provider suggests retrying. **Resume build** continues with the saved extractions and coverage plan.
+
 ### Server model settings
 
 Open **Platform administration → Models → Providers and models**. Enter a provider key and load its model list. Filter the available column by vendor or model ID. Expand a model family and move models into the selected column. Removing a model also removes its task assignments on save. You can save credentials and the model library before assigning tasks. The provider catalog supplies capabilities where available. OpenAI's list returns IDs, so Sparks matches exact IDs against the installed Pi registry for image support and token limits. Unknown capabilities use conservative runtime defaults. Private model IDs can be added manually.

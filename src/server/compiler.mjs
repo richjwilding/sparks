@@ -166,8 +166,8 @@ export function uploadedDatasetDiagnostics(names,priorNames,requiredFiles,{files
   })
  ];
 }
-export function embeddedUploadedObservations(source){
- const file=ts.createSourceFile('App.tsx',source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
+function embeddedObservationLocations(source,fileName='App.tsx',limit=8){
+ const file=ts.createSourceFile(fileName,source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
  const numeric=node=>!!node&&(ts.isNumericLiteral(node)||
   ts.isPrefixUnaryExpression(node)&&[ts.SyntaxKind.MinusToken,ts.SyntaxKind.PlusToken].includes(node.operator)&&ts.isNumericLiteral(node.operand));
  // Distinguish common rendering/configuration constants from observation rows.
@@ -183,8 +183,9 @@ export function embeddedUploadedObservations(source){
   if(ts.isObjectLiteralExpression(node))return [...fieldsFor(node)].reduce((n,[key,value])=>n+(configuration.has(key)?0:measurements(value,depth+1)),0);
   return 0;
  };
- let embedded=false;
+ const locations=[];
  function visit(node){
+  if(locations.length>=limit)return;
   if(ts.isArrayLiteralExpression(node)){
    let observations=0;
    for(const entry of node.elements){
@@ -200,17 +201,31 @@ export function embeddedUploadedObservations(source){
     const direct=[...fields].some(([key,value])=>key!=='value'&&!configuration.has(key)&&numeric(value));
     const grouped=[...fields].some(([key,value])=>!configuration.has(key)&&(ts.isObjectLiteralExpression(value)||ts.isArrayLiteralExpression(value))&&measurements(value)>=2);
     if(numeric(fields.get('value'))&&(dated||named)||identity&&(direct||grouped))observations++;
-    if(observations>=2){embedded=true;return}
+    if(observations>=2){
+     const start=file.getLineAndCharacterOfPosition(node.getStart(file));
+     const end=file.getLineAndCharacterOfPosition(node.getEnd()-1);
+     locations.push(`${fileName}:${start.line+1}:${start.character+1}${end.line>start.line?`–${end.line+1}`:''}`);
+     break;
+    }
    }
   }
-  if(!embedded)ts.forEachChild(node,visit);
+  ts.forEachChild(node,visit);
  }
  visit(file);
- return embedded;
+ return locations;
 }
-export function sourceObservationDiagnostics(source,{hasSourceEvidence=false}={}){
- return hasSourceEvidence&&embeddedUploadedObservations(source)
-  ?['Embedded observation rows found. Derive displayed metrics from saved dataset query results, including summary cards and fallback states. Web search is discovery, not permission to copy source figures into code. Failed or rejected source imports must remain explicit gaps.'] : [];
+export function embeddedUploadedObservations(source){
+ return embeddedObservationLocations(source,'App.tsx',1).length>0;
+}
+export function sourceObservationDiagnostics(source,{hasSourceEvidence=false,files={'App.tsx':source}}={}){
+ if(!hasSourceEvidence||!embeddedUploadedObservations(source))return [];
+ const locations=[];
+ for(const [path,code] of Object.entries(files)){
+  locations.push(...embeddedObservationLocations(code,path,8-locations.length));
+  if(locations.length>=8)break;
+ }
+ const where=locations.length?' at '+locations.join(', '):'';
+ return [`Embedded observation rows found${where}. Derive displayed metrics from saved dataset query results, including summary cards and fallback states. Web search is discovery, not permission to copy source figures into code. Failed or rejected source imports must remain explicit gaps.`];
 }
 export async function compileCandidate(source, {signal, mode='light', modules={},executor=process.env.BUILD_EXECUTOR??containerEngine().engine}={}) {
   const queryDiagnostics=[source,...Object.values(modules)].flatMap(uploadedQueryDiagnostics);if(queryDiagnostics.length)return {ok:false,diagnostics:queryDiagnostics,timings:{},executor};

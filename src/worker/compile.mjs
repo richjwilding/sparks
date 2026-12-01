@@ -13,6 +13,11 @@ export async function compile(source, {mode='light',sdkDeclarations='',modules={
   if(typeof source!=='string'||Buffer.byteLength(source)>150000) return {ok:false,diagnostics:['Source must be a TSX string under 150 KB']};
   if(!modules||typeof modules!=='object'||Array.isArray(modules)||Object.keys(modules).length>12||Buffer.byteLength(JSON.stringify(modules))>200000||Object.entries(modules).some(([p,s])=>!/^data\/[a-zA-Z][a-zA-Z0-9_-]*\.ts$/.test(p)||typeof s!=='string'||Buffer.byteLength(s)>100000))return {ok:false,diagnostics:['Use bounded data/name.ts modules']};
   const sources={'App.tsx':source,...modules},trees=Object.entries(sources).map(([p,s])=>ts.createSourceFile(p,s,ts.ScriptTarget.Latest,true,p.endsWith('.tsx')?ts.ScriptKind.TSX:ts.ScriptKind.TS));
+  for(const tree of trees){
+   if(tree.parseDiagnostics.some(d=>d.code===1127&&tree.text.startsWith('\\n',d.start))){
+    return {ok:false,diagnostics:[tree.fileName+': found a literal backslash-n between code tokens. Resend the file with actual line breaks. Preserve intentional escapes inside string literals.']};
+   }
+  }
   const preparation=preparationDefinitions(modules);if(preparation.diagnostics.length)return {ok:false,diagnostics:preparation.diagnostics};
   const started=performance.now();if(typeof sdkDeclarations!=='string'||Buffer.byteLength(sdkDeclarations)>131072)throw Error('Invalid installed SDK declarations'); let file=trees[0]; const violations=[];
   const legacyCharts=trees.some(f=>f.statements.some(n=>(ts.isImportDeclaration(n)||ts.isExportDeclaration(n))&&n.moduleSpecifier&&ts.isStringLiteral(n.moduleSpecifier)&&n.moduleSpecifier.text==='recharts'));
@@ -76,7 +81,7 @@ export async function compile(source, {mode='light',sdkDeclarations='',modules={
   const allowed=new Set(['react','@platform/sdk','recharts','@platform/charts','@platform/ui']);
   const chartExports=new Set(['BarChart','LineChart','AreaChart','PieChart','ScatterChart','ComposedChart','ResponsiveContainer','XAxis','YAxis','CartesianGrid','Tooltip','Legend','Bar','Line','Area','Pie','Cell','Scatter','ReferenceLine','LabelList']);
   function visit(node){
-    if(Object.keys(modules).length&&file.fileName==='App.tsx'&&ts.isCallExpression(node)&&ts.isPropertyAccessExpression(node.expression)&&['reduce','flatMap','filter'].includes(node.expression.name.text))violations.push('Move filtering, joins and aggregate calculations into a named data/prepare.ts preparation step. App.tsx should render its outputs.');
+    if(Object.keys(modules).length&&file.fileName==='App.tsx'&&ts.isCallExpression(node)&&ts.isPropertyAccessExpression(node.expression)&&['reduce','flatMap'].includes(node.expression.name.text))violations.push('Move joins and aggregate calculations into a named data/prepare.ts preparation step. App.tsx can filter the displayed outputs in response to user controls.');
     if(file.fileName!=='App.tsx'&&ts.isIdentifier(node)&&['window','document','location','parent','globalThis','setTimeout','setInterval'].includes(node.text))violations.push('Data preparation must be synchronous and independent of browser state: '+node.text);
     if(ts.isCallExpression(node))checkUploadedChartQuery(node);
     if(ts.isCallExpression(node)&&ts.isIdentifier(node.expression)&&analyticsCalls.has(node.expression.text)){
