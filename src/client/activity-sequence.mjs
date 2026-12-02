@@ -55,7 +55,7 @@ export function chatTimeline(messages,turns,sharedMessages=[]){
  }
  const continuations=new Map(turns.filter(t=>t.automaticContinuation).map(t=>[t.resumeOf,t.id]));
  const pending=new Map(turns.filter(turn=>turn.kind!=='manual'&&!continuations.has(turn.id)&&
-  (turn.status==='running'||turn.status==='paused'||turn.progress)&&!answers.has(turn.id)&&!answers.has(turn.id+':assistant')).map(turn=>[turn.id,displayed.get(turn.id)??turn]));
+  (turn.status==='running'||turn.status==='paused'||turn.buildPlan&&turn.status==='interrupted'||turn.progress)&&!answers.has(turn.id)&&!answers.has(turn.id+':assistant')).map(turn=>[turn.id,displayed.get(turn.id)??turn]));
  const timeline=[];
  for(const message of messages){
   const duration=message.role==='assistant'?displayed.get(message.turnId??message.id.replace(/:assistant$/,''))?.durationMs:undefined;

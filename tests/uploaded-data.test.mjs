@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {gunzipSync} from 'node:zlib';
 import assert from 'node:assert/strict';
 import {mkdtemp,rm,readFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -262,11 +263,21 @@ test('snapshot source edits rebuild dependent combined data in the same revision
 
 // Real Excel bytes exercise the approved isolated reader, not mocked parsed rows.
 function legacyWorkbook(){
- const record=(id,bytes=Buffer.alloc(0))=>{const head=Buffer.alloc(4);head.writeUInt16LE(id);head.writeUInt16LE(bytes.length,2);return Buffer.concat([head,bytes])};
- const label=(row,column,value)=>{const bytes=Buffer.alloc(8);bytes.writeUInt16LE(row);bytes.writeUInt16LE(column,2);bytes[7]=value.length;return record(4,Buffer.concat([bytes,Buffer.from(value)]))};
- const number=(row,column,value)=>{const bytes=Buffer.alloc(15);bytes.writeUInt16LE(row);bytes.writeUInt16LE(column,2);bytes.writeDoubleLE(value,7);return record(3,bytes)};
- return Buffer.concat([record(9,Buffer.from([2,0,16,0])),label(0,0,'Year'),label(0,1,'Revenue'),
-  number(1,0,2024),number(1,1,10),number(2,0,2025),number(2,1,20),record(10)]);
+ // BIFF8 workbook inside its normal OLE container. Sheet Metrics contains
+ // Year/Revenue headers and the invented rows [2024,10] and [2025,20].
+ const compressed=[
+  'H4sIAAAAAAAC/+1YTWgTQRT+ZpM0P7TppqZCK9RQsGrsRbx4aVcF7aml5uIPgqbtHkpLKtsf0IvVmqMgeFK8VIrgperF',
+  'H1TUmwehogdBEBI9ehIUemizvvd2F9PaQwO2/jDfMm/evvlm5iXz5u3OvllIlWbvt5axCt0IoeLGUVdlU1TiwY0Jandd',
+  'VoM6RsXV+KcQj9FC1kXwpOF1lNeQ17sMA/fCL0kCn6icwln0jRXszCbikPiQV+xDF0mFm2RJokW8ahI5KHKLyLvCfCry',
+  'gFiuiOwibkmdxILVl93vR/Fxo13akuBxH0qfD2LZi2a84ii+cFV53AgOOsP50b+zoS1cjznQuvXYBdvJj5aQpgWcw3c3',
+  'A3wLduqLjLZvrl2B7Isr7dE17NeMMDAN94wEeBGNeB7ilih67QlneHB8yY93LkQ9YecdWu2cPWUXJu0Ep2PZvuaK7dsg',
+  'YV1PcohGZD0lA5iUoJfufH3bO9BvnRbLtKRsL7HvYF/g4iL3oM5JaRF3hJsVuUfkJRl1m+itItMUklR39Df7ypEZ4VyW',
+  '1g6aZ5/gnbWzSt9FevHL0Udtxc/WbtLne8rn0/PvrVm004NmiPrzNYNO1aluXGc8toJa+Ungo8iWXxJCzDB9313/6dWI',
+  'ZSRETYn07vjfUT5freI/ozmU8G9tZ5kVPjONNZiGMG8LMyfMbqMJD9hMKeknEtDQ0NDQ0NDQ0ND4Q1D+633IO2HQ27t3',
+  'iIj633WWqVT0Z5L/FjmM0TVBB9PDKFDt4FxN8bMVERWMpdbZJ/heyDhGszsYwYD4MVJz/NKxS1X/nnV3NH/fFqp1/kot',
+  'fm7w/D8A8VNYQQAWAAA=',
+ ].join('');
+ return gunzipSync(Buffer.from(compressed,'base64'));
 }
 for(const format of ['xls','xlsx'])test(format+' shares detected recipes, snapshot edits, combination and Database reads',
  {skip:!process.env.UPLOADED_DATA_TEST_EXCEL},async t=>{

@@ -344,13 +344,20 @@ def extract(data, kind):
         yield "CSV", csv.reader(io.StringIO(data.decode("utf-8-sig"), newline=""), strict=True)
     elif kind == "md":
         yield "Markdown", ([line] for line in data.decode("utf-8-sig").splitlines())
-    elif kind == "pdf":
+    elif kind in ("pdf", "pdf-range"):
         if not data.startswith(b"%PDF-"):
             raise ValueError("Expected PDF")
-        result = subprocess.run(["pdftotext", "-enc", "UTF-8", "-layout", "-", "-"],
+        first = 1
+        page_args = []
+        if kind == "pdf-range":
+            first, last = map(int, sys.argv[2:])
+            if not 1 <= first <= last <= 500 or last - first >= 25:
+                raise ValueError("Invalid PDF page range")
+            page_args = ["-f", str(first), "-l", str(last)]
+        result = subprocess.run(["pdftotext", "-enc", "UTF-8", "-layout", *page_args, "-", "-"],
                                 input=data, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                 timeout=7, check=True)
-        for number, page in enumerate(result.stdout.decode().split("\f"), 1):
+        for number, page in enumerate(result.stdout.decode().split("\f"), first):
             if page.strip():
                 yield f"Page {number}", ([line] for line in page.splitlines())
     elif kind == "xls":
@@ -1136,6 +1143,18 @@ if sys.argv[1] == "html-document":
     json.dump(document.result(int(page)), sys.stdout, ensure_ascii=False)
     sys.exit()
 
+if sys.argv[1] == "pdf-info":
+    data = read_original()
+    if not data.startswith(b"%PDF-"):
+        raise ValueError("Expected PDF")
+    result = subprocess.run(["pdfinfo", "-"], input=data, stdout=subprocess.PIPE,
+                            stderr=subprocess.DEVNULL, timeout=7, check=True)
+    pages = re.search(rb"^Pages:\s+(\d+)\s*$", result.stdout, re.MULTILINE)
+    if not pages or int(pages[1]) < 1:
+        raise ValueError("Invalid PDF page count")
+    json.dump({"pages": int(pages[1])}, sys.stdout)
+    sys.exit()
+
 if sys.argv[1] == "pdf-layout":
     page = int(sys.argv[2])
     if not 1 <= page <= 500:
@@ -1261,7 +1280,8 @@ if sys.argv[1] == "pdf-image":
 
 sections = []
 count = size = 0
-for label, grid in extract(read_original(), sys.argv[1]):
+kind = sys.argv[1]
+for label, grid in extract(read_original(), kind):
     rows = []
     for row in grid:
         count += 1

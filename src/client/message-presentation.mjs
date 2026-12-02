@@ -2,6 +2,7 @@ import {failureMessage} from './failure-message.mjs';
 // Read-only outcome context: keep stored transcripts and failed turn statuses
 // intact while distinguishing earlier attempts from the current preview.
 export function presentMessage(message,turn,currentHead){
+ if(turn?.buildPlan)message={...message,buildPlan:turn.buildPlan};
  if(turn?.usage)message={...message,turnUsage:turn.usage};
  const notes=message.activity?.messages??[];
  const explanation=/^\s*(what\b|why\b|how\b|explain\b|tell me about\b)/i.test(turn?.prompt??'');

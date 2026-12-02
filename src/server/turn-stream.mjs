@@ -10,7 +10,7 @@ export async function openTurnStream({res,store,sessions,session,user,artefact,i
    const authenticated=await sessions.get(session);if(!authenticated||authenticated.user!==user)throw Error('Session expired');await store.authorize(user,artefact);
    const turn=await store.getTurn(id);if(!turn||turn.user!==user||turn.artefact!==artefact)throw Error('Turn unavailable');
    if(closed||res.destroyed||res.writableEnded)return;
-   const data=JSON.stringify({id:turn.id,status:turn.status,started:turn.started,durationMs:turn.durationMs,error:typeof turn.error==='string'?turn.error.slice(0,2000):undefined,progress:turn.progress??null,phase:turn.events?.filter(e=>e.type==='activity').at(-1)?.text?.slice(0,160)});
+   const data=JSON.stringify({id:turn.id,status:turn.status,started:turn.started,durationMs:turn.durationMs,error:typeof turn.error==='string'?turn.error.slice(0,2000):undefined,progress:turn.progress??null,buildPlan:turn.checkpoint?.buildPlan??turn.events?.findLast(e=>e.type==='build-plan')?.plan,phase:turn.events?.filter(e=>e.type==='activity').at(-1)?.text?.slice(0,160)});
    if(res.writableLength>1024*1024){stop();return}
    if(data!==last){res.write('event: progress\ndata: '+data+'\n\n');last=data;heartbeat=Date.now()}else if(Date.now()-heartbeat>15000){res.write(': heartbeat\n\n');heartbeat=Date.now()}
    if(!['running','queued'].includes(turn.status))stop();

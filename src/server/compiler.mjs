@@ -227,6 +227,30 @@ export function sourceObservationDiagnostics(source,{hasSourceEvidence=false,fil
  const where=locations.length?' at '+locations.join(', '):'';
  return [`Embedded observation rows found${where}. Derive displayed metrics from saved dataset query results, including summary cards and fallback states. Web search is discovery, not permission to copy source figures into code. Failed or rejected source imports must remain explicit gaps.`];
 }
+export function fixedInlineThemeDiagnostics(source){
+ const file=ts.createSourceFile('App.tsx',source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
+ const diagnostics=[];
+ const themeProperty=/^(?:color|background(?:Color)?|border(?:Top|Right|Bottom|Left)?(?:Color)?)$/;
+ const fixedColor=/(?:#[0-9a-f]{3,8}\b|(?:rgba?|hsla?)\()/i;
+ function visit(node){
+  if(diagnostics.length>=8)return;
+  if(ts.isJsxAttribute(node)&&node.name.getText(file)==='style'&&node.initializer&&ts.isJsxExpression(node.initializer)){
+   const value=node.initializer.expression;
+   if(value&&ts.isObjectLiteralExpression(value))for(const property of value.properties){
+    if(diagnostics.length>=8)break;
+    if(!ts.isPropertyAssignment(property)||!ts.isIdentifier(property.name)&&!ts.isStringLiteralLike(property.name)||
+       !themeProperty.test(property.name.text)||!ts.isStringLiteralLike(property.initializer)||
+       !fixedColor.test(property.initializer.text)||/var\(/.test(property.initializer.text))continue;
+    const {line,character}=file.getLineAndCharacterOfPosition(property.getStart(file));
+    diagnostics.push(`App.tsx:${line+1}:${character+1}: Use a semantic theme token for inline ${property.name.text}. Check the preview in light and dark mode.`);
+   }
+  }
+  ts.forEachChild(node,visit);
+ }
+ visit(file);
+ return diagnostics;
+}
+
 export async function compileCandidate(source, {signal, mode='light', modules={},executor=process.env.BUILD_EXECUTOR??containerEngine().engine}={}) {
   const queryDiagnostics=[source,...Object.values(modules)].flatMap(uploadedQueryDiagnostics);if(queryDiagnostics.length)return {ok:false,diagnostics:queryDiagnostics,timings:{},executor};
   if(!['podman','docker','process'].includes(executor))throw new Error('Unknown build executor');

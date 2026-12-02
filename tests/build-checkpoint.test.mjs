@@ -117,3 +117,57 @@ test('the public turn exposes the latest per-attempt usage summary',()=>{
  const turn=publicTurn({status:'paused',events:[{type:'turn-usage',usage:{input:100}},{type:'turn-usage',usage}]});
  assert.deepEqual(turn.usage,usage);
 });
+
+test('Web App plan requires ordered checked changes and complete final verification',async()=>{
+ const {makeWebBuildPlan,advanceWebBuildPlan}=await import('../src/server/build-checkpoint.mjs');
+ const requirements=['Show a summary','Filter by floor','Reset filters'];
+ const steps=[{title:'Summary',requirements:[1],check:'Check total'},{title:'Filters',requirements:[2,3],check:'Check selection and reset'}];
+ assert.throws(()=>makeWebBuildPlan({scopeReason:'Validate the data before filtering',requirements,steps:steps.map(s=>({...s,requirements:[1]}))}),/exactly one/);
+ assert.throws(()=>makeWebBuildPlan({requirements,steps}),/Explain why/);
+ let plan=makeWebBuildPlan({scopeReason:'Validate the summary before connecting filters',requirements,steps});
+ const next=(action,extra={})=>advanceWebBuildPlan(plan,{action,evidence:'Observed expected behaviour',...extra},{checkedUpdate:true});
+ assert.throws(()=>next('check_step',{step:2}),/next step/);
+ assert.throws(()=>advanceWebBuildPlan(plan,{action:'check_step',step:1,evidence:'Claim'}),/new source update/);
+ assert.throws(()=>next('verify',{requirements:[1,2,3]}),/every implementation step/);
+ plan=next('check_step',{step:1});
+ const completed=structuredClone(plan);
+ plan=next('check_step',{step:2});
+ assert.throws(()=>next('verify',{requirements:[1,2]}),/every requirement/);
+ plan=next('repair',{step:2});
+ assert.deepEqual(plan.steps[0],completed.steps[0]);
+ assert.equal(plan.steps[1].status,'queued');
+ plan=next('check_step',{step:2});
+ plan=next('verify',{requirements:[1,2,3]});
+ assert.equal(plan.review.status,'checked');
+ const view=publicTurn({checkpoint:{buildPlan:plan,checkedPlanDraft:{source:'private'}}});
+ assert.equal(view.buildPlan.review.status,'checked');
+ assert.equal(view.checkedPlanDraft,undefined);
+});
+
+test('interrupted staged builds restore the last checked source and preserve unrelated checkpoint fields',()=>{
+ const checkpoint={version:1,dataVersion:3,source:'unchecked source',modules:{},repairDiagnostics:['bad edit'],
+  buildPlan:{steps:[{status:'checked'},{status:'queued'}]},checkedPlanDraft:{source:'checked source',modules:{'data/prepare.ts':'checked'}},
+  planReply:'Keep the floor filters'};
+ const parent={user:'full',artefact:'rooms',status:'interrupted',base:'head',checkpoint};
+ const restored=resumeCheckpoint(parent,{user:'full',artefact:'rooms',base:'head',dataVersion:3});
+ assert.equal(restored.source,'checked source');
+ assert.deepEqual(restored.modules,checkpoint.checkedPlanDraft.modules);
+ assert.deepEqual(restored.repairDiagnostics,[]);
+ assert.equal(restored.planReply,'Keep the floor filters');
+ assert.equal(parent.checkpoint.source,'unchecked source');
+ assert.throws(()=>resumeCheckpoint(parent,{user:'full',artefact:'rooms',base:'other',dataVersion:3}),/Spark changed/);
+});
+
+test('final appearance check flags fixed inline theme colors without flagging chart accents or tokens',async()=>{
+ const {fixedInlineThemeDiagnostics}=await import('../src/server/compiler.mjs');
+ const code=`export default function App(){return <main style={{color:'#1f2933',padding:16}}>
+ <div style={{background:'rgb(240 240 240)',border:'1px solid #d9dee5'}}>Room</div>
+ <div style={{color:'var(--foreground)',border:'1px solid var(--border)'}}>OK</div>
+ <svg><path fill="#b20" stroke="#fff" /></svg>
+ </main>}`;
+ const findings=fixedInlineThemeDiagnostics(code);
+ assert.equal(findings.length,3);
+ assert.match(findings[0],/^App\.tsx:1:\d+: .* inline color/);
+ assert.match(findings[1],/^App\.tsx:2:\d+: .* inline background/);
+ assert.deepEqual(fixedInlineThemeDiagnostics("<main style={{color:'var(--foreground)',background:'var(--background)'}}/>"),[]);
+});

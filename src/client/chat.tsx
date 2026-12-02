@@ -53,8 +53,10 @@ export function ActivityPanel({progress,running=false,status,durationMs,phase,st
  <details className={'agent-activity'+(working?' is-running':'')} open={open} onToggle={e=>{if(e.target===e.currentTarget)setOpen(e.currentTarget.open)}}>
   <summary><span className={working?'pulse':'activity-check'} aria-hidden="true">{working?'':progress?.blocked?'!':['failed','interrupted'].includes(status??'')?'!':status==='paused'?'Ⅱ':status==='cancelled'?'■':'✓'}</span><strong>{title}</strong><span className="activity-duration">{[duration,usageLabel].filter(Boolean).join(' · ')}</span><span className="activity-chevron" aria-hidden="true">⌄</span></summary>
   {open&&<div className="activity-content activity-focused">
-   {working&&<div className="activity-current-heading"><small>NOW</small><span className="activity-freshness">{age===null?'Starting…':age<2?'Updating live':`${age}s since last update`}</span></div>}
-    {usage&&<small>{(usage.input+usage.cacheRead+usage.cacheWrite).toLocaleString()} input tokens · {usage.output.toLocaleString()} output tokens{usage.cacheRead>0?` · ${usage.cacheRead.toLocaleString()} cache-read`:''}</small>}
+   {(usage||working)&&<div className="activity-summary-meta">
+    {usage&&<small className="activity-token-detail">{(usage.input+usage.cacheRead+usage.cacheWrite).toLocaleString()} input · {usage.output.toLocaleString()} output{usage.cacheRead>0?` · ${usage.cacheRead.toLocaleString()} cached`:''}</small>}
+    {working&&<span className="activity-freshness">{age===null?'Starting…':age<2?'Updating live':`${age}s since last update`}</span>}
+   </div>}
    <ActivityTimeline notes={timelineNotes} steps={steps}/>
    {working&&<div className="activity-live-status" role="status"><span className="pulse" aria-hidden="true"/><span>{progress?.statusText??(phase?.startsWith('Validating')?'Checking the updated Spark':'Waiting for Pi’s first update…')}</span></div>}
    {!working&&!timelineNotes.length&&!steps.length&&<p>No additional activity recorded.</p>}
@@ -64,8 +66,27 @@ export function ActivityPanel({progress,running=false,status,durationMs,phase,st
  </details></div>{liveReply&&<div className="final-answer"><MarkdownMessage text={liveReply.text}/></div>}</>;
 }
 
+type BuildPlan={requirements:string[];steps:{id:number;title:string;check:string;requirements:number[];status:string;evidence?:string}[];review:{status:string;evidence?:string}};
+export function WebBuildPlan({plan,running=false}:{plan?:BuildPlan;running?:boolean}){
+ if(!plan)return null;
+ const next=plan.steps.find(step=>step.status!=='checked');
+ const checked=plan.steps.filter(step=>step.status==='checked').length+(plan.review.status==='checked'?1:0);
+ const stepStatus=(step:BuildPlan['steps'][number])=>step.status==='checked'?'Checked':step===next&&running?'In progress':step===next&&plan.review.status==='blocked'?'Blocked':'Queued';
+ const reviewStatus=plan.review.status==='checked'?'Checked':plan.review.status==='blocked'?'Blocked':!next&&running?'In progress':'Queued';
+ return <details className="web-build-plan" open={running||plan.review.status==='blocked'}>
+  <summary><span>Build plan</span><small>· {checked} of {plan.steps.length+1} checked</small></summary>
+  <ol>{plan.steps.map(step=><li key={step.id}>
+   <details><summary><span>{step.title}</span><small className="plan-status" data-status={stepStatus(step)}>{stepStatus(step)}</small></summary>
+   <div className="plan-step-detail"><ul>{step.requirements.map(id=><li key={id}>{plan.requirements[id-1]}</li>)}</ul>
+   <p>{step.check}</p>{step.evidence&&<p>{step.evidence}</p>}</div></details>
+  </li>)}
+  <li><details><summary><span>Verify against your request</span><small className="plan-status" data-status={reviewStatus}>{reviewStatus}</small></summary>
+   {plan.review.evidence&&<p className="plan-step-detail">{plan.review.evidence}</p>}</details></li></ol>
+ </details>;
+}
+
 export function TurnOutcome({turn,onResume,resumeDisabled=false}:{turn:any;onResume?:(id:string,reply?:string)=>void;resumeDisabled?:boolean}){
- const [reply,setReply]=useState('');const decision=turn.layoutDecision,canRecover=turn.checkedNativeReady||turn.status==='paused'||(turn.preparedPresentation||turn.capturedPresentationResearch)&&['interrupted','cancelled'].includes(turn.status);
+ const [reply,setReply]=useState('');const decision=turn.layoutDecision,canRecover=turn.checkedNativeReady||turn.buildPlan&&turn.status==='interrupted'||turn.status==='paused'||(turn.preparedPresentation||turn.capturedPresentationResearch)&&['interrupted','cancelled'].includes(turn.status);
  const [now,setNow]=useState(()=>Date.now());
  const retryAt=turn.resumedBy?undefined:turn.modelRetryAt;
  const retrySeconds=retryAt?Math.max(0,Math.ceil((retryAt-now)/1000)):0;
@@ -79,7 +100,7 @@ export function TurnOutcome({turn,onResume,resumeDisabled=false}:{turn:any;onRes
  },[retryAt]);
  const progress=turn.progress??{},answer=turn.status==='succeeded'?progress.messages?.find((m:any)=>m.id===progress.answerId):null;
  const activity=answer?{...progress,messages:progress.messages.filter((m:any)=>m.id!==answer.id)}:progress;
- return <div className="turn-outcome">{turn.automaticContinuation&&turn.status==='running'&&<p role="status">Continuing from saved work</p>}<ActivityPanel progress={activity} status={turn.status} durationMs={turn.durationMs} usage={turn.usage}/>{canRecover&&<div className="build-paused"><p>{turn.resumedBy?'This build was continued below.':turn.checkedNativeReady?'Your checked files are saved. Resume to apply them.':decision?decision.summary:(turn.automaticContinuation||turn.modelRequestPaused)&&turn.error?turn.error:turn.preparedPresentation?'Your prepared slides are saved. Continue to finish the layout; the active preview is unchanged.':turn.capturedPresentationResearch?'Your presentation research is saved. Continue building from the captured evidence.':turn.modelRequestPaused?'Build paused after reaching its model request limit. Resume to continue from the saved work.':turn.sourceRepairPaused?'Build paused. Your edits and any diagnostics are saved. Continue to finish the update.':'This build reached its time limit and paused. Your work is saved; the preview is unchanged.'}</p>{!turn.resumedBy&&onResume&&(decision?<div className="layout-decision" aria-label="Layout choices">{decision.options.map((option:string)=><button key={option} disabled={resumeDisabled} onClick={()=>onResume(turn.id,option)}>{option}</button>)}<label>Another direction<input maxLength={1000} value={reply} onChange={e=>setReply(e.target.value)} placeholder="Tell Pi how to continue"/></label><button disabled={resumeDisabled||!reply.trim()} onClick={()=>onResume(turn.id,reply.trim())}>Continue with my direction</button></div>:<button disabled={resumeDisabled||retrySeconds>0} onClick={()=>onResume(turn.id)}>{retrySeconds>0?`Resume in ${retrySeconds}s`:'Resume build'}</button>)}</div>}{answer&&<div className="final-answer"><MarkdownMessage text={answer.text}/></div>}</div>;
+ return <div className="turn-outcome"><WebBuildPlan plan={turn.buildPlan}/>{turn.automaticContinuation&&turn.status==='running'&&<p role="status">Continuing from saved work</p>}<ActivityPanel progress={activity} status={turn.status} durationMs={turn.durationMs} usage={turn.usage}/>{canRecover&&<div className="build-paused"><p>{turn.resumedBy?'This build was continued below.':turn.checkedNativeReady?'Your checked files are saved. Resume to apply them.':decision?decision.summary:(turn.buildPlan||turn.automaticContinuation||turn.modelRequestPaused)&&turn.error?turn.error:turn.preparedPresentation?'Your prepared slides are saved. Continue to finish the layout; the active preview is unchanged.':turn.capturedPresentationResearch?'Your presentation research is saved. Continue building from the captured evidence.':turn.modelRequestPaused?'Build paused after reaching its model request limit. Resume to continue from the saved work.':turn.sourceRepairPaused?'Build paused. Your edits and any diagnostics are saved. Continue to finish the update.':'This build reached its time limit and paused. Your work is saved; the preview is unchanged.'}</p>{!turn.resumedBy&&onResume&&(decision?<div className="layout-decision" aria-label="Layout choices">{decision.options.map((option:string)=><button key={option} disabled={resumeDisabled} onClick={()=>onResume(turn.id,option)}>{option}</button>)}<label>Another direction<input maxLength={1000} value={reply} onChange={e=>setReply(e.target.value)} placeholder="Tell Pi how to continue"/></label><button disabled={resumeDisabled||!reply.trim()} onClick={()=>onResume(turn.id,reply.trim())}>Continue with my direction</button></div>:turn.buildPlan?.review.status==='blocked'?<form onSubmit={e=>{e.preventDefault();if(reply.trim())onResume(turn.id,reply.trim())}}><label>Your clarification<input maxLength={1000} value={reply} onChange={e=>setReply(e.target.value)}/></label><button disabled={resumeDisabled||!reply.trim()}>Continue build</button></form>:<button disabled={resumeDisabled||retrySeconds>0} onClick={()=>onResume(turn.id)}>{retrySeconds>0?`Resume in ${retrySeconds}s`:'Resume build'}</button>)}</div>}{answer&&<div className="final-answer"><MarkdownMessage text={answer.text}/></div>}</div>;
 }
 
 export function SharedExperimentChat({example,renderVisual}:{example:any;renderVisual?:(visual:any)=>React.ReactNode}){

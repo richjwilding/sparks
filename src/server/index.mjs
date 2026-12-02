@@ -1,4 +1,4 @@
-import {chatTrash,manageChat,chatList,getChat,newChat,editBucket,defaultChatModes} from './spark-chats.mjs';
+import {chatTrash,manageChat,chatList,getChat,newChat,editBucket,defaultChatModes,originalChatSharing,sharedOriginalChat} from './spark-chats.mjs';
 import {gatheringOperation} from '../worker/acquisition-tools.mjs';
 import {comparisonIntent,sourceChoice,passageAction,coverageStatus,requestsStructuredOutput,decisionGuidance,coveredInputs,coverageBindingDiagnostics,requiresBuiltView,requestsProvisionalReview,startsFileCoverage,downloadRestriction,incompleteAcquisition} from './acquisition-workflow.mjs';
 import {DataAcquisition} from './data-acquisition.mjs';
@@ -36,7 +36,7 @@ import {OAuthBroker} from './connectors/oauth-broker.mjs';
 import {ConnectorRegistry} from './connectors/registry.mjs';
 import {xeroProvider,connectorCatalog} from './connectors/providers/xero.mjs';
 import {PlatformAdmin,adminConfiguration,connectorVaultKey} from './platform-admin.mjs';
-import {publicTurn,sourceBuildBudget,canAutoContinue,hasStagedWebModules} from './build-checkpoint.mjs';
+import {publicTurn,sourceBuildBudget,canAutoContinue,hasStagedWebModules,makeWebBuildPlan,advanceWebBuildPlan,WEB_PLAN_GUIDANCE} from './build-checkpoint.mjs';
 import {TerminalToolError,terminalToolGuard,terminalFailureMessage,toolErrorPayload} from './terminal-tools.mjs';
 import {ServiceKeyProfile} from './connectors/service-key.mjs';
 import {exaCatalog,migrateExaPolicy,validateExaSelection} from './connectors/providers/exa.mjs';
@@ -93,7 +93,7 @@ import {readScenarios} from './scenarios.mjs';
 import {sourceHistory,historicalSource,sourceExport,renameHistoricalRevision,prepareActivation,activateHistoricalRevision} from './history.mjs';
 import {openStorage} from './storage/open.mjs';
 import {seeds,EMPTY_SOURCE} from './seeds.mjs';
-import {compileCandidate,embeddedUploadedObservations,sourceObservationDiagnostics,inspectUploadedReads,literalUploadedDatasetNames,uploadedDatasetDiagnostics,comparisonSourceStrings,hasStaticComparisonFigures,literalUploadedQueries} from './compiler.mjs';
+import {compileCandidate,fixedInlineThemeDiagnostics,embeddedUploadedObservations,sourceObservationDiagnostics,inspectUploadedReads,literalUploadedDatasetNames,uploadedDatasetDiagnostics,comparisonSourceStrings,hasStaticComparisonFigures,literalUploadedQueries} from './compiler.mjs';
 import {isPdfComparison,reportComparison,comparisonBindings,reviewablePdfTable} from './report-comparison.mjs';
 import {PiPool} from './pi.mjs';
 import {AGENT_GUIDANCE_VERSION,PI_SYSTEM_PROMPT} from './agent-guidance.mjs';
@@ -349,9 +349,49 @@ async function processTurn(turn,mode,dataDecision){
   await saveEvidenceCheckpoint();
  }}):null;
  const checkpointNative=async()=>{if(sparkKind!=='presentation')return;turn.checkpoint={...(turn.checkpoint??{}),version:1,originalPrompt:turn.checkpoint?.originalPrompt??turn.prompt,source:candidate?.source,project:nativeProject,dataVersion:initialDataVersion,dataSelection:turn.dataSelection??null,...(research?.entries?.length?{presentationSources:research.id}:{})};await saveEvidenceCheckpoint()};
+ let buildPlan=turn.checkpoint?.buildPlan??null,checkedPlanDraft=turn.checkpoint?.checkedPlanDraft??null;
+ const planReply=turn.checkpoint?.planReply;
+ const savePlan=async()=>{
+  turn.checkpoint={...(turn.checkpoint??{}),version:1,originalPrompt:requestIntent,dataVersion:initialDataVersion,
+   dataSelection:turn.dataSelection??null,source:editingSource,modules:editingModules,stagedModules,buildPlan,checkedPlanDraft,webImportUrls:[...webImportUrls]};
+  await saveEvidenceCheckpoint();
+  await event(turn,{type:'build-plan',plan:buildPlan});
+ };
  const context={turn,controller,model:turn.model,onModelBudget:error=>{modelPause=error},onModelRequest:metadata=>{progress.status('Waiting for the model response');return event(turn,{type:'model-request',...metadata})},invoke:async(operation,payload)=>fileImports.withScope(async()=>{
   if(controller.signal.aborted||(await store.getTurn(turn.id))?.status!=='running')throw new Fault(409,'Turn cancelled');
   await store.authorize(turn.user,turn.artefact,['update','search','select','live-query','data-mode'].includes(operation)?'edit':operation==='source'?'source':'view');
+  if(operation==='web-build-plan'){
+   if(sparkKind!=='web')throw new Fault(400,'Build plans are available for Web App Sparks');
+   await store.authorize(turn.user,turn.artefact,'edit');
+   if(payload.action==='inspect')return {plan:buildPlan};
+   if(payload.action==='create'){
+    if(buildPlan||attempts||candidate)throw new Fault(409,'Create the plan before changing the app');
+    buildPlan=makeWebBuildPlan(payload);
+   }else{
+    const nextDraft=candidate?{source:candidate.source,modules:editingModules}:null;
+    const matchesChecked=JSON.stringify(nextDraft)===JSON.stringify(checkedPlanDraft);
+    const checkedUpdate=!!nextDraft&&(payload.action==='verify'?matchesChecked:!matchesChecked);
+    const nextPlan=advanceWebBuildPlan(buildPlan,payload,{checkedUpdate});
+    if(payload.action==='verify'){
+     const diagnostics=fixedInlineThemeDiagnostics(candidate.source);
+     if(diagnostics.length){
+      buildPlan=advanceWebBuildPlan(buildPlan,{action:'repair',step:buildPlan.steps.length,evidence:diagnostics.join(' ')});
+      await savePlan();
+      return {ok:false,plan:buildPlan,diagnostics};
+     }
+    }
+    buildPlan=nextPlan;
+    if(payload.action==='check_step')checkedPlanDraft=structuredClone(nextDraft);
+    if(buildPlan.review.status==='checked')lastRejection=null;
+   }
+   await savePlan();
+   return {plan:buildPlan};
+  }
+  if(operation==='update'&&buildPlan){
+   const restoring=!candidate&&payload?.source===checkedPlanDraft?.source&&!payload?.patches&&!payload?.files;
+   if(['blocked','checked'].includes(buildPlan.review.status)&&!restoring)throw new Fault(409,'This plan is no longer accepting edits');
+   if(buildPlan.steps.every(step=>step.status==='checked')&&!restoring)throw new Fault(409,'Verify the checked draft or reopen a failed step before editing');
+  }
   if(dataAuthoring&&['configure-file-dataset','suggest-file-dataset','collect-pdf-fields','find-pdf-candidates'].includes(operation))extendFileBudget();
   if(dataAuthoring&&!coveragePlanId&&requestsStructuredOutput(requestIntent)&&
    (['read-artefact-files','import-artefact-file','find-pdf-candidates','suggest-file-dataset'].includes(operation)||operation==='query'&&payload.dataset==='exa')){
@@ -804,7 +844,7 @@ async function processTurn(turn,mode,dataDecision){
     sourcePause=Object.assign(new Fault(429,'This build reached its source edit safety limit. Pending work is saved for resume.'),{code:'BUILD_SOURCE_PAUSED'});
     throw sourcePause;
    }
-   try{const next=updateWebProject({source:editingSource??(await store.revision(turn.base))?.source??EMPTY_SOURCE,modules:editingModules},payload,{newProject:!turn.base});editingSource=next.source;editingModules=next.modules;if(next.stageOnly){candidate=null;stagedModules=true;turn.checkpoint={version:1,webImportUrls:[...webImportUrls],originalPrompt:turn.checkpoint?.originalPrompt??turn.prompt,source:editingSource,modules:editingModules,dataSelection:turn.dataSelection??null,dataVersion:initialDataVersion,stagedModules:true};await saveEvidenceCheckpoint();return {ok:true,stageOnly:true,previewChanged:false,requiresCheckedUpdate:true,guidance:'Module staged. Before writing App.tsx, make sure the preparation returns the rows, filtered series and totals the dashboard needs. Keep filtering, joins and aggregation in the preparation. App.tsx should query the verified datasets and render the prepared outputs. Submit a checked update to finish.'}}stagedModules=false;payload={source:editingSource}}catch(e){
+   try{const next=updateWebProject({source:editingSource??(await store.revision(turn.base))?.source??EMPTY_SOURCE,modules:editingModules},payload,{newProject:!turn.base});editingSource=next.source;editingModules=next.modules;if(next.stageOnly){candidate=null;stagedModules=true;turn.checkpoint={...turn.checkpoint,version:1,webImportUrls:[...webImportUrls],originalPrompt:turn.checkpoint?.originalPrompt??turn.prompt,source:editingSource,modules:editingModules,dataSelection:turn.dataSelection??null,dataVersion:initialDataVersion,stagedModules:true};await saveEvidenceCheckpoint();return {ok:true,stageOnly:true,previewChanged:false,requiresCheckedUpdate:true,guidance:'Module staged. Before writing App.tsx, make sure the preparation returns the rows, filtered series and totals the dashboard needs. Keep filtering, joins and aggregation in the preparation. App.tsx should query the verified datasets and render the prepared outputs. Submit a checked update to finish.'}}stagedModules=false;payload={source:editingSource}}catch(e){
     candidate=null;lastRejection=e;repairDiagnostics=[e.message];
     event(turn,{type:'diagnostics',diagnostics:repairDiagnostics});
     if(sourceBudget.checked(false)){
@@ -966,7 +1006,26 @@ async function processTurn(turn,mode,dataDecision){
    };
    const continuation=sparkKind==='workbook'?`Continue the paused workbook. Original request: ${turn.checkpoint?.originalPrompt}. Read read_source and inspect_workbook to see retained pending files. Continue only missing edits; do not recreate completed sheets.`:sparkKind==='presentation'?`Continue the paused presentation without restarting completed preparation. Original request: ${turn.checkpoint?.originalPrompt}. User layout direction: ${recovery?.state?.userDirection??'continue the saved work'}. Use read_source.prepared. If status is assembling, continue only missing batches/notes with append_presentation_elements/set_presentation_notes, then finish_presentation; accepted batches are retained. Otherwise use presentation_recovery to inspect and patch/retry the durable draft. Do not recreate a rejected deck from memory. Active base revision ${turn.base??'none'}.`:`Continue the paused request without restarting completed research. Original request: ${turn.checkpoint?.originalPrompt}. The pending source and data selection have been restored; use read_source to inspect that pending source (not the unchanged preview). Continue from the session history, correct any incomplete work, and finish the update. ${stagedModules?'Data modules were staged. Finish one working slice of the interface and submit its App.tsx as a checked update before expanding the build. Load any displayed connected records through the SDK at runtime. ':''}For uploaded data, verify saved dataset bindings before updating. Saved diagnostics: ${JSON.stringify(repairDiagnostics)}. Active base revision ${turn.base??'none'}.`;
    const comparisonWorkflow=comparisonRequired&&coveragePlanId?' For mixed-format sources, compose_uploaded_dataset can assemble the selected measures across original extracts. Bind the combined dataset for each required subject and read it in the dashboard.':comparisonRequired?' This request requires prepare_report_comparison before update_artefact. First use collect_candidate_fields across all reports with two or three concepts from the brief. Assess the returned inventories together for common measures and relevant single-source fields, considering definition, units, period and reporting scope. Then start plan_file_extraction with the selected fields, target dataset name and source subjects. Use fieldId on searches and captures to record coverage. Resolve every planned field. Record unavailable or incompatible with a reason only after searching and inspecting candidates. A missing extract does not establish absence. Reuse available saved table extracts. For missing counterparts, search one exact metric phrase at a time, e.g. search net sales and turnover in separate calls. Preview and save table candidate IDs using lower-case dataset names. Inspect exact series and periods with prepare_report_comparison({datasets:[...]}) and validate the checklist before writing any source. Use one exact shared period instead of a range. When the brief leaves the year open, use the most recent shared period. The successful tool saves a combined dataset. Read its returned dataset name with useQuery({dataset:"uploaded-file",name:"report_comparison",limit:100}) to build the comparison table. Each row includes measure, period, subject, display, value, unit, currency and basis. Read display after checking its type. Individual verified cell queries remain available. Use a simple side-by-side table first. Leave supporting extracts with unverified units or scope in Datasets.':'';
-   await runPrompt(priorChat+'Current date: '+new Date().toISOString().slice(0,10)+'. '+decisionGuidance(dataDecision)+(explicitReview?'Downloads are restricted. Use acquire_data plan and propose to open the actual review card from retained evidence. ':'')+'For latest results verify reporting dates from current sources; do not assume a year from model memory. '+(turn.resumeOf?continuation+comparisonWorkflow:`Active base revision ${turn.base??'none'}. Re-read current source; prior session context may be stale.${comparisonWorkflow} Request: ${turn.prompt}`));
+   if(buildPlan?.review.status==='blocked'){
+    buildPlan={...buildPlan,review:{...buildPlan.review,status:'queued',repairs:0}};
+    await savePlan();
+   }
+   const planGuide=sparkKind==='web'?WEB_PLAN_GUIDANCE:'';
+   await runPrompt(priorChat+planGuide+(planReply?'User clarification on the blocked step: '+planReply+' ': '')+(buildPlan?'Saved plan: '+JSON.stringify(buildPlan)+' ': '')+'Current date: '+new Date().toISOString().slice(0,10)+'. '+decisionGuidance(dataDecision)+(explicitReview?'Downloads are restricted. Use acquire_data plan and propose to open the actual review card from retained evidence. ':'')+'For latest results verify reporting dates from current sources; do not assume a year from model memory. '+(turn.resumeOf?continuation+comparisonWorkflow:`Active base revision ${turn.base??'none'}. Re-read current source; prior session context may be stale.${comparisonWorkflow} Request: ${turn.prompt}`));
+   if(sparkKind==='web'&&!buildPlan&&!candidate&&!attempts&&turn.events.some(e=>e.type==='output-limit')&&
+     authoringTurnBudget(buildModel??{})-(Date.now()-turn.started)>20000){
+    await runPrompt('Your previous response hit the output limit before editing. Reassess the request against the current source. Try a targeted patch for one cohesive change. If separate checked milestones are needed, create web_build_plan with the reason, then complete the first small patch. Avoid regenerating the entire app.');
+   }
+   for(let pass=0;buildPlan&&!['blocked','checked'].includes(buildPlan.review.status)&&pass<8&&!sourcePause&&!modelPause&&
+      !controller.signal.aborted&&authoringTurnBudget(buildModel??{})-(Date.now()-turn.started)>15000;pass++){
+    const previous=buildPlan;
+    await runPrompt('Continue the saved Web App plan in order. Check only the next step or complete final verification by reusing recorded passing evidence and checking outstanding requirements and cross-step interactions. If verification flags a correctable issue, use repair and fix the affected step. Current plan: '+JSON.stringify(buildPlan));
+    if(previous===buildPlan)break;
+   }
+   if(buildPlan&&buildPlan.review.status!=='checked'){
+    const reason=buildPlan.review.status==='blocked'?buildPlan.review.evidence:'Your checked plan steps are saved. Resume to continue the remaining work.';
+    throw Object.assign(Error(reason),{code:'BUILD_SOURCE_PAUSED'});
+   }
    if(!coveragePlanId&&failedWebDownloads.size&&acquisitionActive&&!downloadRestriction(requestIntent)&&!sourcePause&&!modelPause&&!controller.signal.aborted&&authoringTurnBudget(buildModel??{})-(Date.now()-turn.started)>20000){
     await event(turn,{type:'acquisition-recovery',reason:'unplanned-web-failure'});
     await runPrompt('The requested data is still missing after an original failed. Declare the missing requirement in acquire_data plan, then try unused original sources and recover by a different search route. Continue the original request.');
@@ -1077,6 +1136,12 @@ async function processTurn(turn,mode,dataDecision){
   if((['BUILD_TIMEOUT','PRESENTATION_DECISION','BUILD_SOURCE_PAUSED','BUILD_MODEL_REQUEST_PAUSED'].includes(e.code))&&!guardedTools.failure){
    controller.abort();await context.invoke.drain();progress.pause();await progress.flush();await eventQueues.get(turn.id)?.catch(()=>{});
    turn.checkpoint={version:1,webImportUrls:[...webImportUrls],originalPrompt:turn.checkpoint?.originalPrompt??turn.prompt,source:editingSource,modules:editingModules,dataSelection:turn.dataSelection??null,dataVersion:initialDataVersion,...(sparkKind==='web'?{stagedModules}:{}),...(repairDiagnostics.length?{repairDiagnostics}:{}),...(e.code==='BUILD_SOURCE_PAUSED'?{sourceRepairPaused:true}:{}),...(e.code==='BUILD_MODEL_REQUEST_PAUSED'?{modelRequestPaused:true,...(e.modelRetryAt?{modelRetryAt:e.modelRetryAt}:{})}:{}),...(nativeProject?{project:nativeProject}:{}),...(recovery?.ref?{presentationDraft:recovery.ref}:{}),...(research?.entries?.length?{presentationSources:research.id}:{}),...(e.code==='PRESENTATION_DECISION'?{presentationDecision:e.decision}:{}),...(turn.checkpoint?.presentationReply?{presentationReply:turn.checkpoint.presentationReply}:{})};turn.resumable=true;
+   if(buildPlan){
+    turn.checkpoint.buildPlan=buildPlan;
+    turn.checkpoint.checkedPlanDraft=checkedPlanDraft;
+    if(planReply)turn.checkpoint.planReply=planReply;
+    if(checkedPlanDraft)Object.assign(turn.checkpoint,checkedPlanDraft,{stagedModules:false,repairDiagnostics:[]});
+   }
    if(uploadedSourceFiles.size)turn.checkpoint.uploadedSourceFiles=[...uploadedSourceFiles];
    turn.checkpoint.acquisitionActive=acquisitionActive;turn.checkpoint.coveragePlanId=coveragePlanId;turn.checkpoint.originalsOnly=originalsOnly;turn.checkpoint.needsCoveragePlan=needsCoveragePlan;turn.checkpoint.unplannedSave=unplannedSave;
    if(sourceEvidenceSeen)turn.checkpoint.sourceEvidenceSeen=true;
@@ -1534,6 +1599,21 @@ const server=http.createServer((req,res)=>fileImports.withScope(()=>identityRequ
    if(path==='/api/experiments/manage'&&req.method==='POST'){const body=await readBody(req);if(!body||typeof body.artefact!=='string')throw new Fault(400,'Spark required');const {artefact,...input}=body;if(input.sourceSettings?.exa)await validateExaSelection(connectorRegistry,user,input.sourceSettings.exa);if(input.sourceSettings?.mcpSources)await connectorRegistry.validateBindings(user,input.sourceSettings.mcpSources,input.sourceSettings.mcpTenants,(await store.artefact(artefact))?.mcpTenants??{});return json(res,200,await manageExperiment(store,user,artefact,input,{connected:!!discovery}))}
    if(path==='/api/analytics'&&req.method==='POST'){const body=await readBody(req);if(!body||typeof body.artefact!=='string')throw new Fault(400,'Spark required');const {artefact,...input}=body;return json(res,200,await analytics.invoke(user,artefact,input))}
    const artefact=url.searchParams.get('artefact');
+   if(path==='/api/original-chat/access'){
+    if(req.method==='GET')return json(res,200,await originalChatSharing(store,user,artefact,collaborationOptions));
+    if(req.method==='POST'){
+     const {artefact:id,...input}=await readBody(req,12000);
+     return json(res,200,await originalChatSharing(store,user,id,collaborationOptions,input));
+    }
+   }
+   if(path==='/api/original-chat'){
+    if(req.method==='GET')return json(res,200,await sharedOriginalChat(store,user,artefact,collaborationOptions,{before:url.searchParams.get('before')??undefined}));
+    if(req.method==='POST'){
+     const {artefact:id,reply,requestId}=await readBody(req,65000);
+     if(reply===undefined)throw new Fault(400,'Reply required');
+     return json(res,200,await sharedOriginalChat(store,user,id,collaborationOptions,{reply,requestId}));
+    }
+   }
    if(path==='/api/collaboration'&&req.method==='GET')return json(res,200,await collaborationSettings(store,user,artefact,collaborationOptions));
    if(path==='/api/collaboration/preview'&&req.method==='GET')return json(res,200,await personalRecordPreview(store,user,artefact,url.searchParams.get('type')));
    if(path==='/api/collaboration'&&req.method==='POST'){const body=await readBody(req);if(!body||typeof body.artefact!=='string')throw new Fault(400,'Spark required');const {artefact:id,...input}=body;await configureCollaboration(store,user,id,input,collaborationOptions);return json(res,200,await collaborationSettings(store,user,id,collaborationOptions))}
@@ -1590,6 +1670,7 @@ const server=http.createServer((req,res)=>fileImports.withScope(()=>identityRequ
    }
    if(path==='/api/turn/resume'&&req.method==='POST'){
     await editor(session);const body=await readBody(req);if(typeof body?.id!=='string'||body.reply!==undefined&&(typeof body.reply!=='string'||!body.reply.trim()||body.reply.length>1000))throw new Fault(400,'Paused build and a bounded reply are required');const parent=await store.getTurn(body.id);if(!parent||parent.user!==user)throw new Fault(404,'Paused build unavailable');await scopeForCheck(user,parent.artefact);await store.authorize(user,parent.artefact,'edit');
+    if(parent.checkpoint?.buildPlan?.review.status==='blocked'&&!body.reply)throw new Fault(400,'Reply to the blocked build plan before continuing');
     if(parent.checkpoint?.presentationDecision&&!body.reply)throw new Fault(400,'Choose how to change the layout before continuing');
     if(!parent.checkpoint||parent.kind!=='authoring')throw new Fault(409,'This request has no resumable build checkpoint');
     const preference=await authoringModels.preference(store,user,parent.artefact);
@@ -1598,7 +1679,7 @@ const server=http.createServer((req,res)=>fileImports.withScope(()=>identityRequ
      const scripted=(process.env.CHAT_STREAM_FIXTURE==='1'||process.env.PRESENTATION_FIXTURE==='1'||process.env.WORKBOOK_FIXTURE==='1')&&/^\.phase0\/browser-test-/.test(process.env.STATE_DIR??''),model=scripted?{provider:'fixture',id:'scripted',contextWindow:200000,maxTokens:65536,input:['text']}:await authoringModels.configured(preference.modelId,preference.settings);if(scripted)model.authoringSettings=preference.settings;if(!scripted)checkPromptContext(parent.checkpoint.originalPrompt,PI_SYSTEM_PROMPT,model,modelOutputLimit(model));
      modelSelection={version:preference.version,model};
     }
-    const {turn,duplicate}=await store.turn(user,parent.artefact,body.reply?'Continue the prepared slides: '+body.reply:'Resume the paused build',body.requestId,{resumeOf:parent.id,expectedBase:parent.base,modelSelection});if(!duplicate){if(body.reply){turn.checkpoint.presentationReply=body.reply;delete turn.checkpoint.presentationDecision;await store.saveBuildCheckpoint(turn,turn.checkpoint)}const task=processTurn(turn,'pi');processing.add(task);task.finally(()=>processing.delete(task))}return json(res,202,{id:turn.id,status:turn.status});
+    const {turn,duplicate}=await store.turn(user,parent.artefact,body.reply?(parent.checkpoint.buildPlan?'Continue the build plan: ':'Continue the prepared slides: ')+body.reply:'Resume the paused build',body.requestId,{resumeOf:parent.id,expectedBase:parent.base,modelSelection});if(!duplicate){if(body.reply){if(turn.checkpoint.buildPlan)turn.checkpoint.planReply=body.reply;else{turn.checkpoint.presentationReply=body.reply;delete turn.checkpoint.presentationDecision;}await store.saveBuildCheckpoint(turn,turn.checkpoint)}const task=processTurn(turn,'pi');processing.add(task);task.finally(()=>processing.delete(task))}return json(res,202,{id:turn.id,status:turn.status});
    }
    if(path==='/api/stop'&&req.method==='POST'){
     const body=await readBody(req),turn=await store.cancel(user,body.id);controllers.get(turn.id)?.abort();return json(res,200,{status:turn.status});

@@ -4,7 +4,7 @@ RUN pip install --no-cache-dir python-pptx==1.0.2 Pillow==11.3.0
 RUN apt-get update && apt-get install -y --no-install-recommends poppler-utils python3 python3-xlrd python3-openpyxl python3-defusedxml \
     && rm -rf /var/lib/apt/lists/*
 COPY read-upload.py /opt/sparks/read-upload.py
-LABEL org.sparks.file-reader="7"
+LABEL org.sparks.file-reader="8"
 COPY helpers /opt/hermes-office
 COPY fonts /usr/local/share/fonts/sparks
 ENV HOME=/tmp/native-home PYTHONDONTWRITEBYTECODE=1

@@ -62,7 +62,7 @@ async function parse(data, format, isolated, options=[]) {
  const [worker] = JSON.parse(inspected.stdout);
  const imageId = worker?.Id;
  const readerVersion=worker.Config?.Labels?.['org.sparks.file-reader'];
- if(!/^sha256:[a-f0-9]{64}$/.test(imageId)||!['1','2','3','4','5','6','7'].includes(readerVersion)||(continuous&&Number(readerVersion)<7)||(format==='html-document'&&Number(readerVersion)<6)||
+ if(!/^sha256:[a-f0-9]{64}$/.test(imageId)||!['1','2','3','4','5','6','7','8'].includes(readerVersion)||(Number(readerVersion)<8&&['pdf-info','pdf-range'].includes(format))||(continuous&&Number(readerVersion)<7)||(format==='html-document'&&Number(readerVersion)<6)||
     (Number(readerVersion)<5&&(data.length>16*1024**2||['json','html','htm'].includes(format)))||(format==='pdf-image'&&readerVersion==='1')||
     (format==='pdf-text-region'&&Number(readerVersion)<3)||(format==='pdf-layout'&&Number(readerVersion)<4))
   throw new Fault(503,'Update the pinned native worker image to enable this file reader.');
@@ -99,9 +99,34 @@ function runReader(command,args,data,env,maxOutput) {
  });
 }
 
+async function indexPdf(bytes,isolated,objects){
+ const {pages}=await parse(bytes,'pdf-info',isolated);
+ if(!Number.isSafeInteger(pages)||pages<1)throw new Fault(422,'Could not determine the PDF page count');
+ const index={pages,segments:[],missing:[]},sections=[],end=Math.min(pages,500);
+ async function indexRange(from,to,canSplit){
+  let content;
+  try{content=await parse(bytes,'pdf-range',isolated,[String(from),String(to)])}
+  catch(error){
+   if(error.status!==422)throw error;
+   if(canSplit&&from<to){
+    const mid=Math.floor((from+to)/2);
+    await indexRange(from,mid,false);
+    await indexRange(mid+1,to,false);
+   }else index.missing.push({from,to});
+   return;
+  }
+  const parsed=await objects.put(Buffer.from(JSON.stringify(content)),'application/json');
+  index.segments.push({from,to,parsed});
+  sections.push(...content.map(({label,rows})=>({label,rows:rows.length})));
+ }
+ for(let from=1;from<=end;from+=25)await indexRange(from,Math.min(from+24,end),true);
+ if(end<pages)index.missing.push({from:end+1,to:pages});
+ return {index,sections};
+}
+
 const text = row => row.map(value => String(value ?? '')).join(' | ');
-const describe = ({id,name,format,uploadedAt,original,sections,source,malwareScan}) =>
- ({id,name,format,uploadedAt,sha256:original.sha256,sections,...(source?{source}:{}),...(malwareScan?{malwareScan}:{})});
+const describe = ({id,name,format,uploadedAt,original,sections,source,malwareScan,pdfIndex}) =>
+ ({id,name,format,uploadedAt,sha256:original.sha256,sections,...(pdfIndex?{pdfCoverage:{pages:pdfIndex.pages,missing:pdfIndex.missing}}:{}),...(source?{source}:{}),...(malwareScan?{malwareScan}:{})});
 const types = new Set(['text','number','boolean','date']);
 function specFor(input, sections) {
  if(!inputKeys(input,['section','startRow','endRow','headerRow','columns','corrections','delimiter','splitColumns','excludeLabels','labelColumn']) ||
@@ -369,15 +394,18 @@ export class ArtefactFiles {
   if(existing) return describe(existing);
   if(current.files.length >= 20) throw new Fault(413,'A Spark can hold up to 20 files');
   if(this.parsing >= 2) throw new Fault(429,'File readers are busy. Try again shortly.');
-  let content;
+  let content,pdf;
   this.parsing++;
-  try {content = await parse(bytes,format,this.isolated||isolated)}
+  try {
+   if(format==='pdf')pdf=await indexPdf(bytes,this.isolated||isolated,this.objects);
+   else content=await parse(bytes,format,this.isolated||isolated);
+  }
   finally {this.parsing--}
   if(source?.kind==='mcp'){if(!this.sourceAccess)throw new Fault(503,'Imported source access verification is unavailable');await this.sourceAccess(user,id,source)}
   const [original,parsed] = await Promise.all([this.objects.put(bytes,'application/octet-stream'),
-   this.objects.put(Buffer.from(JSON.stringify(content)),'application/json')]);
-  const file = {id:idForFile,name,format,original,parsed,malwareScan,...(source?{source:{...source,processing:'isolated-reader',malwareScan:malwareScan.status}}:{}),uploadedAt:new Date().toISOString(),
-   sections:content.map(({label,rows}) => ({label,rows:rows.length}))};
+   pdf?null:this.objects.put(Buffer.from(JSON.stringify(content)),'application/json')]);
+  const file = {id:idForFile,name,format,original,...(pdf?{pdfIndex:pdf.index}:{parsed}),malwareScan,...(source?{source:{...source,processing:'isolated-reader',malwareScan:malwareScan.status}}:{}),uploadedAt:new Date().toISOString(),
+   sections:pdf?.sections??content.map(({label,rows}) => ({label,rows:rows.length}))};
   return this.store.recordTransaction(id,user,async c => {
    const state = await this.state(user,id,'edit',c);
    const existing = state.files.find(file => file.id === idForFile);
@@ -394,7 +422,10 @@ export class ArtefactFiles {
  }
  async content(file) {
   await this.scanOriginal(file);
-  return JSON.parse((await this.objects.get(file.parsed)).toString());
+  if(!file.pdfIndex)return JSON.parse((await this.objects.get(file.parsed)).toString());
+  const sections=[];
+  for(const segment of file.pdfIndex.segments)sections.push(...JSON.parse((await this.objects.get(segment.parsed)).toString()));
+  return sections;
  }
  async scanOriginal(file){if(this.scanner)return this.scanner.scan(await this.objects.get(file.original))}
  async removeFile(user,id,input) {

@@ -823,3 +823,37 @@ test('embedded observation diagnostics give file-local positions without repeati
  assert.match(diagnostics[0],/data\/prepare\.ts:1:21–4, data\/fallback\.ts:1:23/);
  assert.doesNotMatch(diagnostics[0],/App\.tsx|11111|22222|33333|44444/);
 });
+
+test('PDF uploads index multiple ranges while keeping original page numbers and source reads',async t=>{
+ const env={...process.env,PATH:'/usr/local/bin:/opt/homebrew/bin:'+process.env.PATH};
+ if(['pdfinfo','pdftotext'].some(command=>spawnSync(command,['-v'],{env}).error))return t.skip('Poppler readers unavailable');
+ const dir=await mkdtemp(join(tmpdir(),'sparks-pdf-ranges-'));
+ const store=new Store(dir),objects=localFileObjects(join(dir,'objects'));
+ t.after(async()=>{await store.close();await rm(dir,{recursive:true,force:true})});
+ const files=new ArtefactFiles(store,objects);
+ const pageIds=Array.from({length:27},(_,index)=>4+index*2);
+ const parts=['<< /Type /Catalog /Pages 2 0 R >>',
+  '<< /Type /Pages /Count 27 /Kids ['+pageIds.map(id=>id+' 0 R').join(' ')+'] >>',
+  '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'];
+ for(const [index,id] of pageIds.entries()){
+  const content=index===24?'':`BT /F1 12 Tf 20 200 Td (Record ${index+1}) Tj ET`;
+  parts.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 420 420] /Contents ${id+1} 0 R /Resources << /Font << /F1 3 0 R >> >> >>`);
+  parts.push(`<< /Length ${content.length} >>\nstream\n${content}\nendstream`);
+ }
+ let pdf='%PDF-1.4\n';
+ const offsets=parts.map((part,index)=>{
+  const offset=Buffer.byteLength(pdf);
+  pdf+=`${index+1} 0 obj\n${part}\nendobj\n`;
+  return offset;
+ });
+ const xref=Buffer.byteLength(pdf);
+ pdf+=`xref\n0 ${parts.length+1}\n0000000000 65535 f \n${offsets.map(offset=>String(offset).padStart(10,'0')+' 00000 n \n').join('')}trailer\n<< /Size ${parts.length+1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+ const uploaded=await files.upload('full','dashboard',{name:'ranges.pdf',bytes:Buffer.from(pdf).toString('base64')});
+ assert.deepEqual(uploaded.pdfCoverage,{pages:27,missing:[]});
+ assert.equal(uploaded.sections.length,26);
+ assert.equal(uploaded.sections[24].label,'Page 26');
+ const saved=(await store.recordRead('operation','','artefact-files:dashboard')).files[0];
+ assert.deepEqual(saved.pdfIndex.segments.map(({from,to})=>[from,to]),[[1,25],[26,27]]);
+ const result=await files.raw('full','dashboard',{fileId:uploaded.id,query:'Record 26'});
+ assert.equal(result.matches[0].section,25);
+});

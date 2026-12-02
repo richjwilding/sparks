@@ -9,8 +9,9 @@ import {MarkdownMessage} from './chat';
 
 type Chat={id:string;title:string;type:'edit'|'discuss'};
 type Api=(path:string,body?:any)=>Promise<any>;
-export function ChatPicker({threads,current,artefact,published=false,canEdit=false,editOnly=false,toolbar=false,onSelect,api}:{threads:Chat[];current:string;artefact:string;published?:boolean;canEdit?:boolean;editOnly?:boolean;toolbar?:boolean;onSelect:(id:string,deletedCurrent?:boolean)=>void;api:Api}){
+export function ChatPicker({threads,current,artefact,published=false,canEdit=false,editOnly=false,toolbar=false,canShareOriginal=false,onSelect,api}:{threads:Chat[];current:string;artefact:string;published?:boolean;canEdit?:boolean;editOnly?:boolean;toolbar?:boolean;canShareOriginal?:boolean;onSelect:(id:string,deletedCurrent?:boolean)=>void;api:Api}){
  const [creating,setCreating]=useState(false),[type,setType]=useState<Chat['type']>('discuss'),[title,setTitle]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const [sharingOriginal,setSharingOriginal]=useState(false);
  const [trash,setTrash]=useState<(Chat&{deletedAt:string})[]|null>(null);
  const trashDialog=useRef<HTMLDialogElement>(null);
  const currentThread=threads.find(t=>t.id===current);
@@ -50,10 +51,12 @@ export function ChatPicker({threads,current,artefact,published=false,canEdit=fal
    <div className="conversation-options">{threads.map(t=><Menu.Item key={t.id} textValue={t.title} onSelect={()=>onSelect(t.id)}>
     {t.type==='edit'?<SquarePen size={15}/>:<MessageCircle size={15}/>}<span>{t.title}</span>{t.id===current&&<Check size={14} aria-label="Current conversation"/>}
    </Menu.Item>)}</div>
+   {canShareOriginal&&!published&&<Menu.Item onSelect={()=>setSharingOriginal(true)}>Share Original chat</Menu.Item>}
    <Menu.Separator/><Menu.Item onSelect={()=>{setTitle('');setError('');setType('discuss');setCreating(true)}}><Plus size={15}/>{editOnly?'New editing chat':'New chat'}</Menu.Item>
    {!editOnly&&<>{currentThread&&current!=='original'&&<Menu.Item disabled={busy} onSelect={()=>void changeChat(currentThread,'trash')}><Trash2 size={15}/>Move current chat to trash</Menu.Item>}
    <Menu.Item disabled={busy} onSelect={()=>void openTrash()}><Trash2 size={15}/>Chat trash</Menu.Item></>}
   </Menu.Content></Menu.Portal></Menu.Root>
+ {sharingOriginal&&<OriginalChatSharingDialog artefact={artefact} api={api} close={()=>setSharingOriginal(false)}/>}
  {error&&!creating&&trash===null&&<small role="alert">{error}</small>}
  {trash!==null&&createPortal(<dialog ref={trashDialog} aria-label="Chat trash" className="new-chat-dialog" onCancel={()=>setTrash(null)}>
   <DialogHeader title="Chat trash" label="Close chat trash" close={()=>setTrash(null)}/>
@@ -253,4 +256,105 @@ export function Discussion({artefact,chat,published=false,api,onReviewDataset,st
   <div className="composer-bottom">{modelChoices.length>1&&<select aria-label="Discussion model" disabled={busy||active} value={modelRef||modelChoices[0].id} onChange={e=>{submission.current=null;setModelRef(e.target.value)}}>{modelChoices.map(m=><option key={m.id} value={m.id}>{m.name} · {m.provider}</option>)}</select>}{active?<button type="button" className="send stop" onClick={()=>void api(path,{artefact,chatId:chat,action:'stop',id:job.id}).catch(e=>setError(String(e)))}>Stop</button>:
    <button type="submit" className="send" aria-label="Send message" disabled={busy||!text.trim()}>↑</button>}</div>
  </form><small>Enter to send · Shift + Enter for a new line</small></div></div>
+}
+
+type OriginalAccess='none'|'read'|'write';
+type OriginalSharing={version:number;people:{id:string;label:string}[];grants:{user:string;mode:OriginalAccess}[]};
+type SharedOriginal={title:string;owner:boolean;mode:OriginalAccess;before:number|null;messages:{id:string;role:'user'|'assistant';text:string}[];replies:{id:string;author:string;text:string;created:string}[]};
+const originalChatPath=(artefact:string)=>'/?originalChat='+encodeURIComponent(artefact);
+
+function OriginalChatSharingDialog({artefact,api,close}:{artefact:string;api:Api;close:()=>void}){
+ const dialog=useRef<HTMLDialogElement>(null);
+ const [settings,setSettings]=useState<OriginalSharing|null>(null),[grants,setGrants]=useState<Record<string,OriginalAccess>>({});
+ const [busy,setBusy]=useState(false),[feedback,setFeedback]=useState(''),[error,setError]=useState('');
+ const install=(value:OriginalSharing)=>{setSettings(value);setGrants(Object.fromEntries(value.grants.map(g=>[g.user,g.mode])))};
+ useEffect(()=>{
+  dialog.current?.showModal();
+  let current=true;
+  void api('/api/original-chat/access?artefact='+encodeURIComponent(artefact))
+   .then(value=>{if(current)install(value)},e=>{if(current)setError(e.message)});
+  return()=>{current=false};
+ },[artefact,api]);
+ async function save(event:React.FormEvent){
+  event.preventDefault();
+  if(!settings||busy)return;
+  setBusy(true);setError('');setFeedback('');
+  try{
+   const entries=settings.people.flatMap(({id})=>grants[id]&&grants[id]!=='none'?[{user:id,mode:grants[id]}]:[]);
+   install(await api('/api/original-chat/access',{artefact,expectedVersion:settings.version,grants:entries}));
+   setFeedback('Original chat access saved.');
+  }catch(e){setError((e as Error).message)}finally{setBusy(false)}
+ }
+ return createPortal(<dialog ref={dialog} className="new-chat-dialog" aria-label="Share Original chat" onCancel={close}>
+  <DialogHeader title="Share Original chat" label="Close chat sharing" close={close}/>
+  <p>Invite people to read the past and future messages in Original chat. Write lets them post replies here.</p>
+  {error&&<p role="alert">{error}</p>}
+  {feedback&&<p role="status">{feedback}</p>}
+  {settings?<form onSubmit={save}>
+   {settings.people.map(person=><label key={person.id}>{person.label}<select value={grants[person.id]??'none'} disabled={busy}
+    onChange={e=>setGrants({...grants,[person.id]:e.target.value as OriginalAccess})}>
+    <option value="none">None</option><option value="read">Read-only</option><option value="write">Write</option>
+   </select></label>)}
+   <div className="dialog-actions"><button type="submit" disabled={busy}>Save access</button></div>
+  </form>:!error&&<p role="status">Loading people…</p>}
+  <p><a href={originalChatPath(artefact)} target="_blank" rel="noreferrer">Open shared chat</a>{' · '}
+   <button type="button" onClick={()=>void navigator.clipboard.writeText(new URL(originalChatPath(artefact),location.origin).href)
+    .then(()=>setFeedback('Chat link copied.'),()=>setError('Could not copy the chat link.'))}>Copy link</button>
+  </p>
+ </dialog>,document.body);
+}
+
+export function SharedOriginalChatView({artefact,api,signIn}:{artefact:string;api:Api;signIn:(url:string)=>string}){
+ const [data,setData]=useState<SharedOriginal|null>(null),[login,setLogin]=useState(''),[error,setError]=useState('');
+ const [reply,setReply]=useState(''),[busy,setBusy]=useState(false),[loading,setLoading]=useState(true);
+ const endpoint='/api/original-chat?artefact='+encodeURIComponent(artefact);
+ const request=useRef<{text:string;id:string}|null>(null);
+ async function load(before?:number){
+  setBusy(true);setError('');
+  try{
+   const next:SharedOriginal=await api(endpoint+(before===undefined?'':'&before='+before));
+   setData(old=>before===undefined||!old?next:{...next,messages:[...next.messages,...old.messages]});
+  }catch(e){
+   const failure=e as Error&{status?:number};
+   if([401,403,404].includes(failure.status??0))setData(null);
+   if(failure.status===401){
+    try{const auth=await api('/api/auth');if(auth.loginUrl)setLogin(signIn(auth.loginUrl));else setError(failure.message)}
+    catch{setError(failure.message)}
+   }else setError(failure.message);
+  }finally{setLoading(false);setBusy(false)}
+ }
+ useEffect(()=>{void load()},[endpoint]);
+ async function send(event:React.FormEvent){
+  event.preventDefault();
+  if(busy||!reply.trim())return;
+  setBusy(true);setError('');
+  try{
+   if(request.current?.text!==reply)request.current={text:reply,id:crypto.randomUUID()};
+   const next=await api('/api/original-chat',{artefact,reply,requestId:request.current.id});
+   setData(old=>old?{...old,replies:next.replies,mode:next.mode}:next);
+   request.current=null;setReply('');
+  }catch(e){
+   const failure=e as Error&{status?:number};
+   if([401,403,404].includes(failure.status??0))await load();
+   else setError(failure.message);
+  }finally{setBusy(false)}
+ }
+ return <main className="shared-original-view">
+  <header><a href="/">Open Studio</a><h1>{data?data.title+' · Original chat':'Original chat'}</h1></header>
+  {loading&&<p role="status">Loading chat…</p>}
+  {login&&<p><a href={login}>Sign in to open the shared chat</a></p>}
+  {error&&<p role="alert">{error}</p>}
+  {data&&<>
+   <button type="button" disabled={busy} onClick={()=>void load()}>Refresh chat</button>
+   {data.before!==null&&<button type="button" disabled={busy} onClick={()=>void load(data.before!)}>Earlier messages</button>}
+   <section aria-label="Original messages">{data.messages.length?data.messages.map(message=><article className={'message '+message.role} key={message.id}>
+    <strong>{message.role==='user'?'Spark owner':'Pi'}</strong><MarkdownMessage text={message.text}/>
+   </article>):<p>No original messages yet.</p>}</section>
+   <section aria-label="Shared replies"><h2>Shared replies</h2>
+    {data.replies.map(item=><article className="message" key={item.id}><strong>{item.author}</strong><p>{item.text}</p></article>)}
+    {data.mode==='write'&&<form onSubmit={send}><label>Reply<textarea value={reply} maxLength={12000} onChange={e=>setReply(e.target.value)}/></label>
+     <button type="submit" disabled={busy||!reply.trim()}>Post reply</button></form>}
+   </section>
+  </>}
+ </main>;
 }

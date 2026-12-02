@@ -46,6 +46,10 @@ Build and verify a release-specific image first. Check for queued/running work, 
 
 `node --test tests/integration/app-container.test.mjs` runs an invented-data Docker/PG/S3 case in a disposable schema: real compiler/Pi/native siblings, a scoped test relay, sandboxed PPTX review, forbidden-host rejection, persistent records/objects and app restart. It makes no model calls, source reads or real-user sign-in claims. Set `APP_ENGINE_SOCKET`, `APP_IMAGE`, `WORKER_IMAGE`, `DOCUMENT_WORKER_IMAGE` and `APP_TEST_PORT` if needed. Real source ACL, colleague login and remote rollout gates remain separate.
 
+## PDF indexing
+
+PDF text extraction uses independently bounded page ranges and persists the index in separate objects. Build and pin document-reader protocol 8 or later with an app that uses this index. During rollback, a pre-range app can serve its earlier uploads. PDFs indexed by the new app require the newer app to open their text index. Preserve the original PDF and all index objects in the backup.
+
 ## Python analysis worker
 
 Build the separate [analysis image](python-analysis.md) with `CONTAINER_ENGINE=docker npm run build:analysis`. Add its immutable image reference as `ANALYSIS_WORKER_IMAGE` to the protected service profile and release manifest. It runs as a sibling container using stdin/stdout, without mounts or credentials. Retain old image IDs while saved Live analysis recipes/publications depend on them. Changing the application image does not install or replace this worker automatically.

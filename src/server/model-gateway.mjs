@@ -56,6 +56,51 @@ function stableCachePrefix(messages){
  if(lastText<0)return messages;
  return messages.map((item,i)=>i!==index?item:{...item,content:content.map((part,j)=>j===lastText?{...part,cache_control:{type:'ephemeral'}}:part)});
 }
+const compactableGuidance=new Set(['read_sdk_guidance','read_skill']);
+const exactAcquisitionSnapshots=new Set(['acquire_data','import_artefact_file','configure_file_dataset','compose_uploaded_dataset']);
+
+// Keep decisions and exact evidence in tool messages. Only trim old guidance
+// and acquisition state already superseded by a newer version of the same plan.
+export function compactAuthoringToolHistory(messages){
+ if(!Array.isArray(messages))return messages;
+ const start=messages.findIndex(message=>message.role==='user');
+ if(start<0)return messages;
+ const calls=new Map();
+ for(const message of messages.slice(start))
+  for(const call of message.tool_calls??[])if(call.function)calls.set(call.id,call.function);
+ const results=messages.flatMap((message,index)=>{
+  if(index<=start||message.role!=='tool'||typeof message.content!=='string')return [];
+  return [{message,index,call:calls.get(message.tool_call_id)}];
+ });
+ const recent=results.slice(-5);
+ const latestVersions=new Map();
+ const replacements=new Map();
+ for(const {message,index,call} of results.reverse()){
+  if(!call||!exactAcquisitionSnapshots.has(call.name)&&!compactableGuidance.has(call.name))continue;
+  let value;
+  try{value=JSON.parse(message.content)}catch{continue}
+  if(!value||Array.isArray(value)||typeof value!=='object'||value.ok===false||value.error||value.blockedBy||value.diagnostics?.length)continue;
+  const state=value.acquisition;
+  const plan=state?.planId??null,version=state?.expectedVersion;
+  const superseded=Number.isSafeInteger(version)&&(latestVersions.get(plan)??-1)>=version;
+  if(exactAcquisitionSnapshots.has(call.name)&&Number.isSafeInteger(version)&&!value.untrustedExternalSource)
+   latestVersions.set(plan,Math.max(version,latestVersions.get(plan)??-1));
+  if(recent.some(result=>result.index===index)||message.content.length<6000)continue;
+  let receipt;
+  if(exactAcquisitionSnapshots.has(call.name)&&superseded){
+   receipt={...value,acquisition:{planId:plan,expectedVersion:version,stage:state.stage,
+    note:'This prior workflow snapshot was condensed. Use the newer acquisition snapshot or acquire_data inspect for current coverage.'}};
+  }else if(compactableGuidance.has(call.name)){
+   receipt={topic:value.topic,name:value.name,resource:value.resource,version:value.version,
+    note:'Previously loaded guidance. Reopen with the same tool arguments if needed.'};
+  }
+  if(receipt){
+   const content=JSON.stringify(receipt);
+   if(content.length<message.content.length)replacements.set(index,{...message,content});
+  }
+ }
+ return replacements.size?messages.map((message,index)=>replacements.get(index)??message):messages;
+}
 export async function proxyModel(body,res,context,requestHeaders={},{fetcher=fetch,keyProvider=providerKey}={}){
  const model=context.model??await selectedModel();
  await authorizeModel(model,'build');
@@ -72,15 +117,18 @@ export async function proxyModel(body,res,context,requestHeaders={},{fetcher=fet
   !Array.isArray(body.input)||body.input.some(item=>!item||!['message','function_call','function_call_output','reasoning'].includes(item.type??(item.role?'message':''))||
    Array.isArray(item.content)&&item.content.some(part=>part.file_id||part.type==='input_file'))))throw Error('Unsupported Responses API input or tool');
  const key=await keyProvider(model.provider),reasoning=authoringReasoningPolicy(model),outputTokens=Math.min(Number(responses?body.max_output_tokens:body.max_tokens)||modelOutputLimit(model),modelOutputLimit(model));
- await context.onModelRequest?.({model:model.id,request:count,reasoningMode:reasoning.mode,maxOutputTokens:outputTokens,...(reasoning.effort?{reasoningEffort:reasoning.effort}:{})});
  // Pi sees the internal relay as a generic provider. Ask OpenRouter to
  // maintain an ephemeral cache and keep routing stable for this authoring turn.
+ const messages=context.turn?.id&&model.api==='openai-completions'?compactAuthoringToolHistory(body.messages):body.messages;
+ const compactedHistoryBytes=messages!==body.messages?Buffer.byteLength(JSON.stringify(body.messages))-Buffer.byteLength(JSON.stringify(messages)):0;
+ await context.onModelRequest?.({model:model.id,request:count,reasoningMode:reasoning.mode,maxOutputTokens:outputTokens,
+  ...(reasoning.effort?{reasoningEffort:reasoning.effort}:{}),...(compactedHistoryBytes?{compactedHistoryBytes}:{})});
  const cacheOptions=model.provider==='openrouter'&&model.api==='openai-completions'&&model.id.startsWith('anthropic/')&&context.turn?.id
-  ? {cache_control:undefined,messages:stableCachePrefix(body.messages),session_id:context.turn.id,...(body.stream?{stream_options:{...body.stream_options,include_usage:true}}:{})}
+  ? {cache_control:undefined,messages:stableCachePrefix(messages),session_id:context.turn.id,...(body.stream?{stream_options:{...body.stream_options,include_usage:true}}:{})}
   : {};
  const payload=responses?{model:model.id,input:body.input,instructions:body.instructions,tools:body.tools?.map(tool=>({...tool,strict:false})),tool_choice:body.tool_choice,stream:body.stream,store:false,
   include:['reasoning.encrypted_content'],reasoning:{effort:reasoning.effort},max_output_tokens:outputTokens}:null;
- const upstream=await fetcher(`${model.baseUrl.replace(/\/$/,'')}${model.api==='anthropic-messages'?'/v1/messages':responses?'/responses':'/chat/completions'}`,{method:'POST',headers:{'Content-Type':'application/json',...(model.provider==='anthropic'?{}:{Authorization:`Bearer ${key}`}),...(model.api==='anthropic-messages'?{'x-api-key':key,'anthropic-version':requestHeaders['anthropic-version']??'2023-06-01',...(requestHeaders['anthropic-beta']?{'anthropic-beta':requestHeaders['anthropic-beta']}:{} )}:{})},body:JSON.stringify(payload??{...body,...cacheOptions,...(reasoning.request&&model.provider==='openrouter'?{reasoning:reasoning.request,reasoning_effort:undefined,include_reasoning:undefined}:{}),max_tokens:undefined,max_completion_tokens:undefined,...tokenBudget(model,outputTokens)}),signal:context.controller.signal,redirect:'error'});
+ const upstream=await fetcher(`${model.baseUrl.replace(/\/$/,'')}${model.api==='anthropic-messages'?'/v1/messages':responses?'/responses':'/chat/completions'}`,{method:'POST',headers:{'Content-Type':'application/json',...(model.provider==='anthropic'?{}:{Authorization:`Bearer ${key}`}),...(model.api==='anthropic-messages'?{'x-api-key':key,'anthropic-version':requestHeaders['anthropic-version']??'2023-06-01',...(requestHeaders['anthropic-beta']?{'anthropic-beta':requestHeaders['anthropic-beta']}:{} )}:{})},body:JSON.stringify(payload??{...body,messages,...cacheOptions,...(reasoning.request&&model.provider==='openrouter'?{reasoning:reasoning.request,reasoning_effort:undefined,include_reasoning:undefined}:{}),max_tokens:undefined,max_completion_tokens:undefined,...tokenBudget(model,outputTokens)}),signal:context.controller.signal,redirect:'error'});
  res.writeHead(upstream.status,{'Content-Type':upstream.headers.get('content-type')??'application/json','Cache-Control':'no-store'});
  if(upstream.body)Readable.fromWeb(upstream.body).on('error',()=>res.destroy()).pipe(res);else res.end();
 }

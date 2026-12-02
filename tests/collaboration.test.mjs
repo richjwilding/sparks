@@ -41,3 +41,33 @@ test('authoring scope metadata reflects current policy without exposing record v
  const {authoringRecordPolicies}=await import('../src/server/collaboration.mjs');const dir=mkdtempSync(join(tmpdir(),'policy-metadata-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));const store=new Store(dir),a=await store.createExperiment('full',{title:'Policy metadata',sourceArtefact:'technology',requestId:randomUUID()}),r=store.commit(a.id,null,'export default 1',{code:'ok',runtime:{id:'a'.repeat(24)},recordSchemas:defs,timings:{}});let info=await authoringRecordPolicies(store,'full',a.id,r.id);assert.equal(info.types[0].scope,'personal');await configureCollaboration(store,'full',a.id,{expectedVersion:0,requestId:randomUUID(),members:[],policies:[{type:'playbook',scope:'shared'}]});info=await authoringRecordPolicies(store,'full',a.id,r.id);assert.equal(info.types.find(x=>x.type==='playbook').scope,'shared');assert.equal(info.types[0].canWrite,true);assert.equal((await recordRequest(store,'full',a.id,r.id,{action:'read',type:'playbook',id:'absent'})),null);assert.ok(info.types.every(x=>!Object.hasOwn(x,'value')));await assert.rejects(authoringRecordPolicies(store,'restricted',a.id,r.id),e=>e.status===403);
  const {RECORD_REFERENCE}=await import('../src/server/sdk-reference.mjs');assert.ok(RECORD_REFERENCE.includes("scope:'personal'|'shared'"));assert.ok(RECORD_REFERENCE.includes('loadRecordInfo alongside loadRecord'));assert.ok(!RECORD_REFERENCE.includes('Show private save destination/status'));
 });
+
+test('Original chat invitations grant only named transcript access and optionally replies',async t=>{
+ const {originalChatSharing,sharedOriginalChat}=await import('../src/server/spark-chats.mjs');
+ const {store,a}=await fixture(t),options={allowMember:p=>!!p.id};
+ await store.message('full',a.id,{role:'user',text:'Build a rooms view',activity:{private:'secret'}});
+ await store.message('full',a.id,{role:'assistant',text:'The build reached an output limit.'});
+ await store.message('full','thread/'+a.id+'/separate',{role:'user',text:'Separate private chat'});
+ await assert.rejects(sharedOriginalChat(store,'restricted',a.id,options),{status:404});
+ await assert.rejects(originalChatSharing(store,'restricted',a.id,options),{status:403});
+ const update=(expectedVersion,mode)=>originalChatSharing(store,'full',a.id,options,{expectedVersion,
+  grants:mode?[{user:'restricted',mode}]:[]});
+ await update(0,'read');
+ const read=await sharedOriginalChat(store,'restricted',a.id,options);
+ assert.equal(read.mode,'read');
+ assert.deepEqual(read.messages.map(({text})=>text),['Build a rooms view','The build reached an output limit.']);
+ assert.ok(read.messages.every(m=>!Object.hasOwn(m,'activity')));
+ await assert.rejects(store.authorize('restricted',a.id,'view'),{status:403});
+ await assert.rejects(sharedOriginalChat(store,'restricted',a.id,options,{reply:'Can I help?',requestId:randomUUID()}),{status:403});
+ await assert.rejects(update(0,'write'),{status:409});
+ await update(1,'write');
+ const reply={reply:'Can I help?',requestId:randomUUID()};
+ const added=await sharedOriginalChat(store,'restricted',a.id,options,reply);
+ assert.equal(added.replies[0].text,reply.reply);
+ await sharedOriginalChat(store,'restricted',a.id,options,reply);
+ assert.equal((await sharedOriginalChat(store,'full',a.id,options)).replies.length,1);
+ await assert.rejects(store.authorize('restricted',a.id,'edit'),{status:403});
+ await update(2);
+ await assert.rejects(sharedOriginalChat(store,'restricted',a.id,options,reply),{status:404});
+ assert.equal((await sharedOriginalChat(store,'full',a.id,options)).replies.length,1);
+});

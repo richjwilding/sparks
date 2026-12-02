@@ -9,7 +9,11 @@ import {Paperclip,Search,Workflow,Layers3,Table2,ArrowRight,FileText,Database} f
 import {PythonAnalysisReview} from './python-analysis';
 import {FileScanBadge,FileSecurityPanel,type ScanReceipt} from './file-security';
 
-type Upload={malwareScan?:ScanReceipt;source?:{kind:string;url?:string;connector?:string;uri?:string;importedAt?:string;malwareScan?:string};id:string;name:string;format:string;sections:{label:string;rows:number}[]};
+type Upload={pdfCoverage?:{pages:number;missing:{from:number;to:number}[]};malwareScan?:ScanReceipt;source?:{kind:string;url?:string;connector?:string;uri?:string;importedAt?:string;malwareScan?:string};id:string;name:string;format:string;sections:{label:string;rows:number}[]};
+function missingPdfPages(file:Upload){
+ const missing=file.pdfCoverage?.missing;
+ return missing?.length?`PDF text unavailable on pages ${missing.map(({from,to})=>from===to?String(from):`${from}–${to}`).join(', ')}.`:'';
+}
 type Dataset={provisional?:{origin:string;reason:string};provisionalEvidence?:unknown[];acceptanceStatus?:string;checksCount?:number;rowCount?:number;flagged?:boolean;kind?:string;name:string;fileId?:string;fileIds?:string[];mode:'live'|'snapshot';version:number;region?:[number,number,number,number]|null;textRegion?:[number,number,number,number]|null;partitioned?:boolean;reviewSource?:boolean;spec:unknown};
 type ExtractionPlan={brief:string;target:string;version:number;fields:{id:string;label:string}[];sources:{fileId:string;subject:string}[];coverage:{fieldId:string;fileId:string;status:string;reason:string|null;searches:unknown[];captures:unknown[]}[]};
 type Inventory={extractionPlan?:ExtractionPlan|null;files:Upload[];datasets:Dataset[];chartDrafts?:{fileId:string;page:number;names:string[]}[]};
@@ -617,7 +621,9 @@ export function ArtefactFilePanel({artefact,api,disabled,chatDrop=true,pane,pane
     if(!mounted.current)break;
     try{
      if(file.size>32*1024**2)throw new Error('File exceeds 32 MiB');
-     await api('/api/artefact-files',{artefact,name:file.name,bytes:await encoded(file)});
+     const saved:Upload=await api('/api/artefact-files',{artefact,name:file.name,bytes:await encoded(file)});
+     const gap=missingPdfPages(saved);
+     if(gap)errors.push(file.name+' — '+gap);
      count++;
     }catch(error){errors.push(file.name+' — '+(error as Error).message)}
    }
@@ -928,6 +934,7 @@ export function ArtefactFilePanel({artefact,api,disabled,chatDrop=true,pane,pane
        <button type="button" aria-label={'View '+file.name} onClick={()=>{selectFile(file.id);setViewFile(file)}}>View</button>
        <button type="button" aria-label={'Remove '+file.name} disabled={disabled||pending} onClick={()=>setRemoveFileConfirm(file.id)}>Remove</button>
       </div>
+      {missingPdfPages(file)&&<small role="status">{missingPdfPages(file)}</small>}
       {removeFileConfirm===file.id&&<div className="artefact-file-actions">
        {inventory.datasets.some(dataset=>dataset.fileId===file.id||dataset.fileIds?.includes(file.id))?<><p>Remove the datasets that use this file first.</p></>:<>
         <p>Remove this file from the Spark?</p>

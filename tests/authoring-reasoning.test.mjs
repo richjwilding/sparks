@@ -112,3 +112,31 @@ test('OpenRouter Claude authoring asks for ephemeral caching and stable per-turn
  assert.ok(sent.every(item=>!item.cache_control&&item.messages[1].content==='Large tool response'));
  assert.equal(sent[3].messages[0].content,'Build');
 });
+
+test('within-turn compaction keeps bindings, exact query rows, errors and the cache prefix',async()=>{
+ const {compactAuthoringToolHistory}=await import('../src/server/model-gateway.mjs');
+ const messages=[{role:'system',content:'System'},{role:'user',content:'Keep verified source coverage'}];
+ function result(name,value){
+  const id='call-'+messages.length;
+  messages.push({role:'assistant',tool_calls:[{id,function:{name,arguments:'{}'}}]},
+   {role:'tool',tool_call_id:id,content:typeof value==='string'?value:JSON.stringify(value)});
+  return messages.length-1;
+ }
+ const bulky='x'.repeat(9000);
+ const old=result('acquire_data',{binding:{dataset:'prices',columns:['close']},acquisition:{planId:'plan',expectedVersion:2,coverage:bulky}});
+ const unrelated=result('acquire_data',{acquisition:{planId:'other',expectedVersion:3,coverage:bulky}});
+ const query=result('query_data',{rows:[{price:30,source:bulky}]});
+ const error=result('read_sdk_guidance',{ok:false,diagnostics:[bulky]});
+ const guidance=result('read_skill',{name:'charts',instructions:bulky});
+ const newest=result('acquire_data',{acquisition:{planId:'plan',expectedVersion:3,coverage:bulky}});
+ for(let i=0;i<4;i++)result('query_data',{rows:[{price:i}]});
+ const compact=compactAuthoringToolHistory(messages);
+ assert.equal(compact.length,messages.length);
+ assert.deepEqual(compact.slice(0,2),messages.slice(0,2));
+ assert.equal(compact[old].tool_call_id,messages[old].tool_call_id);
+ assert.deepEqual(JSON.parse(compact[old].content).binding,{dataset:'prices',columns:['close']});
+ assert.match(JSON.parse(compact[old].content).acquisition.note,/newer acquisition snapshot/);
+ assert.match(compact[guidance].content,/Reopen/);
+ for(const i of [unrelated,query,error,newest])assert.equal(compact[i],messages[i]);
+ assert.ok(JSON.stringify(compact).length<JSON.stringify(messages).length-15000);
+});
