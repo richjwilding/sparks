@@ -20,7 +20,7 @@ export async function connectorChatEvidence(registry,user,artefact,text,signal){
    const plan=await provider.chatQuery({text,limit:20,signal});
    if(!plan||typeof plan!=='object'||Array.isArray(plan)||Object.keys(plan).some(key=>!['tool','arguments'].includes(key)))
     throw new Fault(503,'The installed chat query must return a read tool and arguments');
-   queries.push({dataset:'mcp',connector:id,...plan});
+   queries.push({dataset:provider.transport==='typed-http'?'typed':'mcp',connector:id,...plan});
   }else{
    const published=loaded.filter(query=>query.connector===id);
    if(!published.length)throw new Fault(409,'Load this connector’s dashboard data and republish, or ask its operator to configure chatQuery.');

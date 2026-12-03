@@ -1,6 +1,6 @@
 # Data connector extension contract
 
-**Status:** The operator-installed HTTP MCP provider API, configuration schema and source-free example/tests are implemented; see [extensions](extensions.md). The richer typed `DataBinding` signatures and conformance criteria below remain a design contract, not a released portable typed-binding SDK. The security requirements apply to existing capability adapters as well.
+**Status.** Operators can install [direct HTTPS typed bindings](extensions.md#direct-http-typed-data-bindings) for discovery, typed page reads and reader-verified snapshots. The logical interface and broader conformance criteria below describe the intended boundary. Use the extension guide for the concrete registration signatures and supported scope.
 
 The public repository includes this specification, an installed-extension configuration schema, a source-free HTTP MCP example and its policy conformance tests. The richer typed-binding schemas and a full typed-binding conformance kit remain delivery requirements. Another team must be able to implement a knowledge connector using only public interfaces, without private connector code, organisation blueprints or client data. Branding is independent of this boundary.
 

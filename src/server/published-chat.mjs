@@ -140,7 +140,11 @@ export class PublishedChat{
    // Claim once across workers. A duplicate POST must never start another model call.
    const claimed=await this.store.recordTransaction(a,user,async c=>{const j=await this.store.recordRead('viewer-turn',user,job.id,c);if(j.status!=='queued')return false;await this.store.recordWrite('viewer-turn',user,job.id,{...j,status:'running',worker:this.store.worker??null},c);return true});if(!claimed)return;
    const descriptor=await this.store.artefact(a),source=descriptor.sourceArtefact??a;
-   const query=source==='knowledge'?{dataset:'ccbrain',limit:10,...(!descriptor.documents?.length&&!descriptor.queries?.length&&descriptor.dataMode!=='snapshot'?{search:{query:text.slice(0,300),sources:['gmail','slack','google_drive'],retrieval:'ranked'}}:{})}:{limit:1000};
+   const query=source==='knowledge'?{dataset:'ccbrain',limit:10}:{limit:1000};
+   if(source==='knowledge'&&!descriptor.documents?.length&&!descriptor.queries?.length&&descriptor.dataMode!=='snapshot'){
+    const schema=await this.gateway.base.schema(user,source),sources=schema.chatSearchSources??schema.sources?.slice(0,3);
+    if(sources?.length)query.search={query:text.slice(0,300),sources,retrieval:'ranked'};
+   }
    const page=source==='none'?{rows:[],nextCursor:null,provenance:{scope:'No primary source evidence; enabled connectors are evaluated separately',dataMode:'none'}}:await this.gateway.query(user,a,query),manifest={source,dataset:query.dataset,documents:[...new Map(page.rows.filter(r=>r.documentId&&r.source).map(r=>[r.source+':'+r.documentId,{id:r.documentId,source:r.source}])).values()],rows:page.rows.map(r=>({id:r.id}))};
    const connected=await connectorChatEvidence(this.gateway.connectors,user,descriptor,text,controller.signal);
    manifest.native=connected.native;

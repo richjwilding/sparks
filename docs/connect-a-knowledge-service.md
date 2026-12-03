@@ -1,5 +1,7 @@
 # Connect your own knowledge service
 
+For a direct HTTPS retrieval API with typed resources, paged records and access-checked snapshots, follow the [typed connector setup](extensions.md#set-up-a-deployment). The instructions below cover the HTTP MCP profile.
+
 Sparks can connect a read-only knowledge MCP service using its existing HTTP provider extension API. A provider may combine documents, email, Slack, Calendar, Airtable and registered datasets, or expose only a subset. See [the capability guide](knowledge-mcp-profile.md).
 
 The [JSON examples](contracts/knowledge-mcp-v1.json) and [registration module](../examples/connectors/knowledge.mjs) describe an invented service. Their tool names, fields and endpoint paths are **not** a real provider's protocol or required names in Sparks. Use your provider's actual inventory and authentication contract.

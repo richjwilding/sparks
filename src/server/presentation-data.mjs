@@ -36,7 +36,7 @@ export class PresentationDataAccess{
 export class PresentationResearch{
  constructor(access,turn,{onCapture=async()=>{}}={}){this.access=access;this.store=access.store;this.turn=turn;this.onCapture=onCapture;this.id=turn.checkpoint?.presentationSources??randomUUID();this.entries=null}
  async load(){if(this.entries)return;const saved=await this.store.recordRead('operation',this.turn.user,'presentation-research:'+this.id);if(saved&&(saved.artefact!==this.turn.artefact||saved.user!==this.turn.user))throw new Fault(403,'Presentation research belongs to another scope');this.entries=saved?.entries??[]}
- async capture(query,result,{search=false}={}){if(query.dataset==='exa')result=webResearchPage(result);await this.load();const a=await this.store.artefact(this.turn.artefact),rows=result.rows??[];let entry;
+ async capture(query,result,{search=false}={}){if(query.dataset==='typed')throw new Fault(409,'Presentation research does not yet capture typed source access dependencies');if(query.dataset==='exa')result=webResearchPage(result);await this.load();const a=await this.store.artefact(this.turn.artefact),rows=result.rows??[];let entry;
   if(query.dataset==='mcp'){const grant=await this.access.gateway.connectors.access(this.turn.user,query.connector,query.tool);entry={kind:'mcp',manifest:{connector:query.connector,query,schemaHash:grant.tool.schemaHash,provenance:result.provenance}}}
   else if(query.dataset==='exa')entry={kind:'web',query};
   else if(query.dataset==='uploaded-file')entry={kind:'upload',file:result.provenance.file,query};

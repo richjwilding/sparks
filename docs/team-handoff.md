@@ -1,6 +1,6 @@
 # Bring your own knowledge source
 
-Another team can build and run Sparks core without any private connector repository, organisation content, source credentials or existing runtime state. Install its own reviewed HTTP MCP registration and connect each user's source account independently of platform OIDC sign-in.
+Another team can build and run Sparks core without any private connector repository, organisation content, source credentials or existing runtime state. Install a reviewed direct HTTP typed binding or HTTP MCP connector and connect each user's source account independently of platform OIDC sign-in.
 
 ## Supported boundary
 
@@ -13,9 +13,9 @@ Another team can build and run Sparks core without any private connector reposit
 | Ask questions in a published Spark | Optional trusted `chatQuery`, or release-pinned queries previously loaded by the owner |
 | Reopen private chat answers | Fresh reads as the same viewer must reproduce the referenced evidence; changed, inaccessible or unverifiable evidence hides the old answer |
 | Retain source snapshots or derived datasets | Requires an appropriate source-aware retained-access binding; a raw MCP registration alone remains live-only |
-| Typed search/table/dataset convenience APIs | Optional source-specific integration; the portable typed SDK remains planned |
+| Typed discovery, reads, and managed snapshots | Operator-installed [direct HTTPS typed binding](extensions.md#direct-http-typed-data-bindings), with provider-defined schemas and a reader-access verifier for snapshots |
 
-Existing compatibility query names do not define a protocol new services must imitate. The [connection guide](connect-a-knowledge-service.md), [invented service examples](contracts/knowledge-mcp-v1.json) and [registration example](../examples/connectors/knowledge.mjs) are sufficient for native live integration. The [typed data-binding design](connector-interface-contract.md) explains the separately deferred richer boundary. Do not advertise automatic feature parity with a separately installed source package.
+Existing compatibility query names do not define a protocol new services must imitate. The [connection guide](connect-a-knowledge-service.md), [invented service examples](contracts/knowledge-mcp-v1.json) and [registration example](../examples/connectors/knowledge.mjs) are sufficient for native live integration. For a retrieval API that exposes typed data directly, use the [typed registration example](../examples/connectors/typed-knowledge.mjs). Do not advertise automatic feature parity with a separately installed source package.
 
 ## Verify a standalone checkout
 
@@ -30,13 +30,15 @@ npm run test:knowledge
 npm run check:distribution
 ```
 
-`test:knowledge` requires OpenSSL to create an ephemeral, self-signed HTTPS fixture certificate. It uses two synthetic source accounts and real local OAuth/MCP HTTP exchanges, with no private package or paid model calls. The test transport trusts only that fixture's certificate; production HTTPS and exact-origin checks stay enabled. The explicit acceptance command fails with an installation instruction if OpenSSL is absent; the general unit suite reports the HTTPS fixture tests as skipped in that case.
+`test:knowledge` requires OpenSSL to create an ephemeral, self-signed HTTPS fixture certificate. It uses two synthetic source accounts and real local OAuth, direct HTTPS and MCP exchanges, with no private package or paid model calls. The test transport trusts only that fixture's certificate; production HTTPS and exact-origin checks stay enabled. The explicit acceptance command fails with an installation instruction if OpenSSL is absent; the general unit suite reports the HTTPS fixture tests as skipped in that case.
 
 The suite covers registration, inventory approval, paging, per-reader data, foreign-record denial, write blocking, schema changes, revocation, unsupported retention, private published chat, late revocation and publication query pinning. Validate the same properties against your actual service before production use; synthetic accounts cannot establish a real user's upstream rights.
 
 For real XLS/XLSX checks, build the native reader with `CONTAINER_ENGINE=docker npm run build:office`, then run with `UPLOADED_DATA_TEST_EXCEL=1 CONTAINER_ENGINE=docker DOCUMENT_WORKER_IMAGE=localhost/sparks-native-worker:1`. Set `DOCUMENT_WORKER_IMAGE` on the native app too. The canonical default Studio URL is `http://127.0.0.1:4310`; using `localhost` requires explicitly setting `STUDIO_ORIGIN=http://localhost:4310`.
 
 ## Configure and accept the real provider
+
+For a direct retrieval API, follow the [typed connector setup and two-user acceptance steps](extensions.md#set-up-a-deployment). The steps below apply to HTTP MCP providers.
 
 1. Install a reviewed registration using the [connection guide](connect-a-knowledge-service.md). Keep approved endpoint origins, scopes and allowed read tools narrow. Store stable vault keys and credentials in protected operator configuration.
 2. Configure the source OAuth application, register the exact callback, connect an administrator, review the remote schemas, and grant intended reads and users.

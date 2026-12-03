@@ -16,7 +16,7 @@ Set `SPARKS_EXTENSIONS_CONFIG` to an owner-only JSON file, or use `.local/extens
 
 An entry point exports `async register(host)`. The host has `contractVersion:1`. Return `{contractVersion:1,id,version,connectors}`. Each connector has a unique `id` and `configure({settings,operatorIdentityConfig})` function. `settings` comes from the trusted admin configuration's `connectorExtensions[id]`; return null when not configured. The legacy identity argument is for compatibility packages, not a source of viewer credentials.
 
-The current installable transport is HTTP MCP. A configured provider declares its stable ID/label/version, approved HTTPS MCP and OAuth endpoints, narrow scopes, allowed read-tool names, credential dispatch function, optional organisation-selection strategy and supported authentication behavior. See [the example](../examples/connectors/notes.mjs). Do not widen scopes or follow credential-bearing redirects. Other native transports and service-key sources have built-in adapters; arbitrary executables are not an administrator setting.
+For HTTP MCP registrations, use the `http` transport. A configured provider declares its stable ID/label/version, approved HTTPS MCP and OAuth endpoints, narrow scopes, allowed read-tool names, credential dispatch function, optional organisation-selection strategy and supported authentication behavior. See [the example](../examples/connectors/notes.mjs). Do not widen scopes or follow credential-bearing redirects. Other native transports and service-key sources have built-in adapters; arbitrary executables are not an administrator setting.
 
 The provider joins the existing registry. Administrators configure application credentials, review the remote inventory and its schemas, approve read tools and named users. Users connect their own source account in Connections and enable the source in Spark data settings. Generated code calls the mediated data API:
 
@@ -61,3 +61,29 @@ A pack registers hash-pinned skills and blueprint metadata, independently of a c
 Only compact catalog metadata enters discovery. Pi reads the chosen blueprint's input/interaction/narrative rules and relevant section guidance as needed. Inputs, required confirmations and narrative conventions belong to the blueprint. Freeform authoring works with no installed blueprint. Hash-pinned older versions remain readable; removing a pack does not rewrite saved plans, but adopting/using a missing pinned version requires restoring the pack or explicitly detaching to Freeform.
 
 The core doesn't license a separately installed package or its content. Preserve each package's notices and apply its own distribution terms. Installation does not migrate users, source grants, credentials, saved data or published releases.
+
+## Direct HTTP typed data bindings
+
+Use the same `register(host)` connector entry point and OAuth settings as a native connector. Configure `transport: 'typed-http'`, `resourceSelection: 'none'`, an approved HTTPS `endpoint`, and a `dataBinding` with the following properties.
+
+| Property | Contract |
+| --- | --- |
+| `version` | Binding API version, currently `1`. Bump the provider's top-level `version` when adapter semantics change. |
+| `operations` | Named read operations with `inputSchema` and `rowSchema` JSON Schemas. Administrators approve operations and named users in the connector policy. |
+| `discover(context)` | Return at most 250 resource descriptors for `context.operation`, with stable `id` and display `label`. Return only resources the current source account can see. |
+| `read(context, arguments)` | Return `rows`, `nextCursor`, `totalRows`, `complete`, and a `coverage` description. Rows require stable string IDs and must match the operation's row schema. Use null for an unknown total or absent continuation. Validate upstream continuations against the resource, query and current viewer. |
+| `verifyRetainedAccess(context, dependencies)` | Optional. Return literal `true` only when the current viewer can read every dependency. Each capturable page must provide a nonempty `dependencies` array of `{resource, id}` references to every source record that contributed to the page. Pages without verifiable dependencies cannot be captured. |
+
+The server supplies `context.operation`, an abort `signal`, and `context.json(path, {method, body})` for bounded GET or POST reads against the approved HTTPS origin. The helper gets the bearer token from the current viewer's Connections account and rejects redirects. The adapter receives no token and must map upstream errors, results and pagination into the declared contract. Use read-only upstream endpoints, including for verification.
+
+`discover_data` returns approved capabilities and resources under the enabled connector. Run `query({dataset:'typed',connector,tool,arguments})` with a capability's operation name, and pass its returned `nextCursor` through the argument declared by that operation. Sparks Data settings capture the explicitly loaded queries and pages. Shared snapshot reads recheck each page's stored dependencies using the reader's connection. Derived analysis and presentation research require separate integration with the typed dependency manifests.
+
+### Set up a deployment
+
+1. Copy the example into the deployment's own adapter package. Give the extension and connector stable IDs. Set the OAuth endpoints and scopes for the knowledge platform, then map its catalog, read and readability endpoints to the binding operations. For document-backed reads, include every cited or contributing document in the page's dependency list.
+2. Add the adapter to the owner-only manifest selected by `SPARKS_EXTENSIONS_CONFIG`. In the deployment's protected `ADMIN_CONFIG`, set `connectorExtensions[connectorId]` to the adapter settings. For the example, this is `{"origin":"https://knowledge.example"}`. Make the manifest and installed package available inside the app container when applicable.
+3. Start Sparks and open **Admin**. Configure the connector's OAuth client ID and secret and register the exact callback URL shown there with the knowledge platform. Enable the connector and approve its named users and read operations. Sparks reviews direct HTTP operation schemas from the installed adapter.
+4. Each approved user connects their own account in **Connections**. Create a Spark with **No data** as its primary collection and enable the typed connector. Run discovery and inspect the schemas, then issue a typed query and load a continuation if the operation supports paging.
+5. In **Data**, capture the loaded scope. For a connector that supports shared snapshots, test with a second Spark reader. Confirm that the reader can reopen a permitted snapshot, cannot access another account's private records, and loses access to retained results when upstream permission is revoked.
+
+The [invented measurements connector](../examples/connectors/typed-knowledge.mjs) implements discovery, paged reads, and record-level verification against a direct HTTPS API. Run `npm run test:knowledge` to exercise it with two OAuth accounts.

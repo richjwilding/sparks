@@ -93,3 +93,36 @@ test('chat evidence verification cannot bypass the effective snapshot sharing po
   {query:{dataset:'mcp',connector:'example',tool:'read',arguments:{}},schemaHash:'reviewed',rowsHash:'unused'}]),{status:403});
  assert.equal(checked,true);
 });
+
+test('direct HTTPS typed provider discovers, pages and captures as the connected user',options,async t=>{
+ const {RetainedDataService}=await import('../src/server/retained-data.mjs');
+ const x=await knowledgeProvider(t,{typed:true}),id=x.artefact.id;
+ await x.store.recordWrite('collaboration','',id,{version:1,members:[{user:'restricted',write:false}],policies:{}});
+ const resources=async user=>(await x.gateway.schema(user,id)).mcpConnectors[0].capabilities[0].resources.map(r=>r.id);
+ assert.deepEqual(await resources('full'),['shared-pressure','full-sensor']);
+ assert.deepEqual(await resources('restricted'),['shared-pressure','restricted-sensor']);
+ await assert.rejects(x.gateway.query('restricted',id,{...x.query,arguments:{resource:'full-sensor'}}),{status:403});
+ await assert.rejects(x.gateway.query('full',id,{...x.query,arguments:{resource:9}}),{status:400});
+ const first=await x.gateway.query('full',id,x.query);
+ assert.deepEqual(first.rows,[{id:'measurement-1',value:12,unit:'kPa'}]);
+ assert.equal(first.schema.properties.value.type,'number');
+ assert.equal(first.dependencies,undefined);
+ const next={...x.query,arguments:{...x.query.arguments,cursor:first.nextCursor}};
+ assert.equal((await x.gateway.query('full',id,next)).rows[0].id,'measurement-2');
+ const privateQuery={...x.query,arguments:{resource:'full-sensor'}};
+ await x.gateway.query('full',id,privateQuery);
+ const retained=new RetainedDataService({store:x.store,gateway:x.gateway,connectors:x.registry});
+ const {version}=await retained.info('full',id);
+ await retained.update('full',id,{mode:'snapshot',sharing:'shared',expectedVersion:version});
+ x.state.value=99;
+ assert.equal((await x.gateway.query('restricted',id,next)).rows[0].value,12);
+ await assert.rejects(x.gateway.query('restricted',id,privateQuery),{status:403});
+ await x.publish();
+ const readPublished=()=>x.publications.run('restricted',id,null,()=>x.gateway.query('restricted',id,next));
+ assert.equal((await readPublished()).rows[0].value,12);
+ x.state.revoked=true;
+ await assert.rejects(readPublished(),{status:403});
+ await assert.rejects(x.gateway.query('restricted',id,x.query),{status:403});
+ assert.equal((await x.gateway.query('full',id,x.query)).rows[0].value,12);
+ assert.ok(x.state.requests.every(url=>!url.endsWith('/mcp')));
+});
